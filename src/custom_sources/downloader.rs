@@ -7,6 +7,7 @@
 //! - Streaming chunked download via `reqwest` with live progress updates (`received_bytes` / `total_bytes`).
 //! - Atomic `.part` staging + `std::fs::rename` on completion so interrupted/cancelled downloads
 //!   never leave corrupted audio files behind.
+//! - A dropped or stalled connection is continued from the bytes already on disk (`Range`).
 //! - Windows-safe filename sanitization (`<Artist> - <Title>.<ext>`) stripping illegal characters,
 //!   handling reserved device names (`CON`, `PRN`, `AUX`, `NUL`, `COM1..9`, `LPT1..9`), and
 //!   automatically deduplicating colliding filenames (`(1)`, `(2)`, ...).
@@ -15,16 +16,26 @@ use crate::am_agent::AgentTrackInput;
 use crate::backends::ResolvedAudioStream;
 use once_cell::sync::Lazy;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::HashSet;
 use std::fs;
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use tokio::sync::Semaphore;
 
 /// Maximum concurrent track downloads allowed at once.
 pub const MAX_CONCURRENT_DOWNLOADS: usize = 2;
+
+/// A connection that delivers nothing for this long is given up and continued on a new one.
+const STALL_TIMEOUT: Duration = Duration::from_secs(25);
+/// Reconnects in a row that brought no further data before the download fails.
+const MAX_FRUITLESS_RESUMES: u32 = 6;
+/// Replaces the total-duration limit of the shared HTTP pools: a lossless album track over a slow
+/// line takes many minutes, and [`STALL_TIMEOUT`] already ends dead connections.
+const TRANSFER_TIME_LIMIT: Duration = Duration::from_secs(6 * 3600);
+const CANCELLED: &str = "CANCELLED";
 
 static NEXT_DOWNLOAD_TASK_ID: AtomicU64 = AtomicU64::new(1);
 static DOWNLOAD_SEMAPHORE: Lazy<Arc<Semaphore>> =
@@ -193,7 +204,16 @@ pub fn sanitize_filename_component(raw: &str, fallback: &str) -> String {
         .trim()
         .trim_matches('.')
         .trim_end_matches(|c: char| c == ' ' || c == '.');
-    let mut out: String = trimmed.chars().take(68).collect();
+    // NTFS counts UTF-16 units; two components, the separator and the suffixes stay below 255.
+    let mut units = 0usize;
+    let mut out: String = trimmed
+        .chars()
+        .take_while(|c| {
+            units += c.len_utf16();
+            units <= 100
+        })
+        .take(68)
+        .collect();
     out = out.trim().trim_end_matches('.').to_string();
     if out.is_empty() || out.chars().all(|c| c == '_') {
         fallback.to_string()
@@ -232,33 +252,138 @@ pub fn build_sanitized_track_filename(artist: &str, title: &str, ext: &str) -> S
     format!("{stem}.{safe_ext}")
 }
 
-/// Resolves a collision-free final path inside `dir`, appending ` (1)`, ` (2)`, ... if the file
-/// or its `.part` temp staging file already exists.
-pub fn allocate_unique_download_path(dir: &Path, artist: &str, title: &str, ext: &str) -> PathBuf {
-    let safe_ext = sanitize_audio_ext(ext);
-    let base_name = build_sanitized_track_filename(artist, title, &safe_ext);
-    let stem = base_name
-        .strip_suffix(&format!(".{safe_ext}"))
-        .unwrap_or(&base_name);
-
-    let first = dir.join(&base_name);
-    if !first.exists() && !part_path_for(&first).exists() {
-        return first;
-    }
-    for n in 1..=999u32 {
-        let candidate = dir.join(format!("{stem} ({n}).{safe_ext}"));
-        if !candidate.exists() && !part_path_for(&candidate).exists() {
-            return candidate;
-        }
-    }
-    dir.join(format!("{stem}_{}.{safe_ext}", now_unix_secs()))
-}
-
 /// Returns the `.part` atomic staging path corresponding to `final_path`.
 pub fn part_path_for(final_path: &Path) -> PathBuf {
     let mut os = final_path.as_os_str().to_os_string();
     os.push(".part");
     PathBuf::from(os)
+}
+
+/// Staging files of the downloads running in this process.
+static LIVE_PARTS: Lazy<Mutex<HashSet<PathBuf>>> = Lazy::new(|| Mutex::new(HashSet::new()));
+
+/// Claim on a final file name through its `.part` file, which is deleted unless [`Self::finish`]
+/// turned it into the final file.
+struct StagedFile {
+    part: PathBuf,
+    final_path: PathBuf,
+}
+
+impl StagedFile {
+    /// Creates the staging file for `<Artist> - <Title>.<ext>`, appending ` (1)`, ` (2)`, ... while
+    /// the name is taken by a finished file or by another download. A `.part` file left behind by
+    /// a run that was ended in the middle is used again.
+    fn create(dir: &Path, artist: &str, title: &str, ext: &str) -> Result<(Self, fs::File), String> {
+        let safe_ext = sanitize_audio_ext(ext);
+        let base_name = build_sanitized_track_filename(artist, title, &safe_ext);
+        let stem = base_name
+            .strip_suffix(&format!(".{safe_ext}"))
+            .unwrap_or(&base_name);
+        let mut live = LIVE_PARTS.lock().unwrap_or_else(|e| e.into_inner());
+        for n in 0..1000u32 {
+            let final_path = match n {
+                0 => dir.join(&base_name),
+                n => dir.join(format!("{stem} ({n}).{safe_ext}")),
+            };
+            let part = part_path_for(&final_path);
+            if final_path.exists() || live.contains(&part) {
+                continue;
+            }
+            let file = fs::File::create(&part).map_err(|e| format!("创建临时下载文件失败: {e}"))?;
+            live.insert(part.clone());
+            return Ok((Self { part, final_path }, file));
+        }
+        Err(format!("创建临时下载文件失败: {base_name}"))
+    }
+
+    /// Moves the finished file to its final name.
+    async fn finish(self) -> Result<PathBuf, String> {
+        let mut tries = 0;
+        while let Err(e) = fs::rename(&self.part, &self.final_path) {
+            // Virus scanners open a file the moment it is closed.
+            let in_use = matches!(e.raw_os_error(), Some(5 | 32));
+            if !in_use || tries >= 10 {
+                return Err(format!("完成下载后重命名文件失败: {e}"));
+            }
+            tries += 1;
+            tokio::time::sleep(Duration::from_millis(150)).await;
+        }
+        Ok(self.final_path.clone())
+    }
+}
+
+impl Drop for StagedFile {
+    fn drop(&mut self) {
+        // Gone already after `finish`.
+        let _ = fs::remove_file(&self.part);
+        LIVE_PARTS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&self.part);
+    }
+}
+
+/// Runs `work` until it completes or the user cancels, whichever is first.
+async fn unless_cancelled<T>(
+    cancel: &AtomicBool,
+    work: impl std::future::Future<Output = T>,
+) -> Result<T, String> {
+    tokio::select! {
+        biased;
+        () = async {
+            while !cancel.load(Ordering::Acquire) {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        } => Err(CANCELLED.to_string()),
+        out = work => Ok(out),
+    }
+}
+
+/// Container of an audio file by its first bytes. `None` when they do not tell.
+fn sniff_audio_ext(head: &[u8]) -> Option<&'static str> {
+    if head.starts_with(b"fLaC") {
+        Some("flac")
+    } else if head.get(4..8) == Some(b"ftyp") {
+        Some("m4a")
+    } else if head.starts_with(b"OggS") {
+        Some("ogg")
+    } else if head.starts_with(b"RIFF") && head.get(8..12) == Some(b"WAVE") {
+        Some("wav")
+    } else if head.starts_with(b"ID3") {
+        // The tag may also precede FLAC or ADTS data, which starts behind it if already received.
+        let size = head.get(6..10)?;
+        let body = 10 + size.iter().fold(0usize, |n, b| (n << 7) | usize::from(b & 0x7f));
+        match head.get(body..body + 4) {
+            Some(b"fLaC") => Some("flac"),
+            Some([0xff, b, ..]) if b & 0xe0 == 0xe0 && b & 0x06 != 0 => Some("mp3"),
+            _ => None,
+        }
+    } else {
+        None
+    }
+}
+
+/// Whether a successful answer is a page or an error object instead of audio. Sources and CDNs
+/// report expired links and missing rights this way.
+fn is_text_answer(resp: &reqwest::Response) -> bool {
+    resp.headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .map(|v| v.trim().to_ascii_lowercase())
+        .is_some_and(|v| {
+            v.starts_with("text/html")
+                || v.starts_with("application/json")
+                || v.starts_with("application/xml")
+                || v.starts_with("text/xml")
+        })
+}
+
+/// `(first byte, total size)` of a `Content-Range: bytes a-b/total` header.
+fn parse_content_range(raw: &str) -> Option<(u64, Option<u64>)> {
+    let rest = raw.trim().strip_prefix("bytes")?.trim_start();
+    let (range, total) = rest.split_once('/')?;
+    let (first, _) = range.split_once('-')?;
+    Some((first.trim().parse().ok()?, total.trim().parse().ok()))
 }
 
 /// Lists all tracked download tasks (newest first).
@@ -372,7 +497,6 @@ async fn resolve_download_stream(
                 let _ = super::js_runtime::validate_http_url(id)?;
                 return Ok(ResolvedAudioStream {
                     url: id.to_string(),
-                    file_ext: "mp3".to_string(),
                     quality_label: quality.clone(),
                     ..Default::default()
                 });
@@ -482,181 +606,232 @@ async fn resolve_download_stream(
     }
 }
 
-/// Streams `stream` into a `.part` staging file inside `target_dir`, returning `(part_path, final_path)`
-/// so callers can perform post-download tagging before the atomic rename.
+/// The headers of `stream` on a `GET` for `url`, continuing at byte `from`.
+fn build_request(
+    client: &reqwest::Client,
+    stream: &ResolvedAudioStream,
+    url: &reqwest::Url,
+    from: u64,
+) -> reqwest::RequestBuilder {
+    let mut req = client.get(url.clone()).timeout(TRANSFER_TIME_LIMIT);
+    if !stream.referer.trim().is_empty() {
+        req = req.header(reqwest::header::REFERER, stream.referer.trim());
+    }
+    if let Some(cookie) = stream.cookie.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
+        req = req.header(reqwest::header::COOKIE, cookie);
+    }
+    let mut seen_headers: HashSet<String> = HashSet::new();
+    for (k, v) in &stream.extra_headers {
+        let key = k.trim();
+        if key.is_empty() || !seen_headers.insert(key.to_ascii_lowercase()) {
+            continue;
+        }
+        if let (Ok(hn), Ok(hv)) = (
+            reqwest::header::HeaderName::from_bytes(key.as_bytes()),
+            reqwest::header::HeaderValue::from_str(v),
+        ) {
+            req = req.header(hn, hv);
+        }
+    }
+    if from > 0 {
+        req = req.header(reqwest::header::RANGE, format!("bytes={from}-"));
+    }
+    req
+}
+
+/// Connects to `url`, falling back to a fresh TLS 1.2 connection when the pooled one fails.
+async fn open_audio_response(
+    stream: &ResolvedAudioStream,
+    url: &reqwest::Url,
+    from: u64,
+) -> Result<reqwest::Response, String> {
+    let is_loopback = url
+        .host_str()
+        .is_some_and(|h| h.eq_ignore_ascii_case("localhost") || h == "127.0.0.1" || h == "[::1]");
+    let host = url.host_str().unwrap_or("").to_string();
+    let connect_failed = |e: String| {
+        crate::logger::warn("download", &format!("download connect failed host={host}: {e}"));
+        if host.is_empty() {
+            format!("连接音频流失败: {e}")
+        } else {
+            format!("连接音频流失败: {host}")
+        }
+    };
+    let send = |client: Arc<reqwest::Client>| {
+        let req = build_request(&client, stream, url, from);
+        async move {
+            match tokio::time::timeout(STALL_TIMEOUT, req.send()).await {
+                Ok(res) => res.map_err(|e| e.to_string()),
+                Err(_) => Err("timed out".to_string()),
+            }
+        }
+    };
+    let resp = if is_loopback {
+        send(crate::http_client::local_cdp()).await
+    } else {
+        match send(crate::http_client::long_transfer()).await {
+            Ok(resp) => Ok(resp),
+            Err(e) => {
+                crate::logger::warn(
+                    "download",
+                    &format!("primary download connect failed host={host}: {e}; retrying compat"),
+                );
+                send(crate::http_client::cdn_media_compat()).await
+            }
+        }
+    }
+    .map_err(connect_failed)?;
+    if !resp.status().is_success() {
+        return Err(format!("下载失败：HTTP {}", resp.status().as_u16()));
+    }
+    if is_text_answer(&resp) {
+        return Err("下载失败：服务器返回的不是音频".to_string());
+    }
+    Ok(resp)
+}
+
+/// Streams `stream` into a `.part` staging file inside `target_dir`, so callers can perform
+/// post-download tagging before the atomic rename.
 async fn download_stream_to_part<F>(
     stream: &ResolvedAudioStream,
     artist: &str,
     title: &str,
     target_dir: &Path,
-    cancel: Arc<AtomicBool>,
+    cancel: &AtomicBool,
     mut on_progress: F,
-) -> Result<(PathBuf, PathBuf), String>
+) -> Result<StagedFile, String>
 where
     F: FnMut(u64, Option<u64>),
 {
-    if cancel.load(Ordering::Acquire) {
-        return Err("CANCELLED".to_string());
-    }
     let parsed_url = super::js_runtime::validate_http_url(&stream.url)?;
     fs::create_dir_all(target_dir).map_err(|e| format!("无法创建下载目录: {e}"))?;
 
-    let ext = if !stream.file_ext.trim().is_empty() {
+    let declared_ext = if !stream.file_ext.trim().is_empty() {
         sanitize_audio_ext(&stream.file_ext)
     } else {
-        let low_path = parsed_url.path().to_ascii_lowercase();
-        let inferred = low_path
-            .rsplit('.')
-            .next()
-            .unwrap_or("mp3");
-        sanitize_audio_ext(inferred)
+        sanitize_audio_ext(parsed_url.path().rsplit('.').next().unwrap_or("mp3"))
     };
-    let final_path = allocate_unique_download_path(target_dir, artist, title, &ext);
-    let part_path = part_path_for(&final_path);
 
     let mut candidate_urls: Vec<reqwest::Url> = Vec::with_capacity(1 + stream.fallback_urls.len());
     candidate_urls.push(parsed_url);
     for raw_fb in &stream.fallback_urls {
         if let Ok(u) = super::js_runtime::validate_http_url(raw_fb) {
-            if !candidate_urls.iter().any(|existing| existing == &u) {
+            if !candidate_urls.contains(&u) {
                 candidate_urls.push(u);
             }
         }
     }
 
-    let apply_headers = |mut req: reqwest::RequestBuilder| {
-        if !stream.referer.trim().is_empty() {
-            req = req.header(reqwest::header::REFERER, stream.referer.trim());
-        }
-        if let Some(ref cookie) = stream.cookie {
-            if !cookie.trim().is_empty() {
-                req = req.header(reqwest::header::COOKIE, cookie.trim());
-            }
-        }
-        let mut seen_headers: HashMap<String, ()> = HashMap::new();
-        for (k, v) in &stream.extra_headers {
-            let key = k.trim();
-            if key.is_empty() || seen_headers.contains_key(&key.to_ascii_lowercase()) {
-                continue;
-            }
-            seen_headers.insert(key.to_ascii_lowercase(), ());
-            if let (Ok(hn), Ok(hv)) = (
-                reqwest::header::HeaderName::from_bytes(key.as_bytes()),
-                reqwest::header::HeaderValue::from_str(v),
-            ) {
-                req = req.header(hn, hv);
-            }
-        }
-        req
-    };
-
-    let mut resp_opt: Option<reqwest::Response> = None;
-    let mut last_err = String::new();
-    for (idx, cand_url) in candidate_urls.iter().enumerate() {
-        if cancel.load(Ordering::Acquire) {
-            return Err("CANCELLED".to_string());
-        }
-        let is_loopback = cand_url
-            .host_str()
-            .is_some_and(|h| h.eq_ignore_ascii_case("localhost") || h == "127.0.0.1" || h == "[::1]");
-        let primary_client = if is_loopback {
-            crate::http_client::local_cdp()
-        } else {
-            crate::http_client::long_transfer()
-        };
-        let host = cand_url.host_str().unwrap_or("").to_string();
-        let send_res = match apply_headers(primary_client.get(cand_url.clone())).send().await {
-            Ok(resp) => Ok(resp),
-            Err(first_err) if !is_loopback => {
-                crate::logger::warn(
-                    "download",
-                    &format!("primary download connect failed host={host}: {first_err}; retrying compat"),
-                );
-                if cancel.load(Ordering::Acquire) {
-                    return Err("CANCELLED".to_string());
-                }
-                apply_headers(crate::http_client::cdn_media_compat().get(cand_url.clone()))
-                    .send()
-                    .await
-            }
-            Err(e) => Err(e),
-        };
-        match send_res {
-            Ok(resp) if resp.status().is_success() => {
-                resp_opt = Some(resp);
-                break;
-            }
-            Ok(resp) => {
-                let code = resp.status().as_u16();
-                last_err = format!("下载失败：HTTP {code}");
-                let retryable = code == 403 || code == 404 || code == 410 || code >= 500;
-                if !retryable || idx + 1 >= candidate_urls.len() {
-                    return Err(last_err);
-                }
-            }
-            Err(e) => {
-                crate::logger::warn(
-                    "download",
-                    &format!("download connect failed host={host}: {e}"),
-                );
-                last_err = if host.is_empty() {
-                    format!("连接音频流失败: {e}")
-                } else {
-                    format!("连接音频流失败: {host}")
-                };
-                if idx + 1 >= candidate_urls.len() {
-                    return Err(last_err);
-                }
-            }
+    let mut opened = Err(String::new());
+    for url in candidate_urls {
+        opened = unless_cancelled(cancel, open_audio_response(stream, &url, 0))
+            .await?
+            .map(|resp| (resp, url));
+        if opened.is_ok() {
+            break;
         }
     }
-    let mut resp = resp_opt.ok_or(last_err)?;
-    let total_bytes = resp.content_length();
+    let (mut resp, url) = opened?;
+    let mut total_bytes = resp.content_length().filter(|n| *n > 0);
+    // A server that compresses on the fly counts other bytes than those that arrive here.
+    let mut resumable = total_bytes.is_some();
     on_progress(0, total_bytes);
 
-    let raw_file = fs::File::create(&part_path)
-        .map_err(|e| format!("创建临时下载文件失败: {e}"))?;
-    let mut file = BufWriter::with_capacity(64 * 1024, raw_file);
-
+    let mut staged: Option<(StagedFile, BufWriter<fs::File>)> = None;
     let mut received: u64 = 0;
-    let write_res: Result<(), String> = async {
-        while let Some(chunk) = resp
-            .chunk()
-            .await
-            .map_err(|e| format!("下载数据中断: {e}"))?
-        {
-            if cancel.load(Ordering::Acquire) {
-                return Err("CANCELLED".to_string());
+    let mut fruitless_resumes = 0u32;
+    loop {
+        let next = unless_cancelled(cancel, tokio::time::timeout(STALL_TIMEOUT, resp.chunk())).await?;
+        let failure = match next {
+            Ok(Ok(Some(chunk))) => {
+                if chunk.is_empty() {
+                    continue;
+                }
+                crate::perf_monitor::record_net_rx(chunk.len() as u64);
+                let (_, file) = match staged {
+                    Some(ref mut s) => s,
+                    None => {
+                        let ext = sniff_audio_ext(&chunk)
+                            .filter(|found| (*found, declared_ext.as_str()) != ("ogg", "opus"))
+                            .unwrap_or(&declared_ext);
+                        let (claim, file) = StagedFile::create(target_dir, artist, title, ext)?;
+                        staged.insert((claim, BufWriter::with_capacity(256 * 1024, file)))
+                    }
+                };
+                file.write_all(&chunk)
+                    .map_err(|e| format!("写入本地文件失败: {e}"))?;
+                received = received.saturating_add(chunk.len() as u64);
+                fruitless_resumes = 0;
+                on_progress(received, total_bytes);
+                continue;
             }
-            crate::perf_monitor::record_net_rx(chunk.len() as u64);
-            file.write_all(&chunk)
-                .map_err(|e| format!("写入本地文件失败: {e}"))?;
-            received = received.saturating_add(chunk.len() as u64);
-            on_progress(received, total_bytes);
+            Ok(Ok(None)) if total_bytes.is_none_or(|t| received >= t) => break,
+            Ok(Ok(None)) => "connection closed early".to_string(),
+            Ok(Err(e)) => e.to_string(),
+            Err(_) => "no data".to_string(),
+        };
+
+        // Continue where the connection broke off.
+        loop {
+            if !resumable || fruitless_resumes >= MAX_FRUITLESS_RESUMES {
+                return Err(format!("下载数据中断: {failure}"));
+            }
+            crate::logger::warn(
+                "download",
+                &format!("transfer interrupted at {received} bytes ({failure}); resuming"),
+            );
+            let pause = Duration::from_millis(500) * (1 << fruitless_resumes);
+            fruitless_resumes += 1;
+            unless_cancelled(cancel, tokio::time::sleep(pause)).await?;
+            match unless_cancelled(cancel, open_audio_response(stream, &url, received)).await? {
+                Ok(next) => {
+                    let continues = received == 0
+                        || (next.status() == reqwest::StatusCode::PARTIAL_CONTENT
+                            && next
+                                .headers()
+                                .get(reqwest::header::CONTENT_RANGE)
+                                .and_then(|v| v.to_str().ok())
+                                .and_then(parse_content_range)
+                                .is_some_and(|(first, total)| {
+                                    first == received && (total.is_none() || total == total_bytes)
+                                }));
+                    if !continues {
+                        if next.status() == reqwest::StatusCode::PARTIAL_CONTENT {
+                            return Err(format!("下载数据中断: {failure}"));
+                        }
+                        // The server only sends whole files: start over, once.
+                        resumable = false;
+                        if let Some((_, ref mut file)) = staged {
+                            rewind(file).map_err(|e| format!("写入本地文件失败: {e}"))?;
+                        }
+                        received = 0;
+                        total_bytes = next.content_length().filter(|n| *n > 0);
+                    }
+                    resp = next;
+                    break;
+                }
+                // Refused for good, like an expired link; a server error may pass.
+                Err(e) if e.starts_with("下载失败") && !e.starts_with("下载失败：HTTP 5") => {
+                    return Err(e);
+                }
+                Err(_) => {}
+            }
         }
-        file.flush()
-            .map_err(|e| format!("刷新文件缓冲失败: {e}"))?;
-        Ok(())
     }
-    .await;
 
-    // Close file handle before tagging, rename, or cleanup (required on Windows!)
-    drop(file);
-
-    if let Err(err) = write_res {
-        let _ = fs::remove_file(&part_path);
-        return Err(err);
-    }
-    if received == 0 {
-        let _ = fs::remove_file(&part_path);
+    let Some((claim, file)) = staged else {
         return Err("下载内容为空（0 字节）".to_string());
-    }
-    if cancel.load(Ordering::Acquire) {
-        let _ = fs::remove_file(&part_path);
-        return Err("CANCELLED".to_string());
-    }
+    };
+    // Closes the handle before tagging, rename, or cleanup (required on Windows!)
+    file.into_inner()
+        .map_err(|e| format!("刷新文件缓冲失败: {}", e.error()))?;
+    Ok(claim)
+}
 
-    Ok((part_path, final_path))
+fn rewind(file: &mut BufWriter<fs::File>) -> std::io::Result<()> {
+    use std::io::Seek;
+    file.seek(std::io::SeekFrom::Start(0))?;
+    file.get_ref().set_len(0)
 }
 
 /// Streams `stream` to `target_dir/<Artist> - <Title>.<ext>` via a `.part` temp file + atomic rename,
@@ -672,13 +847,10 @@ pub async fn download_stream_to_dir<F>(
 where
     F: FnMut(u64, Option<u64>),
 {
-    let (part_path, final_path) =
-        download_stream_to_part(stream, artist, title, target_dir, cancel, on_progress).await?;
-    fs::rename(&part_path, &final_path).map_err(|e| {
-        let _ = fs::remove_file(&part_path);
-        format!("完成下载后重命名文件失败: {e}")
-    })?;
-    Ok(final_path)
+    download_stream_to_part(stream, artist, title, target_dir, &cancel, on_progress)
+        .await?
+        .finish()
+        .await
 }
 
 /// Enqueues a track download task onto `rt_handle`, enforcing max 2 concurrent downloads and
@@ -781,17 +953,21 @@ where
         );
         notify();
 
-        let stream = match resolve_download_stream(&track, &spec).await {
+        let end = |error: String| {
+            let status = if error == CANCELLED {
+                DownloadTaskStatus::Cancelled
+            } else {
+                DownloadTaskStatus::Failed { error }
+            };
+            update_task_status(task_id, status, None);
+            notify();
+        };
+        let stream = match unless_cancelled(&cancel, resolve_download_stream(&track, &spec))
+            .await
+            .and_then(|resolved| resolved)
+        {
             Ok(s) => s,
-            Err(err) => {
-                update_task_status(
-                    task_id,
-                    DownloadTaskStatus::Failed { error: err },
-                    None,
-                );
-                notify();
-                return;
-            }
+            Err(e) => return end(e),
         };
 
         let mut last_notify = std::time::Instant::now() - std::time::Duration::from_secs(1);
@@ -801,7 +977,7 @@ where
             &track.artist_name,
             &track.name,
             &target_dir,
-            Arc::clone(&cancel),
+            &cancel,
             move |received, total| {
                 let now = std::time::Instant::now();
                 let is_done = total.is_some_and(|t| received >= t);
@@ -824,33 +1000,18 @@ where
         )
         .await;
 
-        let (part_path, final_path) = match part_res {
-            Ok(pair) => pair,
-            Err(e) if e == "CANCELLED" => {
-                update_task_status(task_id, DownloadTaskStatus::Cancelled, None);
-                notify();
-                return;
-            }
-            Err(error) => {
-                update_task_status(task_id, DownloadTaskStatus::Failed { error }, None);
-                notify();
-                return;
-            }
+        let staged = match part_res {
+            Ok(staged) => staged,
+            Err(e) => return end(e),
         };
 
         let mut tag_outcome = crate::audio_tags::TagWriteOutcome::default();
         let mut pending_sidecar_lrc: Option<String> = None;
         if let Some(ref cfg) = tag_config {
             if cfg.needs_any_work() {
-                if cancel.load(Ordering::Acquire) {
-                    let _ = fs::remove_file(&part_path);
-                    update_task_status(task_id, DownloadTaskStatus::Cancelled, None);
-                    notify();
-                    return;
-                }
                 update_task_status(task_id, DownloadTaskStatus::Tagging, None);
                 notify();
-                match crate::audio_tags::enrich_staged_audio_file(&part_path, &track, cfg, false)
+                match crate::audio_tags::enrich_staged_audio_file(&staged.part, &track, cfg, false)
                     .await
                 {
                     Ok((outcome, sidecar_lrc)) => {
@@ -868,14 +1029,11 @@ where
         }
 
         if cancel.load(Ordering::Acquire) {
-            let _ = fs::remove_file(&part_path);
-            update_task_status(task_id, DownloadTaskStatus::Cancelled, None);
-            notify();
-            return;
+            return end(CANCELLED.to_string());
         }
 
-        match fs::rename(&part_path, &final_path) {
-            Ok(()) => {
+        match staged.finish().await {
+            Ok(final_path) => {
                 if let Some(ref lrc_text) = pending_sidecar_lrc {
                     match crate::audio_tags::write_sidecar_lrc(&final_path, lrc_text) {
                         Ok(lrc_path) => tag_outcome.wrote_lrc_path = Some(lrc_path),
@@ -901,16 +1059,7 @@ where
                     Some(badge),
                 );
             }
-            Err(e) => {
-                let _ = fs::remove_file(&part_path);
-                update_task_status(
-                    task_id,
-                    DownloadTaskStatus::Failed {
-                        error: format!("完成下载后重命名文件失败: {e}"),
-                    },
-                    None,
-                );
-            }
+            Err(e) => return end(e),
         }
         notify();
     });
@@ -918,7 +1067,7 @@ where
     snapshot
 }
 
-/// Retries an existing failed/cancelled download task by `task_id`.
+/// Retries a failed/cancelled download task by `task_id`; the new task takes its place in the list.
 pub fn retry_download_task<N>(
     rt_handle: &tokio::runtime::Handle,
     task_id: u64,
@@ -927,25 +1076,23 @@ pub fn retry_download_task<N>(
 where
     N: Fn() + Send + Sync + 'static,
 {
-    let cloned = {
-        let guard = DOWNLOAD_TASKS
+    let old = {
+        let mut guard = DOWNLOAD_TASKS
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        guard
+        let pos = guard
             .iter()
-            .find(|e| e.snapshot.task_id == task_id && !e.snapshot.status.is_active())
-            .map(|e| {
-                (
-                    e.snapshot.track.clone(),
-                    PathBuf::from(&e.snapshot.target_dir),
-                    e.snapshot.quality.clone(),
-                    e.spec.clone(),
-                    e.tag_config.clone(),
-                )
-            })
-    }?;
+            .position(|e| e.snapshot.task_id == task_id && !e.snapshot.status.is_active())?;
+        guard.remove(pos)
+    };
     Some(enqueue_download_task_with_tags(
-        rt_handle, cloned.0, cloned.1, cloned.2, cloned.3, cloned.4, on_notify,
+        rt_handle,
+        old.snapshot.track,
+        PathBuf::from(old.snapshot.target_dir),
+        old.snapshot.quality,
+        old.spec,
+        old.tag_config,
+        on_notify,
     ))
 }
 
@@ -966,5 +1113,179 @@ pub fn open_download_directory(configured: &str) -> Result<String, String> {
     #[cfg(not(target_os = "windows"))]
     {
         Err("仅支持 Windows 平台".to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    /// Serves one scripted answer per connection: raw bytes, then either close or stay silent.
+    async fn serve(answers: Vec<(Vec<u8>, bool)>) -> (String, tokio::task::JoinHandle<Vec<String>>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let handle = tokio::spawn(async move {
+            let mut requests = Vec::new();
+            let mut silent = Vec::new();
+            for (answer, stay_open) in answers {
+                let (mut sock, _) = listener.accept().await.unwrap();
+                let mut buf = [0u8; 4096];
+                let n = sock.read(&mut buf).await.unwrap_or(0);
+                requests.push(String::from_utf8_lossy(&buf[..n]).to_ascii_lowercase());
+                let _ = sock.write_all(&answer).await;
+                if stay_open {
+                    silent.push(sock);
+                } else {
+                    let _ = sock.shutdown().await;
+                }
+            }
+            if !silent.is_empty() {
+                std::future::pending::<()>().await;
+            }
+            requests
+        });
+        (base, handle)
+    }
+
+    fn answer(status: &str, headers: &str, body: &[u8]) -> Vec<u8> {
+        let mut out =
+            format!("HTTP/1.1 {status}\r\nConnection: close\r\n{headers}\r\n").into_bytes();
+        out.extend_from_slice(body);
+        out
+    }
+
+    fn flac_body(len: usize) -> Vec<u8> {
+        let mut body = b"fLaC".to_vec();
+        body.extend((4..len).map(|i| (i % 251) as u8));
+        body
+    }
+
+    async fn download(url: String, dir: &Path) -> Result<PathBuf, String> {
+        let stream = ResolvedAudioStream {
+            url,
+            file_ext: "mp3".to_string(),
+            ..Default::default()
+        };
+        let cancel = Arc::new(AtomicBool::new(false));
+        download_stream_to_dir(&stream, "Artist", "Title", dir, cancel, |_, _| {}).await
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn broken_connection_is_continued_from_the_bytes_on_disk() {
+        let sandbox = crate::paths::ScopedTestDataDir::temp_unique("dl_resume");
+        let body = flac_body(90_000);
+        let (base, server) = serve(vec![
+            (answer("200 OK", "Content-Length: 90000\r\n", &body[..40_000]), false),
+            (
+                answer(
+                    "206 Partial Content",
+                    "Content-Length: 50000\r\nContent-Range: bytes 40000-89999/90000\r\n",
+                    &body[40_000..],
+                ),
+                false,
+            ),
+        ])
+        .await;
+        let path = download(format!("{base}/a"), sandbox.root()).await.unwrap();
+        assert_eq!(fs::read(&path).unwrap(), body);
+        // Named after what it is, not after what the source announced.
+        assert_eq!(path.file_name().unwrap(), "Artist - Title.flac");
+        let requests = server.await.unwrap();
+        assert!(!requests[0].contains("range:"));
+        assert!(requests[1].contains("range: bytes=40000-"), "{}", requests[1]);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn server_without_ranges_restarts_the_file_instead_of_appending() {
+        let sandbox = crate::paths::ScopedTestDataDir::temp_unique("dl_restart");
+        let body = flac_body(60_000);
+        let whole = answer("200 OK", "Content-Length: 60000\r\n", &body);
+        let (base, _server) = serve(vec![
+            (answer("200 OK", "Content-Length: 60000\r\n", &body[..30_000]), false),
+            (whole, false),
+        ])
+        .await;
+        let path = download(format!("{base}/a"), sandbox.root()).await.unwrap();
+        assert_eq!(fs::read(&path).unwrap(), body);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn error_page_is_not_saved_as_a_song() {
+        let sandbox = crate::paths::ScopedTestDataDir::temp_unique("dl_html");
+        let page = b"<html>link expired</html>";
+        let headers = format!("Content-Type: text/html\r\nContent-Length: {}\r\n", page.len());
+        let (base, _server) = serve(vec![(answer("200 OK", &headers, page), false)]).await;
+        assert!(download(format!("{base}/a.mp3"), sandbox.root()).await.is_err());
+        assert_eq!(fs::read_dir(sandbox.root()).unwrap().filter(|e| {
+            e.as_ref().unwrap().file_name().to_string_lossy().starts_with("Artist")
+        }).count(), 0);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn cancelling_does_not_wait_for_a_silent_server() {
+        let sandbox = crate::paths::ScopedTestDataDir::temp_unique("dl_cancel");
+        let body = flac_body(1000);
+        let (base, server) = serve(vec![(
+            answer("200 OK", "Content-Length: 90000\r\n", &body),
+            true,
+        )])
+        .await;
+        let stream = ResolvedAudioStream {
+            url: format!("{base}/a"),
+            ..Default::default()
+        };
+        let cancel = Arc::new(AtomicBool::new(false));
+        let raise = Arc::clone(&cancel);
+        let res = tokio::time::timeout(
+            STALL_TIMEOUT / 2,
+            download_stream_to_dir(&stream, "Artist", "Title", sandbox.root(), cancel, |n, _| {
+                if n > 0 {
+                    raise.store(true, Ordering::Release);
+                }
+            }),
+        )
+        .await
+        .expect("cancel is noticed while no data arrives");
+        assert_eq!(res.unwrap_err(), CANCELLED);
+        assert!(!sandbox.root().join("Artist - Title.flac.part").exists());
+        server.abort();
+    }
+
+    #[test]
+    fn staging_names_are_claimed_once_and_reused_after_a_crash() {
+        let sandbox = crate::paths::ScopedTestDataDir::temp_unique("dl_claim");
+        let dir = sandbox.root();
+        fs::write(dir.join("A - B.mp3.part"), b"left behind by a crash").unwrap();
+        let (first, file) = StagedFile::create(dir, "A", "B", "mp3").unwrap();
+        assert_eq!(first.final_path, dir.join("A - B.mp3"));
+        assert_eq!(file.metadata().unwrap().len(), 0);
+        let (second, _file2) = StagedFile::create(dir, "A", "B", "mp3").unwrap();
+        assert_eq!(second.final_path, dir.join("A - B (1).mp3"));
+        drop((file, first));
+        assert!(!dir.join("A - B.mp3.part").exists());
+    }
+
+    #[test]
+    fn container_is_read_from_the_first_bytes() {
+        assert_eq!(sniff_audio_ext(b"fLaC\0\0\0\x22"), Some("flac"));
+        assert_eq!(sniff_audio_ext(b"\0\0\0\x20ftypM4A "), Some("m4a"));
+        assert_eq!(sniff_audio_ext(b"RIFF\0\0\0\0WAVE"), Some("wav"));
+        let id3 = |body: &[u8]| [b"ID3\x04\0\0\0\0\0\x02xx".as_slice(), body].concat();
+        assert_eq!(sniff_audio_ext(&id3(b"fLaC")), Some("flac"));
+        assert_eq!(sniff_audio_ext(&id3(&[0xff, 0xfb, 0x90, 0x64])), Some("mp3"));
+        // ADTS AAC shares the sync word but has layer 0.
+        assert_eq!(sniff_audio_ext(&id3(&[0xff, 0xf1, 0x50, 0x80])), None);
+        assert_eq!(sniff_audio_ext(&[0xff, 0xfb]), None);
+        assert_eq!(parse_content_range("bytes 5-9/10"), Some((5, Some(10))));
+        assert_eq!(parse_content_range("bytes 5-9/*"), Some((5, None)));
+        assert_eq!(parse_content_range("bytes */10"), None);
+    }
+
+    #[test]
+    fn long_names_stay_within_the_file_system_limit() {
+        let long = "𠮷".repeat(200);
+        let name = build_sanitized_track_filename(&long, &long, "flac");
+        assert!(name.encode_utf16().count() + ".part.amtag.tmp".len() + 6 < 255);
     }
 }
