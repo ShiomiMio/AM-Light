@@ -1,0 +1,31 @@
+===== aurora_opt_tests
+    Finished `test` profile [unoptimized] target(s) in 0.22s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 4 tests
+test d2d_renderer::aurora_and_media::aurora_opt_tests::fast_song_changes_and_missing_covers_keep_the_backdrop_continuous ... ok
+test d2d_renderer::aurora_and_media::aurora_opt_tests::lyrics_aurora_is_decoupled_from_visual_render_tier_and_keeps_v030_fidelity ... ok
+test d2d_renderer::aurora_and_media::aurora_opt_tests::lyrics_backdrop_bright_cover_ceiling_preset_rotation_and_png_proofs ... ok
+test d2d_renderer::aurora_and_media::aurora_opt_tests::shader_backdrop_frames_are_shared_by_fast_refreshes ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 1517 filtered out; finished in 3.86s
+
+===== lyrics_canvas
+    Finished `test` profile [unoptimized] target(s) in 0.23s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 11 tests
+test plugins::lyrics_canvas::tests::a_script_that_never_keeps_its_budget_is_tried_less_often ... ok
+test plugins::lyrics_canvas::tests::clicking_lyric_hit_region_dispatches_seek_sec ... ok
+test plugins::lyrics_canvas::tests::measure_text_lru_cache_hits_and_evicts ... ok
+test plugins::lyrics_canvas::tests::offscreen_d2d_proof_vinyl_canvas_liquid_glass_and_switcher ... ok
+test plugins::lyrics_canvas::tests::overrun_budget_interrupts_and_reuses_front_frame ... ok
+test plugins::lyrics_canvas::tests::running_plugin_is_not_read_from_disk_every_frame ... ok
+test plugins::lyrics_canvas::tests::safe_mode_falls_back_to_builtin_without_mutating_setting ... ok
+test plugins::lyrics_canvas::tests::script_colours_keep_their_shade ... ok
+test plugins::lyrics_canvas::tests::unbalanced_clips_and_blur_layers_keep_d2d_end_draw_errors_zero ... ok
+test plugins::lyrics_canvas::tests::viz_backdrop_hears_the_music ... ok
+test plugins::lyrics_canvas::tests::webview_stage_mounted_skips_placeholder_card ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 1510 filtered out; finished in 3.35s
+
