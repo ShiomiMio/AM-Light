@@ -64,7 +64,7 @@ fn hash_comments_page_sig(cur: &CommentsPageResult) -> u64 {
             *h = h.wrapping_mul(0x0100_0000_01b3);
         }
     };
-    mix(&mut h, cur.platform.short_label().as_bytes());
+    mix(&mut h, cur.platform.display_name().as_bytes());
     mix(&mut h, &[cur.tab as u8]);
     mix(&mut h, &cur.page.to_le_bytes());
     mix(&mut h, &(cur.items.len() as u64).to_le_bytes());
@@ -401,7 +401,9 @@ fn compute_comments_modal_layout(
     let modal = RectF::new(win.center_x() - w * 0.5, win.center_y() - h * 0.5, w, h);
     let close_btn = RectF::new(modal.right() - 26.0 - 32.0, modal.y + 18.0, 32.0, 32.0);
     let title = RectF::new(modal.x + 28.0, modal.y + 17.0, close_btn.x - 12.0 - (modal.x + 28.0), 34.0);
-    let platform_pill = RectF::new(modal.right() - 22.0 - 112.0, modal.y + 64.0, 112.0, 36.0);
+    // Room for the longest name of a built-in platform in any language.
+    let pill_w = if w < 560.0 { 132.0 } else { 160.0 };
+    let platform_pill = RectF::new(modal.right() - 22.0 - pill_w, modal.y + 64.0, pill_w, 36.0);
     let refresh_btn = RectF::new(
         platform_pill.x - 14.0 - 34.0,
         platform_pill.center_y() - 17.0,
@@ -410,16 +412,7 @@ fn compute_comments_modal_layout(
     );
     let tabs_row = RectF::new(modal.x + 28.0, modal.y + 66.0, refresh_btn.x - 16.0 - (modal.x + 28.0), 32.0);
     let dropdown = if let Some(platforms) = platforms {
-        let max_label_chars = platforms
-            .iter()
-            .map(|p| p.short_label().chars().count())
-            .max()
-            .unwrap_or(4);
-        let dropdown_w = if platforms.len() > CommentPlatform::ALL.len() && max_label_chars > 6 {
-            148.0f32.max(platform_pill.w)
-        } else {
-            platform_pill.w
-        };
+        let dropdown_w = platform_pill.w.max(160.0);
         RectF::new(
             platform_pill.right() - dropdown_w,
             platform_pill.bottom() + 6.0,
@@ -734,8 +727,16 @@ impl AppUi {
         // Tabs with active underline
         let row = shift(lay.tabs_row);
         let mut tx = row.x;
-        for tab in [CommentSortTab::Hot, CommentSortTab::Latest] {
-            let label = tab_label(tab, self.comments_modal.tab_total(tab));
+        let tabs = [CommentSortTab::Hot, CommentSortTab::Latest];
+        let label_of = |tab, total| {
+            crate::i18n::translate_ui_text(&tab_label(tab, total)).into_owned()
+        };
+        let labels = tabs.map(|tab| label_of(tab, self.comments_modal.tab_total(tab)));
+        let full_w: f32 =
+            labels.iter().map(|l| r.measure_single_line_text_width(l, 14.5, 650).ceil()).sum();
+        let with_totals = full_w + 40.0 <= row.w;
+        for (tab, label) in tabs.into_iter().zip(labels) {
+            let label = if with_totals { label } else { label_of(tab, None) };
             let active = tab == self.comments_modal.tab;
             let weight = if active { 650 } else { 450 };
             let tw = r.measure_single_line_text_width(&label, 14.5, weight).ceil();
@@ -803,7 +804,7 @@ impl AppUi {
             );
         }
         r.draw_text(
-            self.comments_modal.platform.short_label(),
+            self.comments_modal.platform.display_name(),
             RectF::new(pill.x + 14.0, pill.y, pill.w - 44.0, pill.h),
             14.0,
             500,
@@ -917,7 +918,7 @@ impl AppUi {
                 r.fill_menu_row(row, pill_col);
             }
             r.draw_text(
-                p.short_label(),
+                p.display_name(),
                 RectF::new(row.x + 30.0, row.y, row.w - 40.0, row.h),
                 14.0,
                 500,

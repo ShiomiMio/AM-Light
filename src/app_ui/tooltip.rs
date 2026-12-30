@@ -349,6 +349,8 @@ impl AppUi {
             }
             UiAction::ToggleBiliVideoStage => ("打开视频", ""),
             UiAction::OpenCommentsModal => ("评论", ""),
+            UiAction::Comments(CommentsModalAction::Refresh) => ("刷新", ""),
+            UiAction::Comments(CommentsModalAction::Close) => ("关闭评论", "Esc"),
             // Video page
             UiAction::CloseBiliVideoStage => ("关闭视频", "Esc"),
             UiAction::SwitchBiliVideoToLyrics => ("歌词", ""),

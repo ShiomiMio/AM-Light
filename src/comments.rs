@@ -29,19 +29,6 @@ pub enum CommentPlatform {
 impl CommentPlatform {
     pub const ALL: [CommentPlatform; 4] = [Self::Ncm, Self::Qm, Self::Kg, Self::Bili];
 
-    pub fn short_label(&self) -> &str {
-        match self {
-            Self::Ncm => "NCM",
-            Self::Qm => "QM",
-            Self::Kg => "KG",
-            Self::Bili => "BILI",
-            Self::Plugin { id, label } => {
-                let t = label.trim();
-                if t.is_empty() { id.as_str() } else { t }
-            }
-        }
-    }
-
     pub fn display_name(&self) -> &str {
         match self {
             Self::Ncm => "网易云音乐",
@@ -1715,7 +1702,6 @@ mod tests {
     #[test]
     fn bili_comments_parse_wbi_main_and_legacy_with_top_dedupe_and_ip_location() {
         assert_eq!(CommentPlatform::ALL.len(), 4);
-        assert_eq!(CommentPlatform::Bili.short_label(), "BILI");
         assert_eq!(CommentPlatform::Bili.display_name(), "哔哩哔哩");
 
         let wbi_json = json!({
