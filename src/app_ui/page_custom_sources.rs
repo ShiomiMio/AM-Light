@@ -537,14 +537,15 @@ impl AppUi {
                         let origin = if src.source_url.is_some() { "链接" } else { "文件" };
                         about.push(i18n::ui_label(origin).into_owned());
                         if !src.meta.supported_qualities.is_empty() {
-                            let list = format!("音质：{}", src.meta.supported_qualities.join(" / "));
+                            let list = format!("音质：{}", src.meta.supported_qualities.join("/"));
                             about.push(i18n::ui_label(&list).into_owned());
                         }
                         if !src.meta.supported_platforms.is_empty() {
                             let list = format!("平台：{}", src.meta.supported_platforms.join("/"));
                             about.push(i18n::ui_label(&list).into_owned());
                         }
-                        let text_r = RectF::new(cx + 22.0, ry, cw - 22.0, row_h);
+                        // Low enough that the details keep to one line.
+                        let text_r = RectF::new(cx + 22.0, ry + 4.0, cw - 22.0, row_h - 8.0);
                         Self::draw_settings_row_labels(
                             r,
                             text_r,
@@ -642,7 +643,7 @@ impl AppUi {
                             _ => "重试",
                         },
                     );
-                    let act_r = RectF::new(cx + cw - 16.0 - act_w, ty + 16.0, act_w, 28.0);
+                    let act_r = RectF::new(cx + cw - 18.0 - act_w, ty + 16.0, act_w, 28.0);
                     match &task.status {
                         DownloadTaskStatus::Queued
                         | DownloadTaskStatus::Downloading { .. }

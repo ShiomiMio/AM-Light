@@ -382,6 +382,10 @@ const SCENES: &[(&str, SceneFn)] = &[
         s.plugins(None);
         s.act(UiAction::AskBefore(Box::new(UiAction::PluginRemove("com.example.demo".into()))));
     }),
+    ("plugins_trust", |s| {
+        s.plugins(None);
+        s.act(UiAction::AskBefore(Box::new(UiAction::PluginTrust("com.example.native-rpc".into()))));
+    }),
     ("sources_none", |s| s.settings_window(SettingsDetailPage::CustomSources)),
     ("sources_list", |s| s.sources()),
     ("sources_failed", |s| {

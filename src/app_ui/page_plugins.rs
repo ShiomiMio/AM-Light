@@ -994,17 +994,8 @@ fn build_safe_mode_banner_text(policy: &SafeModePolicy) -> SafeModeBannerText {
         Some(SafeModeReason::CliFlag) => {
             i18n::translate_ui_text("已通过启动参数进入安全模式").into_owned()
         }
-        Some(SafeModeReason::BootCrashLoop {
-            unclean_starts,
-            window_sec,
-        }) => {
-            if i18n::active_resolved_language() == i18n::ResolvedLang::En {
-                format!(
-                    "Detected {unclean_starts} unclean starts within {window_sec}s; Safe Mode activated automatically"
-                )
-            } else {
-                format!("多次启动失败，已进入安全模式")
-            }
+        Some(SafeModeReason::BootCrashLoop { .. }) => {
+            i18n::translate_ui_text("多次启动失败，已进入安全模式").into_owned()
         }
         None => i18n::translate_ui_text("安全模式").into_owned(),
     };
@@ -1031,13 +1022,8 @@ fn build_safe_mode_banner_text(policy: &SafeModePolicy) -> SafeModeBannerText {
     } else {
         bypassed.join(sep)
     };
-    let detail_line = if i18n::active_resolved_language() == i18n::ResolvedLang::En {
-        format!(
-            "Bypassed: {layers}. All persisted enable switches were preserved without overwriting."
-        )
-    } else {
-        format!("{layers}已停用，原设置保留。")
-    };
+    let detail_line =
+        i18n::translate_ui_text(&format!("{layers}已停用，原设置保留。")).into_owned();
     SafeModeBannerText {
         reason_line,
         detail_line,
@@ -3166,7 +3152,7 @@ impl AppUi {
             let status_h =
                 status.as_ref().map_or(0.0, |(text, _)| Self::settings_status_height(r, text, cw));
             let card_h = 110.0 + status_h;
-            let footer_text = "支持 .js、.amtheme.json、.amlyrics.json、.clap 文件和包含 plugin.json 的文件夹。会运行自己程序的插件需要先由你信任。";
+            let footer_text = "支持 .js、.amtheme.json、.amlyrics.json、.clap 和含 plugin.json 的文件夹。会运行程序的插件需先由你信任。";
             let foot_lines =
                 estimate_wrapped_lines(r, footer_text, 11.8, 400, (cw - 36.0).max(160.0), 3);
             let foot_h = (foot_lines as f32) * 16.5;
@@ -3540,7 +3526,7 @@ impl AppUi {
                 let ver_w = if ver_txt.is_empty() {
                     0.0
                 } else {
-                    r.measure_single_line_text_width(&ver_txt, 11.6, 500) + 8.0
+                    r.measure_single_line_text_width(&ver_txt, 11.6, 500) + 12.0
                 };
                 let row1_right = sw.x - 14.0;
                 let max_name_w = (row1_right - inner_x - ver_w - st_w - 8.0).max(80.0);
