@@ -648,7 +648,8 @@ pub struct AppUi {
     pub local_lyrics_indexed_count: usize,
     pub local_lib_rev: u64,
     pub local_sources_panel_open: bool,
-    local_viewport_cover_pending: std::collections::VecDeque<AgentTrackInput>,
+    /// What asked for a cover, and a song to look it up by.
+    local_viewport_cover_pending: std::collections::VecDeque<(String, AgentTrackInput)>,
     local_viewport_cover_enqueued: HashSet<String>,
     local_viewport_cover_last_flush: Instant,
     local_viewport_cover_inflight: bool,

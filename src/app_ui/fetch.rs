@@ -1,5 +1,8 @@
 use super::*;
 
+/// Between two groups of online lookups for local songs without a cover.
+pub(in crate::app_ui) const VIEWPORT_COVER_PAUSE: std::time::Duration = std::time::Duration::from_millis(600);
+
 impl AppUi {
     pub(in crate::app_ui) fn post_win_msg(hwnd_val: usize, msg: u32) {
         if hwnd_val != 0 {
@@ -2024,14 +2027,46 @@ impl AppUi {
         if !is_local {
             return;
         }
-        if self.local_viewport_cover_enqueued.len() >= 4096
-            || self.local_viewport_cover_pending.len() >= 96
-        {
-            return;
+        if !self.local_viewport_cover_enqueued.contains(&tr.id) {
+            self.queue_viewport_cover_lookup(tr.id.clone(), tr.clone());
         }
-        if self.local_viewport_cover_enqueued.insert(tr.id.clone()) {
-            self.local_viewport_cover_pending.push_back(tr.clone());
+    }
+
+    /// `asked` names the row or card that shows the song. It is not looked up twice, unless it
+    /// was scrolled away and gave its place to newer ones.
+    pub(in crate::app_ui) fn queue_viewport_cover_lookup(&mut self, asked: String, tr: AgentTrackInput) {
+        if self.local_viewport_cover_enqueued.len() >= 4096 {
+            self.local_viewport_cover_enqueued.clear();
         }
+        self.local_viewport_cover_enqueued.insert(asked.clone());
+        self.local_viewport_cover_pending.push_back((asked, tr));
+        if self.local_viewport_cover_pending.len() > 96 {
+            if let Some((gone, _)) = self.local_viewport_cover_pending.pop_front() {
+                self.local_viewport_cover_enqueued.remove(&gone);
+            }
+        }
+    }
+
+    /// The songs asked for last are the ones on screen, so they are looked up first.
+    pub(in crate::app_ui) fn next_viewport_cover_lookups(&mut self) -> Vec<AgentTrackInput> {
+        let missing: HashSet<&str> = {
+            let mut asked: HashSet<&str> =
+                self.local_viewport_cover_pending.iter().map(|(_, t)| t.id.as_str()).collect();
+            for song in self.local_songs.iter().filter(|s| s.artwork_url.is_some()) {
+                asked.remove(song.id.as_str());
+            }
+            asked
+        };
+        // Some were filled in by covers found for other songs.
+        let mut left: Vec<(String, AgentTrackInput)> = self
+            .local_viewport_cover_pending
+            .iter()
+            .filter(|(_, t)| missing.contains(t.id.as_str()))
+            .cloned()
+            .collect();
+        let batch = left.split_off(left.len().saturating_sub(12));
+        self.local_viewport_cover_pending = left.into();
+        batch.into_iter().map(|(_, t)| t).collect()
     }
 
     pub(in crate::app_ui) fn enqueue_viewport_coverless_local_card(&mut self, item: &MediaCardItem) {
@@ -2041,11 +2076,11 @@ impl AppUi {
         let is_local_card = item.kind.starts_with("local-")
             || item.kind.starts_with("webdav-")
             || item.kind.starts_with("subsonic-");
-        if !is_local_card || self.local_viewport_cover_enqueued.len() >= 4096 {
+        if !is_local_card {
             return;
         }
-        let sentinel = format!("card:{}", item.id);
-        if !self.local_viewport_cover_enqueued.insert(sentinel) {
+        let asked = format!("card:{}", item.id);
+        if self.local_viewport_cover_enqueued.contains(&asked) {
             return;
         }
         let title = item.title.trim();
@@ -2071,8 +2106,11 @@ impl AppUi {
                     is_title(&t.album_name)
                 }
         });
-        if let Some(tr) = found.cloned() {
-            self.enqueue_viewport_coverless_local_track(&tr);
+        match found.cloned() {
+            Some(tr) => self.queue_viewport_cover_lookup(asked, tr),
+            None => {
+                self.local_viewport_cover_enqueued.insert(asked);
+            }
         }
     }
 
@@ -2084,24 +2122,10 @@ impl AppUi {
         {
             return;
         }
-        if self.local_viewport_cover_last_flush.elapsed() < std::time::Duration::from_millis(600) {
+        if self.local_viewport_cover_last_flush.elapsed() < VIEWPORT_COVER_PAUSE {
             return;
         }
-        let mut batch_tracks: Vec<AgentTrackInput> = Vec::with_capacity(12);
-        while batch_tracks.len() < 12 {
-            let Some(tr) = self.local_viewport_cover_pending.pop_front() else {
-                break;
-            };
-            // Skip tracks whose cover was already filled by an earlier streaming batch
-            let already_filled = self
-                .local_songs
-                .iter()
-                .find(|s| s.id == tr.id)
-                .is_some_and(|s| s.artwork_url.is_some());
-            if !already_filled {
-                batch_tracks.push(tr);
-            }
-        }
+        let batch_tracks = self.next_viewport_cover_lookups();
         if batch_tracks.is_empty() {
             return;
         }

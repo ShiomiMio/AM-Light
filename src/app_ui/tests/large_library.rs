@@ -75,3 +75,29 @@ fn typing_in_the_filter_keeps_the_sorted_library() {
     ui.execute_action(UiAction::ClearLocalFilter);
     assert_eq!(ui.current_local_visible_tracks_arc().as_ptr(), all.as_ptr());
 }
+
+#[test]
+fn songs_on_screen_get_their_covers_looked_up_before_those_scrolled_away() {
+    let _data = crate::paths::ScopedTestDataDir::temp_unique("cover-lookups");
+    let mut ui = library();
+    let ask = |ui: &mut AppUi, i: usize| {
+        let tr = AgentTrackInput { id: format!("local:{i}"), ..Default::default() };
+        ui.queue_viewport_cover_lookup(tr.id.clone(), tr);
+    };
+    (0..200).for_each(|i| ask(&mut ui, i));
+    assert_eq!(ui.local_viewport_cover_pending.len(), 96);
+    assert!(!ui.local_viewport_cover_enqueued.contains("local:0"), "asked again when it comes back");
+    ui.local_songs = vec![AgentTrackInput {
+        id: "local:195".into(),
+        artwork_url: Some("https://example.invalid/a.jpg".into()),
+        ..Default::default()
+    }];
+    let ids: Vec<String> = ui.next_viewport_cover_lookups().into_iter().map(|t| t.id).collect();
+    let want: Vec<String> = (187..200).filter(|i| *i != 195).map(|i| format!("local:{i}")).collect();
+    assert_eq!(ids, want);
+    assert_eq!(ui.local_viewport_cover_pending.len(), 83);
+    assert!(ui.next_idle_wake_ms().is_some_and(|ms| ms <= 601), "the rest does not wait for the mouse");
+    // However many songs go by, new ones are still looked up.
+    (200..9000).for_each(|i| ask(&mut ui, i));
+    assert_eq!(ui.next_viewport_cover_lookups().last().map(|t| t.id.as_str()), Some("local:8999"));
+}

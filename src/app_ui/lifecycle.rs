@@ -2121,7 +2121,14 @@ impl AppUi {
                 let left = self.banner_duration_ms.max(1500) as u128;
                 left.saturating_sub(shown_at.elapsed().as_millis()) as u32 + 1
             });
-        [self.marquee_next_wake_ms(), self.tooltip.wake_ms(), banner_ends]
+        let covers_wait = (!self.local_viewport_cover_pending.is_empty()
+            && !self.local_viewport_cover_inflight
+            && !self.is_window_minimized)
+            .then(|| {
+                let rest = fetch::VIEWPORT_COVER_PAUSE.saturating_sub(self.local_viewport_cover_last_flush.elapsed());
+                rest.as_millis() as u32 + 1
+            });
+        [self.marquee_next_wake_ms(), self.tooltip.wake_ms(), banner_ends, covers_wait]
             .into_iter()
             .flatten()
             .min()
