@@ -72,6 +72,7 @@ pub(in crate::app_ui) fn parse_toplist_preview(card: &PlatformCard) -> (String, 
 /// Draws the top-left headphone icon + compact play-count pill on NetEase playlist/podcast covers.
 fn draw_play_count_badge(r: &mut D2DRenderer, cover: RectF, play_count: u64) {
     let label = netease_api::format_compact_play_count(play_count);
+    let label = i18n::ui_label(&label);
     if label.is_empty() || cover.w < 78.0 {
         return;
     }
@@ -123,11 +124,11 @@ fn draw_ne_heading(
     on_click: Option<UiAction>,
     refresh_action: Option<UiAction>,
 ) -> f32 {
-    let tr_title = i18n::translate_ui_text(title);
+    let tr_title = i18n::ui_label(title);
     let tw = (r.measure_single_line_text_width(&tr_title, 20.0, 700).ceil() + 2.0)
         .min((w - 56.0).max(80.0));
-    r.draw_text(
-        title,
+    r.draw_text_raw(
+        &tr_title,
         RectF::new(x0, y, tw, 28.0),
         20.0,
         700,
@@ -334,10 +335,14 @@ impl AppUi {
         let hover_ok = self.mouse_pos.1 >= TOP_BAR_GUARD_H;
 
         for (i, card) in items.iter().take(count).enumerate() {
+            // A last row with fewer cards shares the width among them.
+            let (row, col) = (i / cols, i % cols);
+            let in_row = cols.min(count - row * cols) as f32;
+            let row_w = (w - gap * (in_row - 1.0)) / in_row;
             let rect = RectF::new(
-                x0 + (i % cols) as f32 * (card_w + gap),
-                y + (i / cols) as f32 * (card_h + 14.0),
-                card_w,
+                x0 + col as f32 * (row_w + gap),
+                y + row as f32 * (card_h + 14.0),
+                row_w,
                 card_h,
             );
             if rect.bottom() < -200.0 || rect.y > win_h + 240.0 {
@@ -378,21 +383,21 @@ impl AppUi {
                 }
             }
             shade_cover_top(r, draw_r, 38.0);
-            // Bottom tinted frosted caption band
+            // The cover runs out into the colour behind the caption.
             let cap_r = RectF::new(draw_r.x, draw_r.bottom() - caption_h, draw_r.w, caption_h);
+            let fade_y = cap_r.y - 40.0;
             r.fill_linear_gradient_rect(
-                RectF::new(draw_r.x, cap_r.y - 26.0, draw_r.w, caption_h + 26.0),
+                RectF::new(draw_r.x, fade_y, draw_r.w, draw_r.bottom() - fade_y),
                 0.0,
                 draw_r.x,
-                cap_r.y - 26.0,
+                fade_y,
                 draw_r.x,
-                cap_r.bottom(),
+                cap_r.y + 6.0,
                 base_tint.with_alpha(0.0),
-                base_tint.with_alpha(0.96),
+                base_tint,
             );
-            r.fill_rect(cap_r, base_tint.with_alpha(0.94));
             if hov_t > 0.01 {
-                r.fill_rect(draw_r, Color::rgba(255, 255, 255, 0.06 * hov_t));
+                r.fill_rect(draw_r, Color::rgba(0, 0, 0, 0.14 * hov_t));
             }
             if pushed {
                 r.pop_layer();
@@ -447,15 +452,13 @@ impl AppUi {
                 false,
             );
             // Bottom 2-line subtitle caption
-            r.draw_text(
-                &card.subtitle,
-                RectF::new(draw_r.x + 12.0, cap_r.y + 8.0, draw_r.w - 24.0, 38.0),
-                11.8,
+            r.draw_text_wrapped_ellipsis(
+                &i18n::ui_label(&card.subtitle),
+                RectF::new(draw_r.x + 12.0, cap_r.y + 8.0, draw_r.w - 24.0, 36.0),
+                12.0,
                 500,
                 Color::rgba(255, 255, 255, 0.92),
                 TextAlign::Left,
-                false,
-                true,
             );
 
             let foot = RectF::new(draw_r.x, draw_r.y, draw_r.w, draw_r.h - caption_h);
@@ -551,15 +554,13 @@ impl AppUi {
             if let Some(pc) = card.play_count.filter(|&v| v > 0) {
                 draw_play_count_badge(r, art, pc);
             }
-            r.draw_text_raw(
+            r.draw_text_wrapped_ellipsis(
                 &card.title,
-                RectF::new(cover.x, cover.bottom() + 7.0, cover.w, 36.0),
+                RectF::new(cover.x, cover.bottom() + 7.0, cover.w, 38.0),
                 12.6,
                 500,
                 Theme::text_primary(),
                 TextAlign::Left,
-                false,
-                true,
             );
             let item = ShelfItems::Cards(items).get(i);
             self.draw_ne_card_buttons(r, &page, &item, rect, cover, radius, art, hov_t);
@@ -750,7 +751,7 @@ impl AppUi {
         // Horizontal category tab strip with accent underline
         let mut tx = x0;
         for (idx, lbl) in NE_BROWSE_TABS.iter().enumerate() {
-            let tr = i18n::translate_ui_text(lbl);
+            let tr = i18n::ui_label(lbl);
             let sel = idx == active_tab;
             let tw = (r.measure_single_line_text_width(&tr, 14.5, if sel { 700 } else { 500 }).ceil() + 18.0).max(46.0);
             if tx + tw > x0 + w && tx > x0 {
@@ -760,8 +761,8 @@ impl AppUi {
             let tab_r = RectF::new(tx, y, tw, 32.0);
             let over = hover_ok && tab_r.contains(self.mouse_pos.0, self.mouse_pos.1);
             let t = self.eval_hover_alpha(fnv1a_hover_key("ne_btab", lbl), over);
-            r.draw_text(
-                lbl,
+            r.draw_text_raw(
+                &tr,
                 tab_r,
                 14.5,
                 if sel { 700 } else { 500 },
@@ -968,15 +969,13 @@ impl AppUi {
             if let Some(pc) = card.play_count.filter(|&v| v > 0) {
                 draw_play_count_badge(r, rect, pc);
             }
-            r.draw_text_raw(
+            r.draw_text_wrapped_ellipsis(
                 &card.title,
                 RectF::new(rect.x + 12.0, rect.bottom() - 48.0, rect.w - 24.0, 38.0),
-                12.4,
+                12.6,
                 600,
                 Color::rgba(255, 255, 255, 0.96),
                 TextAlign::Left,
-                false,
-                true,
             );
             let foot = RectF::new(rect.x, rect.y, rect.w, rect.h - 50.0);
             let item = ShelfItems::Cards(items).get(i);
@@ -1075,12 +1074,11 @@ impl AppUi {
                 true,
                 false,
             );
-            let play = if current.is_some() {
-                UiAction::TogglePlayPause
-            } else {
-                UiAction::PlaySingleTrack(tr.clone())
-            };
-            push_clipped(&mut self.hit_regions, area, rect, play);
+            // The song stays below, where a right click looks for it.
+            push_clipped(&mut self.hit_regions, area, rect, UiAction::PlaySingleTrack(tr.clone()));
+            if current.is_some() {
+                push_clipped(&mut self.hit_regions, area, rect, UiAction::TogglePlayPause);
+            }
             self.draw_row_menu_button(r, area, rect, hov_t, accent, || Some((tr.id.as_str(), tr.clone())));
         }
 
@@ -1186,9 +1184,10 @@ impl AppUi {
                     r.stroke_rounded_rect_inset(art, 10.0, Theme::ink(0.08 + 0.08 * hov_t), 0.9);
                     let item = ShelfItems::Cards(items).get(mi);
                     let current = self.shelf_card_current(&item);
-                    let name = RectF::new(cover.x, cover.bottom() + 6.0, cover.w, 34.0);
+                    let name = RectF::new(cover.x, cover.bottom() + 6.0, cover.w, 36.0);
                     let color = if current.is_some() { Theme::accent() } else { Theme::text_primary() };
-                    r.draw_text(&card.title, name, 12.0, 500, color, TextAlign::Left, false, true);
+                    let title = i18n::translate_ui_text(&card.title);
+                    r.draw_text_wrapped_ellipsis(&title, name, 12.0, 500, color, TextAlign::Left);
                     self.draw_ne_card_buttons(r, &page, &item, whole, cover, 10.0, art, hov_t);
                 }
             }
@@ -1199,7 +1198,7 @@ impl AppUi {
         // Category pill chips
         let mut px = x0;
         for (idx, chip) in NE_RADIO_CHIPS.iter().enumerate() {
-            let tr = i18n::translate_ui_text(chip);
+            let tr = i18n::ui_label(chip);
             let pw = (r.measure_single_line_text_width(&tr, 12.6, 500).ceil() + 28.0).max(68.0);
             if px + pw > x0 + w && px > x0 {
                 px = x0;
@@ -1210,8 +1209,8 @@ impl AppUi {
             let t = self.eval_hover_alpha(fnv1a_hover_key("ne_rchip", chip), over);
             r.fill_rounded_rect(pill, 16.0, Theme::bg_elevated().lerp(Theme::control_fill_hover(), t));
             r.stroke_rounded_rect_inset(pill, 16.0, Theme::separator(), 0.8);
-            r.draw_text(
-                chip,
+            r.draw_text_raw(
+                &tr,
                 pill,
                 12.6,
                 500,

@@ -2470,7 +2470,12 @@ impl AppUi {
         w: f32,
         heading: &str,
     ) -> f32 {
-        let mut y = Self::draw_shelf_page_heading(r, x0, y, w, heading);
+        // The NetEase pages have no large title, so their placeholders start where they do.
+        let mut y = if self.settings.playback_backend == PlaybackBackend::NetEase {
+            y
+        } else {
+            Self::draw_shelf_page_heading(r, x0, y, w, heading)
+        };
 
         if self.home_albums.is_empty() && self.home_playlists.is_empty() {
             if self.is_showing_loading_skeleton() || self.local_scanning {

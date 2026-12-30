@@ -1039,6 +1039,7 @@ impl Stage {
                 }
             })
             .collect();
+        self.ui.ne_inbox.stick_to_end = true;
         for ch in "等我一下".chars() {
             self.ui.on_char_input(ch);
         }

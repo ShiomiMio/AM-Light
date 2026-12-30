@@ -349,7 +349,7 @@ impl AppUi {
         let radius = 16.0f32;
         let fades = ease < 0.995 && r.push_opacity_layer(modal.inset(-40.0, -40.0), ease);
         let black = Color::rgb(0, 0, 0);
-        r.draw_ambient_shadow(modal, radius, black, if is_light { 0.18 } else { 0.42 }, 8.0, 16.0);
+        r.draw_ambient_shadow(modal, radius, black, if is_light { 0.12 } else { 0.40 }, 4.0, 9.0);
         let pushed_clip = r.push_rounded_clip(modal, radius);
         r.fill_rect(modal, panel_bg);
 
