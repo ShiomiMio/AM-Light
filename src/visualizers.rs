@@ -18,7 +18,7 @@ use crate::viz_wmp::{WmpAlchemyEngine, WmpAlchemyPreset};
 use std::collections::HashMap;
 use std::f32::consts::{FRAC_1_SQRT_2, PI, TAU};
 use std::path::PathBuf;
-use std::sync::{Arc, LazyLock, OnceLock};
+use std::sync::{mpsc, Arc, LazyLock, OnceLock};
 use std::time::{Duration, Instant};
 use windows::Win32::Graphics::Direct3D11::ID3D11ShaderResourceView;
 
@@ -685,6 +685,8 @@ static PHOSPHOR_ALPHA: LazyLock<Vec<f32>> = LazyLock::new(|| {
         .collect()
 });
 const PHOSPHOR_ALPHA_STEPS: usize = 4096;
+
+const CUSTOM_VIZ_RESCAN_INTERVAL: Duration = Duration::from_secs(3);
 
 fn pack_non_additive_bgra(accum_rgb: &[[f32; 3]], bgra_out: &mut [u8]) {
     let alpha = &PHOSPHOR_ALPHA[..];
@@ -1512,6 +1514,9 @@ pub struct VisualizerState {
     custom_viz_plugins: Vec<VizPluginDescriptor>,
     custom_viz_scanned: bool,
     custom_viz_last_scan: Option<Instant>,
+    /// A rescan running on its own thread.
+    custom_viz_rescan: Option<mpsc::Receiver<Vec<VizPluginDescriptor>>>,
+    custom_viz_watch_failed_at: Option<Instant>,
     active_custom_viz_id: Option<String>,
     custom_viz_source_cache: Option<(String, Arc<str>, u64)>,
     custom_viz_param_values: HashMap<String, [f32; MAX_VIZ_USER_PARAMS]>,
@@ -1811,6 +1816,8 @@ impl Default for VisualizerState {
             custom_viz_plugins: Vec::new(),
             custom_viz_scanned: false,
             custom_viz_last_scan: None,
+            custom_viz_rescan: None,
+            custom_viz_watch_failed_at: None,
             active_custom_viz_id: None,
             custom_viz_source_cache: None,
             custom_viz_param_values: HashMap::new(),
@@ -7595,7 +7602,9 @@ impl VisualizerState {
         self.custom_viz_plugins_dir_override = dir;
         self.custom_viz_scanned = false;
         self.custom_viz_last_scan = None;
+        self.custom_viz_rescan = None;
         self.custom_viz_watcher = None;
+        self.custom_viz_watch_failed_at = None;
     }
 
     /// Overrides the directory used for `viz_guard.lock` and `viz_quarantine.json`.
@@ -7687,6 +7696,7 @@ impl VisualizerState {
     pub fn refresh_custom_viz_plugins(&mut self) {
         self.custom_viz_scanned = true;
         self.custom_viz_last_scan = Some(Instant::now());
+        self.custom_viz_rescan = None;
         if is_custom_viz_safe_mode_bypassed() {
             self.custom_viz_plugins.clear();
             self.clear_custom_viz_plugin();
@@ -7694,6 +7704,10 @@ impl VisualizerState {
         }
         let dir = self.resolved_custom_viz_plugins_dir();
         let list = discover_viz_plugins(&dir);
+        self.adopt_custom_viz_plugins(list);
+    }
+
+    fn adopt_custom_viz_plugins(&mut self, list: Vec<VizPluginDescriptor>) {
         if let Some(ref active_id) = self.active_custom_viz_id {
             if !list.iter().any(|p| p.id == *active_id) {
                 self.active_custom_viz_id = None;
@@ -7768,6 +7782,39 @@ impl VisualizerState {
         cleared
     }
 
+    /// Finds plugins that were added or removed while none is active. A scan opens several files per
+    /// installed plugin, too slow between two frames of a moving stage.
+    fn rescan_custom_viz_plugins_in_background(&mut self) {
+        if let Some(rescan) = &self.custom_viz_rescan {
+            match rescan.try_recv() {
+                Ok(list) => {
+                    self.custom_viz_rescan = None;
+                    self.adopt_custom_viz_plugins(list);
+                }
+                Err(mpsc::TryRecvError::Empty) => {}
+                Err(mpsc::TryRecvError::Disconnected) => self.custom_viz_rescan = None,
+            }
+            return;
+        }
+        if self
+            .custom_viz_last_scan
+            .is_some_and(|t| t.elapsed() < CUSTOM_VIZ_RESCAN_INTERVAL)
+        {
+            return;
+        }
+        self.custom_viz_last_scan = Some(Instant::now());
+        let dir = self.resolved_custom_viz_plugins_dir();
+        let (tx, rx) = mpsc::channel();
+        let spawned = std::thread::Builder::new()
+            .name("viz-plugin-scan".to_string())
+            .spawn(move || {
+                let _ = tx.send(discover_viz_plugins(&dir));
+            });
+        if spawned.is_ok() {
+            self.custom_viz_rescan = Some(rx);
+        }
+    }
+
     fn sync_custom_viz_discovery_and_hot_reload(&mut self) {
         if is_custom_viz_safe_mode_bypassed() {
             if !self.custom_viz_plugins.is_empty() || self.active_custom_viz_id.is_some() {
@@ -7777,18 +7824,18 @@ impl VisualizerState {
             self.custom_viz_scanned = true;
             return;
         }
-        let needs_periodic_scan = self
-            .custom_viz_last_scan
-            .is_none_or(|t| t.elapsed() >= Duration::from_secs(3));
-        if !self.custom_viz_scanned || (self.active_custom_viz_id.is_none() && needs_periodic_scan)
-        {
+        if !self.custom_viz_scanned {
             self.refresh_custom_viz_plugins();
+        } else if self.active_custom_viz_id.is_none() {
+            self.rescan_custom_viz_plugins_in_background();
         }
         if self.active_custom_viz_id.is_some() {
             let dir = self.resolved_custom_viz_plugins_dir();
             let need_watcher = match &self.custom_viz_watcher {
                 Some(w) => w.watched_dir() != dir.as_path(),
-                None => true,
+                None => self
+                    .custom_viz_watch_failed_at
+                    .is_none_or(|t| t.elapsed() >= CUSTOM_VIZ_RESCAN_INTERVAL),
             };
             if need_watcher && dir.is_dir() {
                 match VizHotReloadWatcher::watch(&dir) {
@@ -7798,6 +7845,7 @@ impl VisualizerState {
                             "viz_plugin",
                             &format!("failed to start .amviz hot-reload watcher: {err}"),
                         );
+                        self.custom_viz_watch_failed_at = Some(Instant::now());
                     }
                 }
             }
@@ -10256,6 +10304,42 @@ mod tests {
         assert!(surf.bgra_out.iter().all(|b| *b == 0));
         surf.clear();
         assert!(surf.accum_rgb.is_empty() && surf.bgra_out.is_empty());
+    }
+
+    #[test]
+    fn a_plugin_installed_while_the_page_is_open_turns_up() {
+        let dir = std::env::temp_dir().join(format!("amlight_viz_rescan_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let install = |id: &str| {
+            let plugin = dir.join(id);
+            std::fs::create_dir_all(&plugin).expect("plugin dir");
+            std::fs::write(
+                plugin.join("stage.amviz"),
+                "float4 PSMain(float4 p : SV_Position) : SV_Target { return 1; }",
+            )
+            .expect("shader");
+        };
+        install("first");
+        let mut viz = VisualizerState::default();
+        viz.set_custom_viz_plugins_dir(Some(dir.clone()));
+        viz.sync_custom_viz_discovery_and_hot_reload();
+        let ids = |viz: &VisualizerState| -> Vec<String> {
+            viz.custom_viz_plugins().iter().map(|p| p.id.clone()).collect()
+        };
+        assert_eq!(ids(&viz), ["first"]);
+
+        install("second");
+        viz.sync_custom_viz_discovery_and_hot_reload();
+        assert!(viz.custom_viz_rescan.is_none(), "not again right after a scan");
+        viz.custom_viz_last_scan = None;
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while ids(&viz).len() < 2 && Instant::now() < deadline {
+            viz.sync_custom_viz_discovery_and_hot_reload();
+            std::thread::yield_now();
+        }
+        assert_eq!(ids(&viz).len(), 2);
+        assert!(viz.custom_viz_rescan.is_none());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
