@@ -305,6 +305,30 @@ pub(super) fn icon_art(icon: SfIcon) -> Option<IconArt> {
              .21 -.34 .16 -.22 .15 -.16 L .56 -.16 C .76 -.16 .84 -.02 .79 .16 C .74 .36 .68 .56 \
              .60 .66 C .54 .74 .46 .76 .32 .76 L -.24 .76 C -.32 .76 -.34 .70 -.34 .62 Z",
         ),
+        SfIcon::ThumbDown => stroke(
+            "M -.78 -.03 C -.78 .031 -.731 .08 -.67 .08 L -.59 .08 C -.529 .08 -.48 .031 -.48 \
+             -.03 L -.48 -.61 C -.48 -.671 -.529 -.72 -.59 -.72 L -.67 -.72 C -.731 -.72 -.78 \
+             -.671 -.78 -.61 Z M -.34 .06 C -.20 .18 -.08 .46 .02 .74 C .10 .86 .28 .76 .24 .52 \
+             C .21 .34 .16 .22 .15 .16 L .56 .16 C .76 .16 .84 .02 .79 -.16 C .74 -.36 .68 -.56 \
+             .60 -.66 C .54 -.74 .46 -.76 .32 -.76 L -.24 -.76 C -.32 -.76 -.34 -.70 -.34 -.62 \
+             Z",
+            0.92,
+        ),
+        SfIcon::ThumbDownFilled => fill(
+            "M -.78 -.03 C -.78 .031 -.731 .08 -.67 .08 L -.59 .08 C -.529 .08 -.48 .031 -.48 \
+             -.03 L -.48 -.61 C -.48 -.671 -.529 -.72 -.59 -.72 L -.67 -.72 C -.731 -.72 -.78 \
+             -.671 -.78 -.61 Z M -.34 .06 C -.20 .18 -.08 .46 .02 .74 C .10 .86 .28 .76 .24 .52 \
+             C .21 .34 .16 .22 .15 .16 L .56 .16 C .76 .16 .84 .02 .79 -.16 C .74 -.36 .68 -.56 \
+             .60 -.66 C .54 -.74 .46 -.76 .32 -.76 L -.24 -.76 C -.32 -.76 -.34 -.70 -.34 -.62 \
+             Z",
+        ),
+        SfIcon::Coin => stroke(
+            "M 0 -.76 C .42 -.76 .76 -.42 .76 0 C .76 .42 .42 .76 0 .76 C -.42 .76 -.76 .42 -.76 0 \
+             C -.76 -.42 -.42 -.76 0 -.76 Z M -.30 -.32 L .30 -.32 M 0 -.32 L 0 .44 M -.34 .20 L \
+             -.34 .06 C -.34 -.02 -.29 -.07 -.21 -.07 L .21 -.07 C .29 -.07 .34 -.02 .34 .06 L \
+             .34 .20",
+            0.88,
+        ),
         SfIcon::SidebarLeft => stroke(
             "M -.76 -.34 C -.76 -.473 -.653 -.58 -.52 -.58 L .52 -.58 C .653 -.58 .76 -.473 .76 \
              -.34 L .76 .34 C .76 .473 .653 .58 .52 .58 L -.52 .58 C -.653 .58 -.76 .473 -.76 .34 \
@@ -340,8 +364,8 @@ mod tests {
             Play, Next, Prev, Shuffle, Refresh, Trash, Gear, Flame, LyricsBubble, Comment, Bell,
             House, Search, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, Clock, Mic, Albums,
             DownloadCircle, UploadCloud, Star, Speaker, Folder, Sparkles, Plus, Check, Repeat,
-            RepeatOne, ThumbUp, ThumbUpFilled, SidebarLeft, WinClose, QueueList, PlaylistNote,
-            Share, Phonetic, Ruby, MinimalMode, ExpandWindow,
+            RepeatOne, ThumbUp, ThumbUpFilled, ThumbDown, ThumbDownFilled, Coin, SidebarLeft,
+            WinClose, QueueList, PlaylistNote, Share, Phonetic, Ruby, MinimalMode, ExpandWindow,
         ] {
             let art = icon_art(icon).unwrap_or_else(|| panic!("{icon:?} has no artwork"));
             let (mut lo, mut hi) = ((1.0f32, 1.0f32), (-1.0f32, -1.0f32));

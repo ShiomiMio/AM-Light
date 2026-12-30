@@ -4422,42 +4422,34 @@ impl AppUi {
             .map(format_bili_count)
             .unwrap_or_else(|| "分享".to_string());
 
-        let rail_items: [(Option<SfIcon>, &str, &str, bool, UiAction); 4] = [
+        let rail_items: [(SfIcon, &str, bool, UiAction); 4] = [
             (
-                Some(if self.bili_video_stage.liked {
-                    SfIcon::ThumbUpFilled
-                } else {
-                    SfIcon::ThumbUp
-                }),
-                "",
+                if self.bili_video_stage.liked { SfIcon::ThumbUpFilled } else { SfIcon::ThumbUp },
                 &like_lbl,
                 self.bili_video_stage.liked,
                 UiAction::ToggleBiliVideoLike,
             ),
             (
-                None,
-                "币",
+                SfIcon::Coin,
                 &coin_lbl,
                 self.bili_video_stage.coined == Some(true),
                 UiAction::CoinBiliVideo,
             ),
             (
-                Some(SfIcon::Star),
-                "",
+                SfIcon::Star,
                 &fav_lbl,
                 self.bili_video_stage.is_favored,
                 UiAction::ToggleBiliVideoFavorite,
             ),
             (
-                Some(SfIcon::Share),
-                "",
+                SfIcon::Share,
                 &share_lbl,
                 false,
                 UiAction::ShareBiliVideo,
             ),
         ];
 
-        for (idx, (icon_opt, glyph, lbl, active, act)) in rail_items.into_iter().enumerate() {
+        for (idx, (icon, lbl, active, act)) in rail_items.into_iter().enumerate() {
             if rail_y + btn_sz + 14.0 > dock_r.bottom() + 4.0 {
                 break;
             }
@@ -4481,21 +4473,8 @@ impl AppUi {
                 0.9,
             );
             let fg = bili_text_primary(is_light).lerp(bili_pink_text(is_light), on_t);
-            if let Some(ic) = icon_opt {
-                let inset = 10.0 - if active { pop_scale(on_t) * 3.0 } else { 0.0 };
-                r.draw_icon(ic, br.inset(inset, inset), fg);
-            } else {
-                r.draw_text(
-                    &ui_label(glyph),
-                    br,
-                    14.0,
-                    700,
-                    fg,
-                    TextAlign::Center,
-                    true,
-                    false,
-                );
-            }
+            let inset = 10.0 - if active { pop_scale(on_t) * 3.0 } else { 0.0 };
+            r.draw_icon(icon, br.inset(inset, inset), fg);
             r.draw_text(
                 &ui_label(lbl),
                 RectF::new(dock_r.x - 4.0, br.bottom() + 2.0, dock_r.w + 8.0, 15.0),
@@ -4754,42 +4733,34 @@ impl AppUi {
             .map(format_bili_count)
             .unwrap_or_else(|| "分享".to_string());
 
-        let rail_items: [(Option<SfIcon>, &str, &str, bool, UiAction); 4] = [
+        let rail_items: [(SfIcon, &str, bool, UiAction); 4] = [
             (
-                Some(if self.bili_video_stage.liked {
-                    SfIcon::ThumbUpFilled
-                } else {
-                    SfIcon::ThumbUp
-                }),
-                "",
+                if self.bili_video_stage.liked { SfIcon::ThumbUpFilled } else { SfIcon::ThumbUp },
                 &like_lbl,
                 self.bili_video_stage.liked,
                 UiAction::ToggleBiliVideoLike,
             ),
             (
-                None,
-                "币",
+                SfIcon::Coin,
                 &coin_lbl,
                 self.bili_video_stage.coined == Some(true),
                 UiAction::CoinBiliVideo,
             ),
             (
-                Some(SfIcon::Star),
-                "",
+                SfIcon::Star,
                 &fav_lbl,
                 self.bili_video_stage.is_favored,
                 UiAction::ToggleBiliVideoFavorite,
             ),
             (
-                Some(SfIcon::Share),
-                "",
+                SfIcon::Share,
                 &share_lbl,
                 false,
                 UiAction::ShareBiliVideo,
             ),
         ];
 
-        for (idx, (icon_opt, glyph, lbl, active, act)) in rail_items.into_iter().enumerate() {
+        for (idx, (icon, lbl, active, act)) in rail_items.into_iter().enumerate() {
             if rail_y + 46.0 > player_r.bottom() - eff_bar_h - 4.0 {
                 break;
             }
@@ -4804,21 +4775,8 @@ impl AppUi {
                 Color::rgba(14, 16, 22, 0.58 + 0.24 * hov_t).lerp(BILI_PINK.with_alpha(0.36), on_t),
             );
             let fg = Color::rgb(248, 249, 252).lerp(BILI_PINK, on_t);
-            if let Some(ic) = icon_opt {
-                let inset = 9.5 - if active { pop_scale(on_t) * 3.0 } else { 0.0 };
-                r.draw_icon(ic, br.inset(inset, inset), fg);
-            } else {
-                r.draw_text(
-                    &ui_label(glyph),
-                    br,
-                    13.5,
-                    700,
-                    fg,
-                    TextAlign::Center,
-                    true,
-                    false,
-                );
-            }
+            let inset = 9.5 - if active { pop_scale(on_t) * 3.0 } else { 0.0 };
+            r.draw_icon(icon, br.inset(inset, inset), fg);
             r.draw_text(
                 &ui_label(lbl),
                 RectF::new(rail_x - 8.0, br.bottom() + 1.0, btn_sz + 16.0, 14.0),
@@ -6537,49 +6495,49 @@ impl AppUi {
         let coin_lbl = count(info_opt.map(|p| p.coin), "投币");
         let fav_lbl = count(info_opt.map(|p| p.favorite), "收藏");
         let share_lbl = count(info_opt.map(|p| p.share), "分享");
-        let actions_bar: [(&str, Option<SfIcon>, &str, bool, UiAction); 5] = [
+        let actions_bar: [(&str, SfIcon, &str, bool, UiAction); 5] = [
             (
                 "点赞",
-                Some(if self.bili_video_stage.liked {
-                    SfIcon::ThumbUpFilled
-                } else {
-                    SfIcon::ThumbUp
-                }),
+                if self.bili_video_stage.liked { SfIcon::ThumbUpFilled } else { SfIcon::ThumbUp },
                 &like_lbl,
                 self.bili_video_stage.liked,
                 UiAction::ToggleBiliVideoLike,
             ),
             (
                 "踩",
-                None,
+                if self.bili_video_stage.disliked {
+                    SfIcon::ThumbDownFilled
+                } else {
+                    SfIcon::ThumbDown
+                },
                 "不喜欢",
                 self.bili_video_stage.disliked,
                 UiAction::ToggleBiliVideoDislike,
             ),
             (
                 "币",
-                None,
+                SfIcon::Coin,
                 &coin_lbl,
                 self.bili_video_stage.coined == Some(true),
                 UiAction::CoinBiliVideo,
             ),
             (
                 "收藏",
-                Some(SfIcon::Star),
+                SfIcon::Star,
                 &fav_lbl,
                 self.bili_video_stage.is_favored,
                 UiAction::ToggleBiliVideoFavorite,
             ),
             (
                 "分享",
-                Some(SfIcon::Share),
+                SfIcon::Share,
                 &share_lbl,
                 false,
                 UiAction::ShareBiliVideo,
             ),
         ];
 
-        for (idx, (glyph_txt, icon_opt, lbl, active, act)) in actions_bar.into_iter().enumerate() {
+        for (idx, (key, icon, lbl, active, act)) in actions_bar.into_iter().enumerate() {
             let (row, col, cols) = match (two_rows, idx) {
                 (false, _) => (0.0, idx, 5.0),
                 (true, 0..=2) => (0.0, idx, 3.0),
@@ -6592,7 +6550,7 @@ impl AppUi {
                 act_w,
                 act_h,
             );
-            let id = fnv1a_hover_key("bv_act", glyph_txt);
+            let id = fnv1a_hover_key("bv_act", key);
             let hov_t = self.eval_hover_alpha(id, allow_hov && br.contains(mx, my));
             let on_t = self.eval_bili_slide(!id, if active { 1.0 } else { 0.0 }, 0.01);
             r.fill_rounded_rect(
@@ -6606,26 +6564,13 @@ impl AppUi {
                 .lerp(bili_text_primary(is_light), hov_t)
                 .lerp(bili_pink_text(is_light), on_t);
             let icon_cy = br.y + if compact { 12.75 } else { 14.5 };
-            if let Some(ic) = icon_opt {
-                let half =
-                    if compact { 7.75 } else { 8.5 } + if active { pop_scale(on_t) * 3.0 } else { 0.0 };
-                r.draw_icon(
-                    ic,
-                    RectF::new(br.center_x() - half, icon_cy - half, half * 2.0, half * 2.0),
-                    fg,
-                );
-            } else {
-                r.draw_text(
-                    &ui_label(glyph_txt),
-                    RectF::new(br.x, icon_cy - 9.5, br.w, 19.0),
-                    if compact { 12.6 } else { 13.5 },
-                    700,
-                    fg,
-                    TextAlign::Center,
-                    true,
-                    false,
-                );
-            }
+            let half =
+                if compact { 7.75 } else { 8.5 } + if active { pop_scale(on_t) * 3.0 } else { 0.0 };
+            r.draw_icon(
+                icon,
+                RectF::new(br.center_x() - half, icon_cy - half, half * 2.0, half * 2.0),
+                fg,
+            );
             r.draw_text(
                 &ui_label(lbl),
                 RectF::new(br.x + 2.0, br.y + if compact { 22.0 } else { 25.0 }, br.w - 4.0, 17.0),
