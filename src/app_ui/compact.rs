@@ -987,7 +987,7 @@ impl AppUi {
         let fade = |c: Color| c.with_alpha(c.a * alpha);
         for (text, rect, size, weight, color) in [
             (&title, title_rect, 14.0, 600, Theme::text_primary()),
-            (&artist, artist_rect, 12.5, 400, Theme::text_secondary()),
+            (&artist, artist_rect, 12.5, 400, self.bar_secondary_ink()),
         ] {
             r.draw_text(
                 text,

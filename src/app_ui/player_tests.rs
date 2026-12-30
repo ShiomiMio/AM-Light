@@ -221,16 +221,17 @@ fn the_wheel_changes_the_volume_over_both_volume_controls() {
 
 #[test]
 fn extras_give_way_before_the_title_does() {
-    // (volume, sleep label, shuffle + repeat, video label)
+    // (desktop lyrics, volume, sleep label, shuffle + repeat, video label)
     let fits = |room: f32| {
-        let f = sidebar::fit_player_bar(room, [36.0, 93.0, 64.0, 66.0]);
-        (f.volume, f.sleep_label, f.play_modes, f.video_label)
+        let f = sidebar::fit_player_bar(room, [36.0, 36.0, 93.0, 64.0, 66.0]);
+        (f.desktop_lyrics, f.volume, f.sleep_label, f.play_modes, f.video_label)
     };
-    assert_eq!(fits(420.0), (true, true, true, true));
-    assert_eq!(fits(400.0), (false, true, true, true));
-    assert_eq!(fits(360.0), (false, false, true, true));
-    assert_eq!(fits(300.0), (false, false, false, true));
-    assert_eq!(fits(240.0), (false, false, false, false));
+    assert_eq!(fits(450.0), (true, true, true, true, true));
+    assert_eq!(fits(420.0), (false, true, true, true, true));
+    assert_eq!(fits(400.0), (false, false, true, true, true));
+    assert_eq!(fits(360.0), (false, false, false, true, true));
+    assert_eq!(fits(300.0), (false, false, false, false, true));
+    assert_eq!(fits(240.0), (false, false, false, false, false));
 
     let (mut st, mut ui) = stage_with(false, 6);
     ui.execute_action(UiAction::SetSleepTimer(30));
@@ -270,6 +271,14 @@ fn a_right_click_on_the_song_opens_its_menu_and_the_artist_is_a_link() {
     ui.on_mouse_move(artist.center_x(), artist.center_y());
     st.settle(&mut ui);
     st.keep("bar_artist_hover");
+    let link = |ui: &AppUi| hit(ui, |a| matches!(a, UiAction::GoToAlbumByName { .. }));
+    ui.smtc.album.clear();
+    st.settle(&mut ui);
+    assert!(link(&ui).is_none());
+    ui.smtc.album = "Late Night Study".to_string();
+    st.settle(&mut ui);
+    let album = link(&ui).expect("album");
+    assert!(album.x > artist.right() && album.w > 40.0, "{artist:?} {album:?}");
     assert!(ui.on_right_click(artist.center_x(), artist.center_y()));
     assert!(matches!(
         ui.context_menu.as_ref().map(|m| &m.target),

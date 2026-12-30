@@ -380,7 +380,7 @@ fn local_nas_bilibili_settings_and_sleep_timer_integration() {
     // 5. Sleep timer expiry & EndOfTrack firing
     ui.execute_action(UiAction::SetSleepTimer(15));
     assert!(ui.sleep_timer.is_active());
-    assert!(ui.sleep_timer.short_badge().unwrap().starts_with("⏱ "));
+    assert!(ui.sleep_timer.short_badge().unwrap().starts_with("14:5"));
     ui.sleep_timer = SleepTimerMode::Minutes {
         total_minutes: 15,
         deadline: Instant::now() - std::time::Duration::from_secs(1),

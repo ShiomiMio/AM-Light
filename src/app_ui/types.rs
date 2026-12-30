@@ -1540,7 +1540,7 @@ impl SleepTimerMode {
                 let rem = self.remaining_sec().unwrap_or(0);
                 let m = rem / 60;
                 let s = rem % 60;
-                Some(format!("⏱ {:02}:{:02}", m, s))
+                Some(format!("{:02}:{:02}", m, s))
             }
             Self::EndOfTrack { .. } => Some("播完后".to_string()),
         }
