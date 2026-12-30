@@ -1098,6 +1098,8 @@ pub enum AsyncMsg {
         code: i64,
         message: String,
     },
+    /// Folders are not watched since a drive was released.
+    LocalFoldersUnwatched,
     NetEaseBrowseCategoryLoaded {
         category: String,
         res: Result<Vec<PlatformCard>, String>,
