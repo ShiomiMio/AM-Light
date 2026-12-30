@@ -1,11 +1,14 @@
 use super::shelf::{ShelfCard, ShelfGrid, ShelfItems, FEATURE_TEXT_H};
 use super::*;
+use std::borrow::Cow;
 
 /// Songs a chart shows before it is expanded.
 const RANKED_PREVIEW: usize = 10;
 /// Free space below a shelf.
 const SHELF_GAP: f32 = 30.0;
 const COVER_RADIUS: f32 = 12.0;
+/// Height of the only seasonal card of the New page.
+const DISCOVER_BANNER_H: f32 = 76.0;
 /// Text over the lower part of a cover.
 const ON_COVER: Color = Color::rgb(255, 255, 255);
 
@@ -69,6 +72,12 @@ fn push_hit(hits: &mut Vec<HitRegion>, clip: RectF, rect: RectF, action: UiActio
 fn pressed_rect(rect: RectF, press: f32) -> RectF {
     let k = 0.0125 * press;
     rect.inset(rect.w * k, rect.h * k)
+}
+
+/// The Replay that Apple's site shows: a new year has one from February on.
+fn current_replay_year() -> u16 {
+    let now = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+    now.wYear - u16::from(now.wMonth < 2)
 }
 
 /// Whether two song IDs come from the same catalog, so that different ones mean different songs.
@@ -2239,7 +2248,7 @@ impl AppUi {
         filter: u8,
     ) -> f32 {
         struct Spotlight<'a> {
-            eyebrow: &'static str,
+            eyebrow: Cow<'static, str>,
             title: &'static str,
             subtitle: &'a str,
             item: Option<&'a am_api::EditorialItem>,
@@ -2264,10 +2273,14 @@ impl AppUi {
         let holiday_title = holiday.map(|i| or(&i.title, "圣诞必备与新年混音")).unwrap_or_default();
         if matches!(filter, 0 | 1) {
             cards.push(Spotlight {
-                eyebrow: "REPLAY 2026",
+                eyebrow: Cow::Owned(match replay.map(|i| am_api::replay_year_in(&i.title)) {
+                    Some(0) => "REPLAY".to_string(),
+                    Some(year) => format!("REPLAY {year}"),
+                    None => format!("REPLAY {}", current_replay_year()),
+                }),
                 title: "年度音乐回忆",
                 subtitle: if replay.is_some() {
-                    "打开 Replay 2026 歌单"
+                    "打开 Replay 歌单"
                 } else {
                     "前往官网查看听歌报告"
                 },
@@ -2277,7 +2290,7 @@ impl AppUi {
             });
             if year_end.is_some() {
                 cards.push(Spotlight {
-                    eyebrow: "2026 年度精选",
+                    eyebrow: Cow::Borrowed("2026 年度精选"),
                     title: "年度最热与推荐",
                     subtitle: &year_title,
                     item: year_end,
@@ -2288,7 +2301,7 @@ impl AppUi {
         }
         if matches!(filter, 0 | 2) && holiday.is_some() {
             cards.push(Spotlight {
-                eyebrow: "圣诞与新年特辑",
+                eyebrow: Cow::Borrowed("圣诞与新年特辑"),
                 title: "圣诞与新年精选",
                 subtitle: &holiday_title,
                 item: holiday,
@@ -2310,7 +2323,9 @@ impl AppUi {
             _ => 1,
         };
         let card_w = (page.w - GAP * (cols - 1) as f32) / cols as f32;
-        let card_h = if cols == 1 { 154.0 } else { 148.0 };
+        // One card alone is a slim row: a full-width poster would push the music off the screen.
+        let slim = n == 1;
+        let card_h = if slim { DISCOVER_BANNER_H } else if cols == 1 { 154.0 } else { 148.0 };
         for (i, sp) in cards.iter().enumerate() {
             let rect = RectF::new(
                 page.x0 + (i % cols) as f32 * (card_w + GAP),
@@ -2333,7 +2348,7 @@ impl AppUi {
                 continue;
             }
             let over = page.hover && rect.contains(self.mouse_pos.0, self.mouse_pos.1);
-            let seed = fnv1a_hover_key("disc_spot", sp.eyebrow);
+            let seed = fnv1a_hover_key("disc_spot", sp.title);
             let hov_t = self.eval_hover_alpha(seed, over);
             let press = if hov_t > 0.0 && !self.settings.reduce_motion {
                 self.eval_hover_alpha(seed ^ 1, over && self.mouse_down)
@@ -2351,28 +2366,53 @@ impl AppUi {
                 sp.tint.lerp(Color::rgb(18, 18, 24), 0.35 - 0.10 * hov_t),
                 sp.tint.lerp(Color::rgb(10, 10, 16), 0.62 - 0.10 * hov_t),
             );
-            let art_dim = (card_h * if cols >= 3 { 0.76 } else { 0.86 }).clamp(80.0, 132.0);
+            let art_dim = if slim {
+                52.0
+            } else {
+                (card_h * if cols >= 3 { 0.76 } else { 0.86 }).clamp(80.0, 132.0)
+            };
+            let art = RectF::new(
+                if slim { rect.x + 12.0 } else { rect.right() - art_dim - 14.0 },
+                rect.center_y() - art_dim * 0.5,
+                art_dim,
+                art_dim,
+            );
+            let art_radius = if slim { 8.0 } else { COVER_RADIUS };
             if let Some(url) = art_url {
-                let art = RectF::new(
-                    rect.right() - art_dim - 14.0,
-                    rect.center_y() - art_dim * 0.5,
-                    art_dim,
-                    art_dim,
-                );
-                if !r.draw_rounded_artwork(url, true, art, COVER_RADIUS, 1.0)
-                    && !r.draw_rounded_artwork(url, false, art, COVER_RADIUS, 1.0)
+                if !r.draw_rounded_artwork(url, true, art, art_radius, 1.0)
+                    && !r.draw_rounded_artwork(url, false, art, art_radius, 1.0)
                 {
-                    r.fill_rounded_rect(art, COVER_RADIUS, ON_COVER.with_alpha(0.14));
+                    r.fill_rounded_rect(art, art_radius, ON_COVER.with_alpha(0.14));
                 }
-                r.stroke_rounded_rect_inset(art, COVER_RADIUS, ON_COVER.with_alpha(0.24), 0.8);
+                r.stroke_rounded_rect_inset(art, art_radius, ON_COVER.with_alpha(0.24), 0.8);
+            } else if slim {
+                r.fill_rounded_rect(art, art_radius, ON_COVER.with_alpha(0.14));
+                r.draw_icon(SfIcon::Sparkles, art.inset(14.0, 14.0), ON_COVER);
             }
-            let tx = rect.x + 18.0;
-            let text_w = (card_w - 36.0 - art_url.map_or(0.0, |_| art_dim + 8.0)).max(96.0);
-            for (text, top, h, size, weight, alpha) in [
-                (sp.eyebrow, 26.0, 16.0, 11.0, 700, 0.82),
-                (sp.title, 48.0, 28.0, if cols >= 3 { 17.5 } else { 20.0 }, 700, 1.0),
-                (sp.subtitle, 82.0, 20.0, 12.4, 400, 0.82),
-            ] {
+            if slim {
+                let chevron = RectF::new(rect.right() - 32.0, rect.center_y() - 8.0, 16.0, 16.0);
+                r.draw_icon(SfIcon::ChevronRight, chevron, ON_COVER.with_alpha(0.70 + 0.30 * hov_t));
+            }
+            let tx = if slim { art.right() + 14.0 } else { rect.x + 18.0 };
+            let text_w = if slim {
+                rect.right() - 40.0 - tx
+            } else {
+                (card_w - 36.0 - art_url.map_or(0.0, |_| art_dim + 8.0)).max(96.0)
+            };
+            let lines = if slim {
+                [
+                    (&*sp.eyebrow, 11.0, 14.0, 10.5, 700, 0.82),
+                    (sp.title, 26.0, 22.0, 16.0, 700, 1.0),
+                    (sp.subtitle, 49.0, 17.0, 12.0, 400, 0.82),
+                ]
+            } else {
+                [
+                    (&*sp.eyebrow, 26.0, 16.0, 11.0, 700, 0.82),
+                    (sp.title, 48.0, 28.0, if cols >= 3 { 17.5 } else { 20.0 }, 700, 1.0),
+                    (sp.subtitle, 82.0, 20.0, 12.4, 400, 0.82),
+                ]
+            };
+            for (text, top, h, size, weight, alpha) in lines {
                 r.draw_text(
                     text,
                     RectF::new(tx, rect.y + top, text_w, h),
@@ -2714,6 +2754,18 @@ impl AppUi {
             PageRoute::Radio => HomeSectionLayout::SquareShelf,
             _ => HomeSectionLayout::HomeTopPicks,
         };
+        if self.route == PageRoute::Browse && self.settings.playback_backend.is_apple_music() {
+            // The categories and the Replay card come before the first shelf there.
+            y -= 4.0;
+            let a = self.skeleton_pulse_alpha(0.0);
+            for i in 0..3 {
+                let pill = RectF::new(x0 + i as f32 * 88.0, y, 80.0, 30.0);
+                r.fill_rounded_rect(pill, 15.0, Theme::ink(a));
+            }
+            y += 52.0;
+            r.fill_rounded_rect(RectF::new(x0, y, w, DISCOVER_BANNER_H), 16.0, Theme::ink(a));
+            y += DISCOVER_BANNER_H + 28.0;
+        }
         for (s, layout) in [first, HomeSectionLayout::SquareShelf, HomeSectionLayout::SquareShelf]
             .into_iter()
             .enumerate()
@@ -2883,6 +2935,11 @@ impl AppUi {
         } else {
             0.0
         };
+        if self.route == PageRoute::Radio && cards.is_empty() && self.is_showing_loading_skeleton() {
+            // Shelves are what comes next, under the heading they have.
+            let y = Self::draw_shelf_page_heading(r, x0, y, w, heading);
+            return self.draw_shelves_skeleton(r, x0, y, w);
+        }
         let head_w = if show_pl_refresh {
             (w - pl_refresh_w - 16.0).max(120.0)
         } else {

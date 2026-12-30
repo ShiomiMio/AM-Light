@@ -104,7 +104,7 @@ static ROWS: &[Row] = &[
     ("热门榜单", ["熱門排行榜", "Top Charts", "人気チャート", "인기 차트"]),
     ("最新发行", ["最新發行", "New Releases", "ニューリリース", "최신 발매"]),
     ("年度音乐回忆", ["年度音樂回憶", "Your Year in Music", "今年の音楽の思い出", "올해의 음악 기록"]),
-    ("打开 Replay 2026 歌单", ["開啟 Replay 2026 播放列表", "Open the Replay 2026 playlist", "Replay 2026 プレイリストを開く", "Replay 2026 플레이리스트 열기"]),
+    ("打开 Replay 歌单", ["開啟 Replay 播放列表", "Open the Replay playlist", "Replay プレイリストを開く", "Replay 플레이리스트 열기"]),
     ("前往官网查看听歌报告", ["前往官網查看聽歌報告", "See your report on the web", "Web でレポートを見る", "웹에서 리포트 보기"]),
     ("2026 年度精选", ["2026 年度精選", "BEST OF 2026", "2026 年ベスト", "2026 베스트"]),
     ("年度最热与推荐", ["年度最熱與推薦", "Hits and Picks of the Year", "今年のヒットとおすすめ", "올해의 히트곡과 추천"]),
