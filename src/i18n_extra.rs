@@ -17,6 +17,8 @@ type Row = (&'static str, [&'static str; 4]);
 
 #[rustfmt::skip]
 static ROWS: &[Row] = &[
+    // Album, playlist and artist pages, round 2.
+    ("更多 {} 的作品", ["更多 {} 的作品", "More By {}", "{}のその他の作品", "{}의 다른 앨범"]),
     ("碟片 {n}", ["光碟 {}", "Disc {}", "ディスク{}", "디스크 {}"]),
     ("{n} 首歌曲 · {n} 分钟", ["{} 首歌曲 · {} 分鐘", "{} songs, {} min", "{}曲・{}分", "{}곡 · {}분"]),
     ("{n} 首歌曲 · {n} 小时", ["{} 首歌曲 · {} 小時", "{} songs, {} hr", "{}曲・{}時間", "{}곡 · {}시간"]),

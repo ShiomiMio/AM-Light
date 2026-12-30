@@ -1638,7 +1638,10 @@ impl AppUi {
             let is_bili_vid = self.is_bili_video_mode();
             let far = |top: f32, h: f32| top + h < -420.0 || top > win_h + 720.0;
             out_y += 28.0;
-            let rel_heading = if detail.kind == "bili-up" {
+            let more_by = more_by_artist_title(&detail);
+            let rel_heading = if let Some(ref title) = more_by {
+                title.as_str()
+            } else if detail.kind == "bili-up" {
                 "投稿合集与系列"
             } else if detail.kind == bilibili_api::BILI_HIRES_KIND {
                 "更多 Hi-Res 分类"
@@ -1648,9 +1651,13 @@ impl AppUi {
                 "相关内容"
             };
             if out_y + 28.0 >= 0.0 && out_y <= win_h {
+                let link_w = more_by.as_ref().map_or(0.0, |_| {
+                    let artist = UiAction::GoToArtistByName(album_artist_of(&detail).to_string());
+                    self.draw_heading_link(r, "查看全部 ›", x0 + w, out_y, w * 0.4, artist) + 16.0
+                });
                 r.draw_text(
                     rel_heading,
-                    RectF::new(x0, out_y, w, 28.0),
+                    RectF::new(x0, out_y, w - link_w, 28.0),
                     20.0,
                     700,
                     Theme::text_primary(),
@@ -1735,8 +1742,7 @@ impl AppUi {
                 if active_tab == 0 {
                     // Tab 0 ("全部"): titled overview shelves per category so Live Albums / Compilations
                     // stay immediately discoverable without scrolling past dozens of singles.
-                    let gap = 18.0;
-                    let cols = ((w + gap) / 184.0).floor().clamp(2.0, 7.0) as usize;
+                    let cols = media_card_cols(w);
                     for (sec_idx, sec) in detail.release_sections.iter().enumerate() {
                         if sec.items.is_empty() {
                             continue;
@@ -1804,8 +1810,14 @@ impl AppUi {
                     }
                 }
             } else {
-                let est_grid_h =
-                    estimate_media_card_grid_h(w, detail.related_albums.len(), is_bili_vid);
+                // Below an album they are an extra: whole rows only, and two at most.
+                let count = detail.related_albums.len();
+                let cols = media_card_cols(w);
+                let count = match more_by {
+                    Some(_) if count > cols => (count / cols).min(2) * cols,
+                    _ => count,
+                };
+                let est_grid_h = estimate_media_card_grid_h(w, count, is_bili_vid);
                 if far(out_y, est_grid_h) {
                     out_y += est_grid_h;
                 } else {
@@ -1815,7 +1827,7 @@ impl AppUi {
                         self.detail_sort_mode,
                         &detail.related_albums,
                     );
-                    out_y = self.draw_media_card_grid(r, x0, out_y, w, &sorted_rel);
+                    out_y = self.draw_media_card_grid(r, x0, out_y, w, &sorted_rel[..count]);
                 }
             }
         }
@@ -2692,6 +2704,10 @@ fn detail_hero_art_dim(detail: &ContainerDetailData) -> u32 {
     }
 }
 
+fn media_card_cols(w: f32) -> usize {
+    ((w + 18.0) / 184.0).floor().clamp(2.0, 7.0) as usize
+}
+
 fn estimate_media_card_grid_h(w: f32, count: usize, is_bili_video: bool) -> f32 {
     if count == 0 {
         return 0.0;
@@ -2700,7 +2716,7 @@ fn estimate_media_card_grid_h(w: f32, count: usize, is_bili_video: bool) -> f32 
         return page_bili_home::bili_video_grid_height(w, count, 54.0);
     }
     let gap = 18.0;
-    let cols = ((w + gap) / 184.0).floor().clamp(2.0, 7.0) as usize;
+    let cols = media_card_cols(w);
     let card_w = (w - gap * ((cols - 1) as f32)) / (cols as f32);
     let card_h = card_w + 48.0;
     let rows = (count + cols - 1) / cols;

@@ -394,3 +394,18 @@ fn detail_page_rows_header_and_buttons_react_where_they_are_drawn() {
         assert_eq!(ui.detail_title_collapse_t(), 0.0);
     });
 }
+
+#[test]
+fn a_catalog_album_brings_the_artists_other_albums() {
+    let card = |id: &str| {
+        serde_json::json!({ "id": id, "type": "albums", "attributes": { "name": id, "artistName": "A" } })
+    };
+    let album = serde_json::json!({
+        "id": "1",
+        "views": { "more-by-artist": { "data": [card("1"), card("2"), card("3")] } }
+    });
+    let ids: Vec<String> = more_by_artist_cards(Some(&album)).into_iter().map(|c| c.id).collect();
+    assert_eq!(ids, ["2", "3"], "not the album itself");
+    assert!(more_by_artist_cards(Some(&card("1"))).is_empty());
+    assert!(more_by_artist_cards(None).is_empty());
+}

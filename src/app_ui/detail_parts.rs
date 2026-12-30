@@ -88,6 +88,22 @@ pub(in crate::app_ui) fn with_am_marks(
     tr
 }
 
+/// The artist's other albums that came with a catalog album.
+pub(in crate::app_ui) fn more_by_artist_cards(album: Option<&Value>) -> Vec<MediaCardItem> {
+    let Some(album) = album else { return Vec::new() };
+    let items = album.pointer("/views/more-by-artist/data").and_then(Value::as_array);
+    let mut cards = items.map_or_else(Vec::new, |a| parse_artist_release_cards_slice(a));
+    cards.retain(|c| album.get("id").and_then(Value::as_str) != Some(c.id.as_str()));
+    cards
+}
+
+/// Title of the artist's other albums below an album. `None` where the cards are something else.
+pub(in crate::app_ui) fn more_by_artist_title(detail: &ContainerDetailData) -> Option<String> {
+    let artist = album_artist_of(detail);
+    let album = matches!(detail.kind.as_str(), "albums" | "library-albums");
+    (album && !artist.is_empty()).then(|| format!("更多 {artist} 的作品"))
+}
+
 pub(in crate::app_ui) const SORT_HEADER_H: f32 = 34.0;
 
 /// Facts about an album that aren't part of the track list.

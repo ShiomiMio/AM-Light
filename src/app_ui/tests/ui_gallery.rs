@@ -101,6 +101,10 @@ const SCENES: &[(&str, SceneFn)] = &[
         s.ui.detail_error = Some("request timed out".into());
     }),
     ("album_long", |s| s.album_long()),
+    ("album_end", |s| {
+        s.album();
+        s.scroll(720.0);
+    }),
     ("album_single", |s| {
         let mut data = s.album_data();
         data.title = "Low Tide – Single".into();
