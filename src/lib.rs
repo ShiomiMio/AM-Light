@@ -1145,6 +1145,22 @@ mod win_app {
         place_window(hwnd, onto_a_monitor((x, y, w, h)));
     }
 
+    /// When a monitor is unplugged, Windows moves its windows to another one, but not hidden ones.
+    unsafe fn bring_hidden_window_onto_a_monitor(hwnd: HWND) {
+        if IsIconic(hwnd).as_bool() || IsZoomed(hwnd).as_bool() || is_ctx_fullscreen() {
+            return;
+        }
+        let mut rc = RECT::default();
+        if GetWindowRect(hwnd, &mut rc).is_err() {
+            return;
+        }
+        let at = (rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top);
+        let reachable = onto_a_monitor(at);
+        if reachable != at {
+            place_window(hwnd, reachable);
+        }
+    }
+
     /// The placement of a maximised window whose normal rectangle was `p`. If it has been moved to
     /// another monitor since, the rectangle follows it there.
     unsafe fn maximized_placement(hwnd: HWND, p: WindowPlacement) -> WindowPlacement {
@@ -1967,6 +1983,9 @@ mod win_app {
                 }
             }
         });
+        if !IsWindowVisible(hwnd).as_bool() {
+            bring_hidden_window_onto_a_monitor(hwnd);
+        }
         let _ = ShowWindow(hwnd, SW_SHOW);
         if IsIconic(hwnd).as_bool() {
             let _ = ShowWindow(hwnd, SW_RESTORE);
@@ -3868,15 +3887,9 @@ mod win_app {
                                 if let Some(ex) = plan.ex_style {
                                     let _ = SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex);
                                 }
-                                let _ = SetWindowPos(
-                                    hwnd,
-                                    None,
-                                    plan.left,
-                                    plan.top,
-                                    plan.width,
-                                    plan.height,
-                                    SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED,
-                                );
+                                // The monitor it was on may have been unplugged in the meantime.
+                                let rect = (plan.left, plan.top, plan.width, plan.height);
+                                place_window(hwnd, onto_a_monitor(rect));
                                 if plan.show_maximized {
                                     let _ = ShowWindow(hwnd, SW_MAXIMIZE);
                                 }
