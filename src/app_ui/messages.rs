@@ -2043,7 +2043,7 @@ impl AppUi {
                                 rec.meta.name,
                                 rec.meta.format.badge_label()
                             );
-                            self.custom_source_ui.status_msg = Some((msg.clone(), false));
+                            self.custom_source_ui.status_msg = None;
                             self.set_banner(msg, false);
                         }
                         Err(e) => {
@@ -2060,7 +2060,7 @@ impl AppUi {
                         Ok(rec) => {
                             self.reload_custom_source_registry();
                             let msg = format!("已更新在线音源「{}」", rec.meta.name);
-                            self.custom_source_ui.status_msg = Some((msg.clone(), false));
+                            self.custom_source_ui.status_msg = None;
                             self.set_banner(msg, false);
                         }
                         Err(e) => {
@@ -2095,9 +2095,7 @@ impl AppUi {
                     message,
                     is_error,
                 } => {
-                    self.plugins_ui.status_msg = Some((message.clone(), is_error));
-                    self.plugins_ui.bump_rev();
-                    self.set_banner(message, is_error);
+                    self.set_plugin_feedback(message, is_error, true);
                 }
                 AsyncMsg::PluginRuntimeSynced => {
                     self.plugins_ui.bump_rev();

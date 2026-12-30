@@ -9,7 +9,7 @@ use super::settings_widgets::{
 };
 use super::*;
 use crate::custom_sources::downloader::{self, DownloadTaskSnapshot, DownloadTaskStatus};
-use crate::custom_sources::{CustomSourceFormat, CustomSourceQuality, CustomSourceRegistry};
+use crate::custom_sources::{CustomSourceQuality, CustomSourceRegistry};
 
 /// Self-contained UI state for the Custom Audio Sources & Track Download Manager panel.
 #[derive(Clone, Debug, Default)]
@@ -70,29 +70,6 @@ fn format_bytes_human(bytes: u64) -> String {
         format!("{:.0} KB", b / KB)
     } else {
         format!("{bytes} B")
-    }
-}
-
-fn format_badge_palette(fmt: CustomSourceFormat, is_light: bool) -> (Color, Color) {
-    match (fmt, is_light) {
-        (CustomSourceFormat::LxMusic, true) => {
-            (Color::rgba(124, 58, 237, 0.14), Color::rgb(109, 40, 217))
-        }
-        (CustomSourceFormat::LxMusic, false) => {
-            (Color::rgba(139, 92, 246, 0.22), Color::rgb(196, 181, 253))
-        }
-        (CustomSourceFormat::MusicFree, true) => {
-            (Color::rgba(13, 148, 136, 0.14), Color::rgb(15, 118, 110))
-        }
-        (CustomSourceFormat::MusicFree, false) => {
-            (Color::rgba(20, 184, 166, 0.22), Color::rgb(94, 234, 212))
-        }
-        (CustomSourceFormat::SimpleJs, true) => {
-            (Color::rgba(217, 119, 6, 0.14), Color::rgb(180, 83, 9))
-        }
-        (CustomSourceFormat::SimpleJs, false) => {
-            (Color::rgba(245, 158, 11, 0.22), Color::rgb(252, 211, 77))
-        }
     }
 }
 
@@ -327,7 +304,6 @@ impl AppUi {
         cw: f32,
         view_h: f32,
     ) -> f32 {
-        let is_light = Theme::is_light();
         let accent = PlaybackBackend::CustomSource.accent_color();
         self.custom_source_ui.url_box_rect = RectF::default();
 
@@ -335,9 +311,10 @@ impl AppUi {
         // 1. Import Card: Online URL + Local .js Picker + Quality Selector
         // --------------------------------------------------------------------
         {
-            let has_status = self.custom_source_ui.importing
-                || self.custom_source_ui.status_msg.is_some();
-            let card_h = if has_status { 134.0f32 } else { 108.0f32 };
+            let status = self.custom_source_ui.status_msg.clone();
+            let status_h =
+                status.as_ref().map_or(0.0, |(text, _)| Self::settings_status_height(r, text, cw));
+            let card_h = 108.0 + status_h;
             let footer = "支持洛雪音源 (LX) 和 MusicFree。脚本无法访问本地文件和系统命令。";
             let foot_h = Self::settings_footer_height(r, footer, cw);
             let sec_h = 25.0 + card_h + 6.0 + foot_h + 10.0;
@@ -348,7 +325,12 @@ impl AppUi {
 
                 // Row 1: URL input box + Online Import + Local Import .js
                 let local_btn_w = Self::settings_button_width(r, "导入文件");
-                let online_btn_w = Self::settings_button_width(r, "导入链接");
+                let import_lbl = if self.custom_source_ui.importing {
+                    "正在导入…"
+                } else {
+                    "导入链接"
+                };
+                let online_btn_w = Self::settings_button_width(r, import_lbl);
                 let gap = 8.0f32;
                 let input_w = (cw - 36.0 - local_btn_w - online_btn_w - gap * 2.0).max(150.0);
                 let input_r = RectF::new(cx + 18.0, cy + 12.0, input_w, 34.0);
@@ -392,11 +374,6 @@ impl AppUi {
                 });
 
                 let online_r = RectF::new(input_r.right() + gap, cy + 13.0, online_btn_w, 32.0);
-                let import_lbl = if self.custom_source_ui.importing {
-                    "正在导入…"
-                } else {
-                    "导入链接"
-                };
                 let can_online = !self.custom_source_ui.importing;
                 self.draw_ipad_pill_btn(
                     r,
@@ -443,36 +420,9 @@ impl AppUi {
                     false,
                 );
 
-                if has_status {
-                    Self::draw_ipad_divider(r, cx, cw, cy + 106.0);
-                    let (msg_text, msg_col) = if self.custom_source_ui.importing {
-                        ("正在导入…", accent)
-                    } else if let Some((ref txt, is_err)) = self.custom_source_ui.status_msg {
-                        (
-                            txt.as_str(),
-                            if is_err {
-                                if is_light {
-                                    Color::rgb(205, 32, 44)
-                                } else {
-                                    Color::rgb(255, 105, 97)
-                                }
-                            } else {
-                                Theme::signal_green()
-                            },
-                        )
-                    } else {
-                        ("", Theme::text_secondary())
-                    };
-                    r.draw_text(
-                        msg_text,
-                        RectF::new(cx + 18.0, cy + 109.0, cw - 36.0, 22.0),
-                        11.8,
-                        500,
-                        msg_col,
-                        TextAlign::Left,
-                        true,
-                        false,
-                    );
+                if let Some((text, failed)) = &status {
+                    let row = RectF::new(cx, cy + 108.0, cw, status_h);
+                    Self::draw_settings_status_row(r, row, text, *failed);
                 }
 
                 Self::draw_ipad_section_footer(
@@ -492,9 +442,9 @@ impl AppUi {
         // --------------------------------------------------------------------
         {
             let sources_len = self.custom_source_ui.registry.sources.len();
-            let row_h = 66.0f32;
+            let row_h = SETTINGS_NOTE_ROW_H;
             let card_h = if sources_len == 0 {
-                68.0f32
+                104.0f32
             } else {
                 (sources_len as f32) * row_h
             };
@@ -509,187 +459,99 @@ impl AppUi {
                 let hdr_title = format!("音源（{}）", sources.len());
                 let cy = Self::draw_ipad_section_header(r, cx, y, cw, &hdr_title);
                 let card = RectF::new(cx, cy, cw, card_h);
-                Self::draw_ipad_card_box(r, card, sources.len() <= 1);
-
                 if sources.is_empty() {
-                    r.draw_text(
+                    Self::draw_settings_empty_card(
+                        r,
+                        card,
+                        SfIcon::MusicNote,
                         "暂无音源",
-                        RectF::new(cx + 20.0, cy, cw - 40.0, card_h),
-                        13.0,
-                        400,
-                        Theme::text_secondary(),
-                        TextAlign::Center,
-                        true,
-                        false,
+                        "导入文件或粘贴链接后，音源会显示在这里。",
                     );
                 } else {
+                    Self::draw_ipad_card_box(r, card, false);
                     for (idx, src) in sources.iter().enumerate() {
                         let ry = cy + (idx as f32) * row_h;
                         if !settings_widgets::near_view(ry, row_h, view_h) {
                             continue;
                         }
                         if idx > 0 {
-                            Self::draw_ipad_divider(r, cx, cw, ry);
+                            Self::draw_ipad_divider(r, cx + 22.0, cw - 22.0, ry);
                         }
 
                         let is_active = active_id.as_deref() == Some(src.id.as_str());
-                        let dot_cx = cx + 24.0;
-                        let dot_cy = ry + row_h * 0.5;
                         if is_active {
-                            r.fill_circle(dot_cx, dot_cy, 5.0, Theme::signal_green());
-                        } else if src.enabled {
-                            r.stroke_circle(dot_cx, dot_cy, 4.5, Theme::text_muted(), 1.2);
-                        } else {
-                            r.fill_circle(dot_cx, dot_cy, 4.0, Theme::ink(0.18));
+                            let mark = RectF::new(cx + 15.0, ry + row_h * 0.5 - 7.0, 14.0, 14.0);
+                            r.draw_icon(SfIcon::Check, mark, accent);
                         }
 
-                        // Format badge (LX / MusicFree / JS)
-                        let badge_lbl = src.meta.format.badge_label();
-                        let badge_w = if badge_lbl.len() > 4 { 66.0 } else { 34.0 };
-                        let badge_r = RectF::new(cx + 38.0, ry + 13.0, badge_w, 20.0);
-                        let (b_bg, b_fg) = format_badge_palette(src.meta.format, is_light);
-                        r.fill_rounded_rect(badge_r, 6.0, b_bg);
-                        r.stroke_rounded_rect(badge_r, 6.0, b_fg.with_alpha(0.32), 0.75);
-                        r.draw_text(
-                            &i18n::ui_label(badge_lbl),
-                            badge_r,
-                            10.4,
-                            700,
-                            b_fg,
-                            TextAlign::Center,
-                            true,
-                            false,
-                        );
-
-                        // Right action buttons
-                        let has_url = src.source_url.is_some();
-                        let del_w = Self::settings_button_width(r, "删除");
-                        let upd_w = if has_url {
-                            Self::settings_button_width(r, "更新")
-                        } else {
-                            0.0
-                        };
-                        let en_w = Self::settings_button_width(
-                            r,
-                            if src.enabled { "已启用" } else { "已停用" },
-                        );
-                        let act_w = Self::settings_button_width(
-                            r,
-                            if is_active { "使用中" } else { "使用" },
-                        );
-                        let btn_gap = 6.0f32;
-                        let mut rx = cx + cw - 16.0 - del_w;
-                        let btn_y = ry + (row_h - 28.0) * 0.5;
-
-                        self.draw_ipad_pill_btn(
-                            r,
-                            RectF::new(rx, btn_y, del_w, 28.0),
-                            "删除",
-                            None,
-                            true,
-                            Some(UiAction::AskBefore(Box::new(
-                                UiAction::CustomSourceDelete(src.id.clone()),
-                            ))),
-                        );
-
-                        if has_url {
-                            rx -= btn_gap + upd_w;
-                            let is_ref = self
-                                .custom_source_ui
-                                .refreshing_id
-                                .as_deref()
-                                == Some(src.id.as_str());
-                            self.draw_ipad_pill_btn(
-                                r,
-                                RectF::new(rx, btn_y, upd_w, 28.0),
-                                if is_ref { "..." } else { "更新" },
-                                None,
+                        // From the right: the switch, then the buttons.
+                        let sw = RectF::new(cx + cw - 74.0, ry, 74.0, row_h);
+                        let over = self.settings_pointer(sw).0;
+                        let id = Self::switch_id("custom_source", &src.id);
+                        let hover = self.eval_hover_alpha(self.settings_place_key("source", "", sw), over);
+                        self.draw_keyed_switch(r, sw, id, src.enabled, hover);
+                        self.hit_regions.push(HitRegion {
+                            rect: sw,
+                            action: UiAction::CustomSourceToggleEnabled(src.id.clone(), !src.enabled),
+                        });
+                        let mut right = sw.x - 2.0;
+                        let refreshing = self.custom_source_ui.refreshing_id.as_deref();
+                        let idle = refreshing.is_none();
+                        let update = if refreshing == Some(src.id.as_str()) { "正在更新…" } else { "更新" };
+                        let remove = UiAction::AskBefore(Box::new(UiAction::CustomSourceDelete(src.id.clone())));
+                        let buttons = [
+                            (true, "删除", true, Some(remove)),
+                            (
+                                src.source_url.is_some(),
+                                update,
                                 false,
-                                (!is_ref)
-                                    .then(|| UiAction::CustomSourceRefreshOnline(src.id.clone())),
-                            );
+                                idle.then(|| UiAction::CustomSourceRefreshOnline(src.id.clone())),
+                            ),
+                            (
+                                !is_active,
+                                "使用",
+                                false,
+                                Some(UiAction::CustomSourceSetActive(src.id.clone())),
+                            ),
+                        ];
+                        for (shown, label, destructive, action) in buttons {
+                            if shown {
+                                let w = Self::settings_button_width(r, label);
+                                let rect = RectF::new(right - w, ry + (row_h - 28.0) * 0.5, w, 28.0);
+                                self.draw_ipad_pill_btn(r, rect, label, None, destructive, action);
+                                right = rect.x - 6.0;
+                            }
                         }
 
-                        rx -= btn_gap + en_w;
-                        self.draw_ipad_pill_btn(
-                            r,
-                            RectF::new(rx, btn_y, en_w, 28.0),
-                            if src.enabled { "已启用" } else { "已停用" },
-                            if src.enabled {
-                                Some(Theme::signal_green())
-                            } else {
-                                None
-                            },
-                            false,
-                            Some(UiAction::CustomSourceToggleEnabled(
-                                src.id.clone(),
-                                !src.enabled,
-                            )),
-                        );
-
-                        rx -= btn_gap + act_w;
-                        self.draw_ipad_pill_btn(
-                            r,
-                            RectF::new(rx, btn_y, act_w, 28.0),
-                            if is_active { "使用中" } else { "使用" },
-                            if is_active { Some(accent) } else { None },
-                            false,
-                            (!is_active)
-                                .then(|| UiAction::CustomSourceSetActive(src.id.clone())),
-                        );
-
-                        let text_left = badge_r.right() + 10.0;
-                        let text_w = (rx - 12.0 - text_left).max(40.0);
-
-                        // Line 1: Name + version + author
-                        let mut title_line = src.meta.name.clone();
+                        let mut about = Vec::with_capacity(6);
+                        if is_active {
+                            about.push(i18n::ui_label("使用中").into_owned());
+                        }
+                        about.push(src.meta.format.badge_label().to_string());
                         if !src.meta.version.is_empty() {
-                            title_line.push_str(&format!("  v{}", src.meta.version));
+                            about.push(format!("v{}", src.meta.version));
                         }
                         if !src.meta.author.is_empty() {
-                            title_line.push_str(&format!(" · {}", src.meta.author));
+                            about.push(src.meta.author.clone());
                         }
-                        r.draw_text(
-                            &title_line,
-                            RectF::new(text_left, ry + 12.0, text_w, 22.0),
-                            13.8,
-                            600,
-                            if src.enabled {
-                                Theme::text_primary()
-                            } else {
-                                Theme::text_muted()
-                            },
-                            TextAlign::Left,
-                            true,
+                        let origin = if src.source_url.is_some() { "链接" } else { "文件" };
+                        about.push(i18n::ui_label(origin).into_owned());
+                        if !src.meta.supported_qualities.is_empty() {
+                            let list = format!("音质：{}", src.meta.supported_qualities.join(" / "));
+                            about.push(i18n::ui_label(&list).into_owned());
+                        }
+                        if !src.meta.supported_platforms.is_empty() {
+                            let list = format!("平台：{}", src.meta.supported_platforms.join("/"));
+                            about.push(i18n::ui_label(&list).into_owned());
+                        }
+                        let text_r = RectF::new(cx + 22.0, ry, cw - 22.0, row_h);
+                        Self::draw_settings_row_labels(
+                            r,
+                            text_r,
                             false,
-                        );
-
-                        // Line 2: Origin + platforms + supported qualities
-                        let origin = if src.source_url.is_some() {
-                            "链接"
-                        } else {
-                            "文件"
-                        };
-                        let plats = if src.meta.supported_platforms.is_empty() {
-                            String::new()
-                        } else {
-                            format!(" · 平台：{}", src.meta.supported_platforms.join("/"))
-                        };
-                        let quals = if src.meta.supported_qualities.is_empty() {
-                            String::new()
-                        } else {
-                            format!(" · 音质：{}", src.meta.supported_qualities.join(" / "))
-                        };
-                        let sub_line = format!("{}{plats}{quals}", i18n::ui_label(origin));
-                        r.draw_text(
-                            &sub_line,
-                            RectF::new(cx + 38.0, ry + 36.0, (rx - 12.0 - (cx + 38.0)).max(40.0), 20.0),
-                            11.5,
-                            400,
-                            Theme::text_secondary(),
-                            TextAlign::Left,
-                            true,
-                            false,
+                            &src.meta.name,
+                            &about.join(" · "),
+                            right - 8.0,
                         );
                     }
                 }
@@ -736,7 +598,9 @@ impl AppUi {
 
                 // Directory header row
                 let dir_path = downloader::resolve_download_dir(&self.settings.download_dir);
-                let dir_str = dir_path.to_string_lossy().to_string();
+                // One line that keeps both ends: the note under a row has no room for more.
+                let room = ((cw - 380.0) / 6.4).max(24.0) as usize;
+                let dir_str = page_plugins::truncate_path_middle(&dir_path.to_string_lossy(), room);
                 let row = RectF::new(cx, cy, cw, dir_row_h);
                 let pick = ("更改位置", Some(UiAction::PickDownloadDir));
                 let open = ("打开文件夹", Some(UiAction::OpenTrackDownloadDir));
@@ -788,7 +652,7 @@ impl AppUi {
                                 act_r,
                                 "取消",
                                 None,
-                                true,
+                                false,
                                 Some(UiAction::CancelDownloadTask(task.task_id)),
                             );
                         }
@@ -797,7 +661,7 @@ impl AppUi {
                                 r,
                                 act_r,
                                 "在文件资源管理器中显示",
-                                Some(Theme::signal_green()),
+                                None,
                                 false,
                                 Some(UiAction::RevealDownloadedFile(path.clone())),
                             );
@@ -820,11 +684,14 @@ impl AppUi {
                     } else {
                         format!("{} — {}", task.track.name, task.track.artist_name)
                     };
+                    // A task that is over has no bar, so its two lines sit in the middle of the row.
+                    let active = task.status.is_active();
+                    let text_y = if active { ty } else { ty + 4.0 };
                     r.draw_text(
                         &title_str,
-                        RectF::new(cx + 18.0, ty + 8.0, info_w, 20.0),
-                        13.2,
-                        600,
+                        RectF::new(cx + 18.0, text_y + 8.0, info_w, 20.0),
+                        13.8,
+                        500,
                         Theme::text_primary(),
                         TextAlign::Left,
                         true,
@@ -870,7 +737,7 @@ impl AppUi {
                             } else {
                                 format!("已完成 · {}", task.file_name)
                             };
-                            (label, Theme::signal_green())
+                            (label, Theme::text_secondary())
                         }
                         DownloadTaskStatus::Failed { error } => (
                             format!("失败 · {error}"),
@@ -887,8 +754,8 @@ impl AppUi {
 
                     r.draw_text(
                         &status_lbl,
-                        RectF::new(cx + 18.0, ty + 29.0, info_w, 17.0),
-                        11.3,
+                        RectF::new(cx + 18.0, text_y + 28.0, info_w, 17.0),
+                        11.6,
                         500,
                         status_col,
                         TextAlign::Left,
@@ -896,20 +763,17 @@ impl AppUi {
                         false,
                     );
 
-                    // Crisp linear progress bar for active & completed tasks
-                    let bar_r = RectF::new(cx + 18.0, ty + 47.0, info_w, 5.0);
-                    let frac = task.status.progress_fraction();
-                    r.fill_rounded_rect(bar_r, 2.5, Theme::ink(0.10));
-                    if frac > 0.005 {
-                        let fill_col = match &task.status {
-                            DownloadTaskStatus::Completed { .. } => Theme::signal_green(),
-                            _ => accent,
-                        };
-                        r.fill_rounded_rect(
-                            RectF::new(bar_r.x, bar_r.y, (bar_r.w * frac).max(6.0), bar_r.h),
-                            2.5,
-                            fill_col,
-                        );
+                    if active {
+                        let bar_r = RectF::new(cx + 18.0, ty + 48.0, info_w, 4.0);
+                        let frac = task.status.progress_fraction();
+                        r.fill_rounded_rect(bar_r, 2.0, Theme::ink(0.10));
+                        if frac > 0.005 {
+                            r.fill_rounded_rect(
+                                RectF::new(bar_r.x, bar_r.y, (bar_r.w * frac).max(6.0), bar_r.h),
+                                2.0,
+                                accent,
+                            );
+                        }
                     }
                 }
                 self.custom_source_ui.download_tasks = tasks;
@@ -988,7 +852,7 @@ impl AppUi {
 #[cfg(test)]
 pub(in crate::app_ui) mod tests {
     use super::*;
-    use crate::custom_sources::{CustomSourceMeta, CustomSourceRecord};
+    use crate::custom_sources::{CustomSourceFormat, CustomSourceMeta, CustomSourceRecord};
 
     pub(in crate::app_ui) fn demo_registry() -> CustomSourceRegistry {
         CustomSourceRegistry {
