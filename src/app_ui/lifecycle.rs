@@ -1437,6 +1437,7 @@ impl AppUi {
         local_media::stop_watcher();
         self.ui_layout.stop_watching();
         self.perf_window.shutdown();
+        self.lyrics_webview_host.shutdown();
         self.unmount_lyrics_webview();
         crate::plugins::bridge::shutdown_rpc_plugins();
         crate::plugins::companion_gateway::stop();
@@ -5751,6 +5752,9 @@ impl AppUi {
     pub fn pause_motion_art_for_minimize(&mut self) {
         self.is_window_minimized = true;
         self.motion_art.set_global_enabled(false);
+        // The page is a process of its own that goes on animating unless told; the next frame after
+        // a restore shows it again.
+        self.lyrics_webview_host.set_visible(false);
         self.update_viz_subscription();
     }
 
