@@ -1,0 +1,49 @@
+    Finished `test` profile [unoptimized] target(s) in 0.27s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 1 test
+test app_ui::tests::ui_gallery::ui_gallery ... [gallery] home
+[gallery] home_scrolled
+[gallery] discover
+[gallery] recent
+[gallery] lib_songs_hover
+[gallery] lib_albums
+[gallery] cover_flow
+[gallery] album
+[gallery] playlist_scrolled
+[gallery] artist
+[gallery] local
+[gallery] downloads
+[gallery] sidebar_edit
+[gallery] minimal
+[gallery] minimal_list
+[gallery] player_long_title
+[gallery] queue
+[gallery] volume
+[gallery] more
+[gallery] context_menu
+[gallery] lyrics_menu
+[gallery] lyrics_menu_bright
+[gallery] toast
+[gallery] modal_confirm
+[gallery] comments
+[gallery] lyrics
+[gallery] lyrics_plain
+[gallery] lyrics_none
+[gallery] lyrics_immersive
+[gallery] lyrics_hover
+[gallery] lyrics_queue
+[gallery] visualizer  still asks for frames
+[gallery] settings_lyrics
+[gallery] settings_background
+[gallery] settings_background_media
+[gallery] settings_material
+[gallery] settings_window
+[gallery] bili_video
+[gallery] bili_video_danmaku
+[gallery] move_lyrics_open  still asks for frames
+[gallery] move_lyrics_lines
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1511 filtered out; finished in 126.06s
+
