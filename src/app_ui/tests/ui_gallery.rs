@@ -248,12 +248,27 @@ const SCENES: &[(&str, SceneFn)] = &[
     ("modal_confirm", |s| {
         s.home();
         s.frames(3);
-        s.act(UiAction::AskBefore(Box::new(UiAction::ClearLocalPlayHistory)));
+        s.act(UiAction::AskBefore(Box::new(UiAction::ClearPlatformCache("all"))));
     }),
     ("modal_playlist_name", |s| {
         s.local(LocalMusicSubTab::Playlists);
         s.frames(3);
         s.act(UiAction::LocalPlaylist(LocalPlaylistAction::New(Vec::new())));
+    }),
+    ("modal_playlist_delete", |s| {
+        s.local(LocalMusicSubTab::Playlists);
+        s.frames(3);
+        s.act(UiAction::LocalPlaylist(LocalPlaylistAction::New(Vec::new())));
+        for ch in "Late Night Study\r".chars() {
+            s.ui.on_char_input(ch);
+        }
+        let id = AppUi::local_playlist_names().remove(0).0;
+        s.act(UiAction::LocalPlaylist(LocalPlaylistAction::Delete(id)));
+    }),
+    ("modal_folders", |s| {
+        s.local(LocalMusicSubTab::Playlists);
+        s.frames(3);
+        s.act(UiAction::OpenLocalFolderPickerModal);
     }),
     ("modal_transfer", |s| {
         s.playlist();
@@ -264,6 +279,21 @@ const SCENES: &[(&str, SceneFn)] = &[
         s.playlist();
         s.frames(3);
         s.ui.transfer_modal = Some(transfer(s.tracks(0..14), true));
+    }),
+    ("modal_transfer_running", |s| {
+        s.playlist();
+        s.frames(3);
+        let mut tm = transfer(s.tracks(0..14), false);
+        (tm.running, tm.completed, tm.matched) = (true, 6, 5);
+        tm.current_track_name = "Glass Elevator — Echo Park".into();
+        s.ui.transfer_modal = Some(tm);
+    }),
+    ("modal_update_download", |s| {
+        s.home();
+        s.frames(3);
+        let mut m = update_modal();
+        (m.downloading, m.download_progress, m.downloaded_bytes) = (true, 0.4, 9_600_000);
+        s.ui.update_modal = Some(m);
     }),
     ("modal_update", |s| {
         s.home();
