@@ -22,6 +22,10 @@ pub(in crate::d2d_renderer) struct AuroraCacheKey {
 pub(in crate::d2d_renderer) const LYRICS_BAKE_INTERVAL: std::time::Duration =
     std::time::Duration::from_millis(29);
 
+/// Shortest time between two frames of a cover crossfade or of a shader backdrop. Screens up to
+/// 100 Hz get one per refresh, faster ones every second or third: soft, slow pictures gain nothing.
+const FAST_BAKE_INTERVAL: std::time::Duration = std::time::Duration::from_millis(9);
+
 /// Cover that colours the lyrics background.
 #[derive(Clone)]
 struct MeshCover {
@@ -78,6 +82,16 @@ pub(in crate::d2d_renderer) struct LyricsBackdropTransition {
     pub(in crate::d2d_renderer) started: Option<std::time::Instant>,
     pub(in crate::d2d_renderer) waiting_ready: bool,
     pub(in crate::d2d_renderer) last_sig: Option<(LyricsBackdropStyle, LyricsAuroraPipeline, bool, bool)>,
+    shader_frame: Option<ShaderBackdropFrame>,
+}
+
+/// The shader backdrop frame the page drew last.
+struct ShaderBackdropFrame {
+    at: std::time::Instant,
+    /// [`crate::viz_shaders_gpu::VizShadersGpu::backdrop_seq`] after it was drawn.
+    seq: u64,
+    preset: crate::viz_shaders_gpu::CloudyBackdropPreset,
+    size: (f32, f32, f32),
 }
 
 impl LyricsBackdropTransition {
@@ -673,7 +687,7 @@ impl D2DRenderer {
         let drew_mesh = if style.cloudy_preset().is_some() {
             if let Some(params) = cloudy_params {
                 let veil = cloudy_veil(style);
-                match self.draw_cloudy_backdrop_nonblocking(win_rect, 0.0, params, 1.0) {
+                match self.draw_paced_shader_backdrop(win_rect, params) {
                     GpuShaderDrawOutcome::Ready => {
                         self.fill_rect(win_rect, Color::rgba(8, 10, 16, veil));
                         if let Some(bmp) = self
@@ -778,8 +792,37 @@ impl D2DRenderer {
         drew_mesh
     }
 
+    /// Draws the shader backdrop, repeating the last frame while that one is still recent.
+    fn draw_paced_shader_backdrop(
+        &mut self,
+        win_rect: RectF,
+        params: &crate::viz_shaders_gpu::VizBackdropParams,
+    ) -> GpuShaderDrawOutcome {
+        let size = (win_rect.w, win_rect.h, self.dpi_scale);
+        let seq = self.viz_shaders_gpu.as_ref().map(|g| g.backdrop_seq());
+        let recent = self.lyrics_backdrop_trans.shader_frame.as_ref().is_some_and(|f| {
+            Some(f.seq) == seq
+                && f.preset == params.preset
+                && f.size == size
+                && f.at.elapsed() < FAST_BAKE_INTERVAL
+        });
+        if recent && self.draw_cached_cloudy_backdrop(win_rect, 1.0) {
+            return GpuShaderDrawOutcome::Ready;
+        }
+        let at = std::time::Instant::now();
+        let outcome = self.draw_cloudy_backdrop_nonblocking(win_rect, 0.0, params, 1.0);
+        self.lyrics_backdrop_trans.shader_frame = self
+            .viz_shaders_gpu
+            .as_ref()
+            .filter(|_| outcome == GpuShaderDrawOutcome::Ready)
+            .map(|g| ShaderBackdropFrame { at, seq: g.backdrop_seq(), preset: params.preset, size });
+        outcome
+    }
+
     /// Frees the window-sized artwork backdrop surface while a shader backdrop is on the page.
     fn release_idle_artwork_backdrop(&mut self) {
+        // Nothing bakes the artwork now, so a cover fade cut short has to end here.
+        self.mesh_cover_fade.retire_finished();
         let Some(gpu) = self
             .lyrics_backdrop_gpu
             .as_mut()
@@ -1363,17 +1406,18 @@ impl D2DRenderer {
                 };
                 let cover_changed = !self.mesh_last_art_stem.is_empty() && self.mesh_last_art_stem != stem;
                 let size_changed = gpu.output_dims() != (dst_w, dst_h);
-                let timer_due = self
-                    .mesh_last_bake_at
-                    .map(|t| t.elapsed() >= LYRICS_BAKE_INTERVAL)
-                    .unwrap_or(true);
+                let interval = if gpu.is_crossfading() {
+                    FAST_BAKE_INTERVAL
+                } else {
+                    LYRICS_BAKE_INTERVAL
+                };
+                let timer_due = self.mesh_last_bake_at.is_none_or(|t| t.elapsed() >= interval);
                 let needs_rebake = !self.hold_lyrics_backdrop
                     && (!gpu.has_transient_surfaces()
                         || size_changed
                         || self.mesh_last_art_stem != stem
                         || self.mesh_last_free_blur != free_blur
                         || self.mesh_last_pipeline != self.lyrics_aurora_pipeline
-                        || gpu.is_crossfading()
                         || timer_due);
                 // Same song, other picture (sharper copy, edited cover): the blur has to see it.
                 let picture_changed = self
@@ -5601,6 +5645,18 @@ impl D2DRenderer {
         (w_px, h_px)
     }
 
+    /// Size at which an AudioLink shader is drawn for `dest` on this machine.
+    pub(crate) fn audiolink_target_px(&self, dest: RectF) -> (u32, u32) {
+        Self::resolve_audiolink_target_px(
+            dest.w,
+            dest.h,
+            self.dpi_scale,
+            self.visual_render_tier,
+            self.d3d_feature_level,
+            self.d3d_is_warp,
+        )
+    }
+
     #[inline]
     fn is_low_power_viz_gpu(&self) -> bool {
         self.visual_render_tier == VisualRenderTier::Eco
@@ -6690,6 +6746,14 @@ mod aurora_opt_tests {
         if renderer.lyrics_backdrop_gpu.is_some() {
             let start = draw_page(&mut renderer, Some(GREEN));
             assert!(far(red, start) < 8.0, "red={red:?} start={start:?}");
+            // A fast screen shows a frame of the blend more than once.
+            let seq = renderer.lyrics_aurora_bake_seq();
+            renderer.mesh_last_bake_at = Some(std::time::Instant::now() + LYRICS_BAKE_INTERVAL * 1000);
+            let page = RectF::new(0.0, 0.0, 480.0, 360.0);
+            renderer.begin_draw(Color::rgb(10, 10, 14));
+            assert!(renderer.draw_lyrics_artwork_mesh_bg(page, Some(GREEN), 0.0, 0.0, &palette(), true));
+            assert!(unsafe { renderer.dc.EndDraw(None, None) }.is_ok());
+            assert_eq!(renderer.lyrics_aurora_bake_seq(), seq);
             renderer.lyrics_backdrop_gpu.as_mut().unwrap().age_crossfade(0.4);
             let half = draw_page(&mut renderer, Some(GREEN));
             assert!(far(red, half) > 20.0, "red={red:?} half={half:?}");
@@ -6714,6 +6778,39 @@ mod aurora_opt_tests {
         draw_page(&mut renderer, Some(RED));
         assert_eq!(renderer.total_d2d_end_draw_errors(), 0);
         drop(renderer);
+        unsafe {
+            let _ = DestroyWindow(hwnd);
+        }
+    }
+
+    #[test]
+    fn shader_backdrop_frames_are_shared_by_fast_refreshes() {
+        use crate::viz_shaders_gpu::{CloudyBackdropPreset, VizBackdropParams};
+        let hwnd = make_host_window();
+        let mut r = D2DRenderer::new(hwnd, 480, 360, 1.0).expect("D2DRenderer::new");
+        let page = RectF::new(0.0, 0.0, 480.0, 360.0);
+        let mut params = VizBackdropParams { preset: CloudyBackdropPreset::Silk, ..Default::default() };
+        r.begin_draw(Color::rgb(10, 10, 14));
+        // Compiles in place, so that the frames below are ready at once.
+        assert!(r.draw_cloudy_backdrop(page, 0.0, &params));
+        let mut draw = |r: &mut D2DRenderer, page: RectF| {
+            params.time_sec += 0.004;
+            assert!(r.draw_paced_shader_backdrop(page, &params) == GpuShaderDrawOutcome::Ready);
+            r.viz_shaders_gpu.as_ref().unwrap().backdrop_seq()
+        };
+        let first = draw(&mut r, page);
+        let shown = |r: &mut D2DRenderer, at| {
+            r.lyrics_backdrop_trans.shader_frame.as_mut().unwrap().at = at;
+        };
+        let now = std::time::Instant::now();
+        shown(&mut r, now + std::time::Duration::from_secs(60));
+        assert_eq!(draw(&mut r, page), first);
+        assert_ne!(draw(&mut r, RectF::new(0.0, 0.0, 480.0, 300.0)), first, "other size");
+        let second = draw(&mut r, page);
+        shown(&mut r, now - FAST_BAKE_INTERVAL);
+        assert_ne!(draw(&mut r, page), second);
+        assert!(unsafe { r.dc.EndDraw(None, None) }.is_ok());
+        drop(r);
         unsafe {
             let _ = DestroyWindow(hwnd);
         }
