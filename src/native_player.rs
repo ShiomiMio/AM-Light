@@ -8734,6 +8734,8 @@ fn render_audio_source_pass(
         let mut read_recovery = ReadRecovery::default();
         // The pending alignment continues audio that is already decoded: the clock keeps running.
         let mut align_keeps_clock = false;
+        // Met while topping up; handled once the audio decoded before it is nearly used up.
+        let mut read_ahead_err: Option<String> = None;
 
         // Decoded stereo f32 ring buffer at `src_sr`
         let mut pcm_stereo: VecDeque<[f32; 2]> = VecDeque::with_capacity(src_sr as usize);
@@ -8836,6 +8838,7 @@ fn render_audio_source_pass(
                     }
                 };
                 if seek_ok {
+                    read_ahead_err = None;
                     pcm_stereo.clear();
                     tempo_ola.reset();
                     eof = false;
@@ -9212,7 +9215,10 @@ fn render_audio_source_pass(
                 if reader.is_builtin() {
                     let before_len = pcm_stereo.len();
                     let read_started = Instant::now();
-                    let ogg_res = reader.read_builtin_f32(&mut ogg_pcm_buf);
+                    let ogg_res = match read_ahead_err.take() {
+                        Some(e) => Err(e),
+                        None => reader.read_builtin_f32(&mut ogg_pcm_buf),
+                    };
                     if !refill_stall_marked
                         && client_running
                         && !need_initial_paused_preroll
@@ -9948,7 +9954,11 @@ fn render_audio_source_pass(
                 }
                 // Hardware WASAPI ring is full: opportunistically top up `pcm_stereo` toward 0.50s
                 // in small steps (checking pause/seek/stop between packets) before sleeping!
-                if !eof && pcm_stereo.len() < refill_target && pending_seek_align.is_none() {
+                if !eof
+                    && pcm_stereo.len() < refill_target
+                    && pending_seek_align.is_none()
+                    && read_ahead_err.is_none()
+                {
                     if reader.is_builtin() {
                         for _ in 0..4 {
                             if pcm_stereo.len() >= refill_target
@@ -10018,7 +10028,10 @@ fn render_audio_source_pass(
                                     }
                                     break;
                                 }
-                                Err(_) => break,
+                                Err(e) => {
+                                    read_ahead_err = Some(e);
+                                    break;
+                                }
                             }
                         }
                         if force_rebind {

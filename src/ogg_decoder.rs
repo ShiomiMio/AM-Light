@@ -361,7 +361,10 @@ impl LoopbackHttpRangeMediaSource {
         let hdr_end = raw
             .windows(4)
             .position(|w| w == b"\r\n\r\n")
-            .ok_or_else(|| io::Error::new(io::ErrorKind::UnexpectedEof, "truncated HTTP headers"))?;
+            // Not `UnexpectedEof`: the decoders take that for the end of the song.
+            .ok_or_else(|| {
+                io::Error::new(io::ErrorKind::ConnectionAborted, "truncated HTTP headers")
+            })?;
         let (status, content_len, total_from_range) = Self::parse_http_headers(&raw[..hdr_end])?;
         if status == 416 {
             self.buf.clear();
