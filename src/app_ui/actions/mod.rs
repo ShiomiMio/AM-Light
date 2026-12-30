@@ -2110,7 +2110,6 @@ impl AppUi {
             }
             UiAction::ClearLocalFilter => {
                 self.local_filter_query.clear();
-                self.local_lib_rev = self.local_lib_rev.wrapping_add(1);
             }
             UiAction::ToggleLocalSourcesChips => {
                 self.local_sources_panel_open = !self.local_sources_panel_open;

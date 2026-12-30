@@ -194,7 +194,7 @@ pub(super) fn large_library(s: &mut Stage) {
         .collect();
     s.ui.local_songs = songs.clone();
     s.ui.local_lib_rev += 1;
-    let mut work = |s: &mut Stage, what: &str, f: &mut dyn FnMut(&mut Stage)| {
+    let work = |s: &mut Stage, what: &str, f: &mut dyn FnMut(&mut Stage)| {
         s.frames(2);
         let t = Instant::now();
         let (n, bytes) = counted(1, || {

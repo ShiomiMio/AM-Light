@@ -1994,7 +1994,16 @@ impl AppUi {
         }
 
         if updated > 0 {
+            let was = track_slice_o1_sig(&self.local_songs, self.local_lib_rev);
             self.local_lib_rev = self.local_lib_rev.wrapping_add(1);
+            let now = track_slice_o1_sig(&self.local_songs, self.local_lib_rev);
+            self.cached_local_search.borrow_mut().put_covers(was, now, &|t| {
+                if force_overwrite || t.artwork_url.is_none() {
+                    if let Some(url) = matched.get(&t.id) {
+                        t.artwork_url = Some(url.clone());
+                    }
+                }
+            });
         }
         if lib_songs_touched {
             self.lib_songs_rev = self.lib_songs_rev.wrapping_add(1);
@@ -2039,22 +2048,27 @@ impl AppUi {
         if !self.local_viewport_cover_enqueued.insert(sentinel) {
             return;
         }
-        let title_low = item.title.trim().to_lowercase();
-        if title_low.is_empty() {
+        let title = item.title.trim();
+        if title.is_empty() {
             return;
         }
+        // Goes through the whole library for every card, so it must not allocate.
+        let is_title = |text: &str| {
+            let text = text.trim().chars().flat_map(char::to_lowercase);
+            text.eq(title.chars().flat_map(char::to_lowercase))
+        };
         let found = self.local_songs.iter().find(|t| {
             t.artwork_url.is_none()
                 && if item.kind.contains("artist") {
-                    t.artist_name.trim().to_lowercase() == title_low
+                    is_title(&t.artist_name)
                 } else if item.kind.contains("folder") {
                     t.id.strip_prefix("local:")
                         .and_then(|p| std::path::Path::new(p).parent())
                         .and_then(|p| p.file_name())
                         .and_then(|n| n.to_str())
-                        .is_some_and(|n| n.trim().to_lowercase() == title_low)
+                        .is_some_and(is_title)
                 } else {
-                    t.album_name.trim().to_lowercase() == title_low
+                    is_title(&t.album_name)
                 }
         });
         if let Some(tr) = found.cloned() {
