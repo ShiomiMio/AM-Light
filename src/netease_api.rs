@@ -864,14 +864,14 @@ async fn ne_get_json(url: &str, cookie: Option<&str>) -> Result<Value, String> {
         .header("Cookie", build_cookie_header(cookie))
         .send()
         .await
-        .map_err(|e| format!("网易云请求失败: {e}"))?;
+        .map_err(|e| format!("网易云请求失败: {}", e.without_url()))?;
     if !resp.status().is_success() {
         return Err(format!("网易云接口 HTTP {}", resp.status().as_u16()));
     }
     let bytes = resp
         .bytes()
         .await
-        .map_err(|e| format!("网易云 JSON 解析失败: {e}"))?;
+        .map_err(|e| format!("网易云 JSON 解析失败: {}", e.without_url()))?;
     crate::perf_monitor::record_net_rx(bytes.len() as u64);
     serde_json::from_slice::<Value>(&bytes).map_err(|e| format!("网易云 JSON 解析失败: {e}"))
 }
@@ -889,14 +889,14 @@ async fn ne_post_form_json(
         .form(form)
         .send()
         .await
-        .map_err(|e| format!("网易云请求失败: {e}"))?;
+        .map_err(|e| format!("网易云请求失败: {}", e.without_url()))?;
     if !resp.status().is_success() {
         return Err(format!("网易云接口 HTTP {}", resp.status().as_u16()));
     }
     let bytes = resp
         .bytes()
         .await
-        .map_err(|e| format!("网易云 JSON 解析失败: {e}"))?;
+        .map_err(|e| format!("网易云 JSON 解析失败: {}", e.without_url()))?;
     crate::perf_monitor::record_net_rx(bytes.len() as u64);
     serde_json::from_slice::<Value>(&bytes).map_err(|e| format!("网易云 JSON 解析失败: {e}"))
 }
@@ -986,9 +986,38 @@ fn build_eapi_header_json(cookie: Option<&str>) -> Value {
 /// (zero external crypto crates) with automatic `interfacepc` -> `interface` host failover.
 pub async fn ne_eapi_post_json(
     api_path: &str,
-    mut body: Value,
+    body: Value,
     cookie: Option<&str>,
 ) -> Result<Value, String> {
+    ne_eapi_post_json_to(&[NE_EAPI_PRIMARY, NE_EAPI_FALLBACK], api_path, body, cookie, false)
+        .await
+        .map_err(|e| e.message)
+}
+
+#[derive(Debug)]
+struct NeWriteError {
+    message: String,
+    /// The server never got the request, so sending it again cannot do its work twice.
+    undelivered: bool,
+}
+
+/// Posts something that must not happen twice, such as a message. Another host is only asked when
+/// the first one was never reached; after a lost answer nobody knows whether it was done.
+async fn ne_eapi_post_once(
+    api_path: &str,
+    body: Value,
+    cookie: Option<&str>,
+) -> Result<Value, NeWriteError> {
+    ne_eapi_post_json_to(&[NE_EAPI_PRIMARY, NE_EAPI_FALLBACK], api_path, body, cookie, true).await
+}
+
+async fn ne_eapi_post_json_to(
+    hosts: &[&str],
+    api_path: &str,
+    mut body: Value,
+    cookie: Option<&str>,
+    once: bool,
+) -> Result<Value, NeWriteError> {
     let norm = cookie
         .map(normalize_netease_cookie)
         .filter(|s| !s.is_empty());
@@ -1004,9 +1033,7 @@ pub async fn ne_eapi_post_json(
         obj.insert("e_r".to_string(), Value::Bool(false));
         obj.insert("header".to_string(), header_obj);
     }
-    let payload_str =
-        serde_json::to_string(&body).map_err(|e| format!("序列化网易云 EAPI 请求失败: {e}"))?;
-    let params_hex = crate::listen_together::eapi_encrypt_params(api_path, &payload_str);
+    let params_hex = crate::listen_together::eapi_encrypt_params(api_path, &body.to_string());
     let eapi_sub = api_path
         .strip_prefix("/api/")
         .unwrap_or(api_path.trim_start_matches('/'));
@@ -1014,7 +1041,8 @@ pub async fn ne_eapi_post_json(
 
     let mut last_err = String::from("网易云 EAPI 请求失败");
     let mut last_val: Option<Value> = None;
-    for domain in [NE_EAPI_PRIMARY, NE_EAPI_FALLBACK] {
+    let mut undelivered = true;
+    for domain in hosts {
         let url = format!("{domain}/eapi/{eapi_sub}");
         let res = NE_HTTP
             .post(&url)
@@ -1024,6 +1052,7 @@ pub async fn ne_eapi_post_json(
             .form(&[("params", params_hex.as_str())])
             .send()
             .await;
+        undelivered &= matches!(&res, Err(e) if e.is_connect());
         match res {
             Ok(resp) if resp.status().is_success() => match resp.bytes().await {
                 Ok(bytes) => {
@@ -1031,7 +1060,7 @@ pub async fn ne_eapi_post_json(
                     match serde_json::from_slice::<Value>(&bytes) {
                         Ok(v) => {
                             let code = v.get("code").and_then(Value::as_i64).unwrap_or(200);
-                            if code == 200 || code == 301 || code == 502 {
+                            if once || code == 200 || code == 301 || code == 502 {
                                 return Ok(v);
                             }
                             last_err = format!("网易云 EAPI 返回状态 {code}");
@@ -1050,14 +1079,17 @@ pub async fn ne_eapi_post_json(
                 last_err = format!("网易云 EAPI HTTP {}", resp.status().as_u16());
             }
             Err(e) => {
-                last_err = format!("网易云 EAPI 请求失败: {e}");
+                last_err = format!("网易云 EAPI 请求失败: {}", e.without_url());
             }
+        }
+        if once && !undelivered {
+            break;
         }
     }
     if let Some(v) = last_val {
         return Ok(v);
     }
-    Err(last_err)
+    Err(NeWriteError { message: last_err, undelivered })
 }
 
 /// Calls EAPI first and transparently falls back to plain `/api/...` GET on transport/risk-control errors.
@@ -1141,7 +1173,7 @@ pub async fn poll_qr_login(unikey: &str) -> Result<NetEaseQrPollResult, String> 
         .header("Cookie", NE_BASE_COOKIE)
         .send()
         .await
-        .map_err(|e| format!("轮询扫码状态失败: {e}"))?;
+        .map_err(|e| format!("轮询扫码状态失败: {}", e.without_url()))?;
 
     // Extract MUSIC_U & __csrf cookies from Set-Cookie headers AND JSON `cookie` field on login success
     let mut raw_cookie_lines = Vec::new();
@@ -1153,7 +1185,7 @@ pub async fn poll_qr_login(unikey: &str) -> Result<NetEaseQrPollResult, String> 
     let json = resp
         .json::<Value>()
         .await
-        .map_err(|e| format!("解析扫码响应失败: {e}"))?;
+        .map_err(|e| format!("解析扫码响应失败: {}", e.without_url()))?;
     if let Some(jc) = json.get("cookie").and_then(Value::as_str) {
         if !jc.trim().is_empty() {
             raw_cookie_lines.push(jc.to_string());
@@ -1776,6 +1808,7 @@ pub async fn fetch_home_bundle(
         dj_hot_fut,
         dj_prog_fut,
     );
+    let failure = pers_res.as_ref().err().or(newalb_res.as_ref().err()).cloned();
 
     let mut home_sections: Vec<HomeSection> = Vec::new();
     let mut browse_sections: Vec<HomeSection> = Vec::new();
@@ -2343,6 +2376,10 @@ pub async fn fetch_home_bundle(
         .iter()
         .map(HomeSection::to_editorial_shelf)
         .collect();
+    // The rest is made of fixed cards. Without this they would replace the page that is shown.
+    if let Some(e) = failure.filter(|_| playlists_cards.is_empty() && albums_cards.is_empty()) {
+        return Err(e);
+    }
     let playlists: Vec<NetEaseCard> = playlists_cards
         .iter()
         .map(NetEaseCard::from_platform_card)
@@ -2629,20 +2666,10 @@ pub async fn fetch_station_tracks(station_id: &str, cookie: Option<&str>) -> Res
     }
     if station_id == "heartbeat" {
         if let Some(ck) = cookie.map(normalize_netease_cookie).filter(|s| has_music_u_cookie(s)) {
-            if let Ok(acct) = verify_account(&ck).await {
-                if acct.logged_in && acct.uid > 0 {
-                    if let Ok(pls) = fetch_user_playlists_categorized(acct.uid, &ck).await {
-                        if let Some(liked) = pls.liked {
-                            if let Ok(det) = fetch_container_detail("ne-playlist", &liked.id, &liked.title, Some(&ck)).await {
-                                if let Some(seed) = det.tracks.first() {
-                                    let tracks = fetch_heartbeat_tracks(&seed.id, &liked.id, None, &ck).await?;
-                                    if !tracks.is_empty() {
-                                        return Ok(tracks);
-                                    }
-                                }
-                            }
-                        }
-                    }
+            if let Ok(Some((liked, Some(seed)))) = fetch_user_liked_playlist_seed(0, &ck).await {
+                let tracks = fetch_heartbeat_tracks(&seed, &liked, None, &ck).await?;
+                if !tracks.is_empty() {
+                    return Ok(tracks);
                 }
             }
         }
@@ -2701,6 +2728,92 @@ pub async fn fetch_category_playlists(
     Ok(parse_community_playlists_cards(&json, cat, lim))
 }
 
+/// A podcast (`播客`). Its number is not a playlist's: the same number is another list there.
+pub const NE_PODCAST_KIND: &str = "ne-podcast";
+const NE_PODCAST_PAGE: usize = 100;
+const NE_PODCAST_MAX_PAGES: usize = 10;
+
+/// The episodes of a podcast, newest first (`/api/dj/program/byradio`).
+async fn fetch_podcast_detail(
+    id: &str,
+    title_hint: &str,
+    cookie: Option<&str>,
+) -> Result<NetEaseDetail, String> {
+    let radio = strip_ne_id(id);
+    if !is_valid_ne_numeric_id(&radio) {
+        return Err(format!("无效的网易云播客 ID: {id}"));
+    }
+    let mut out = NetEaseDetail {
+        id: radio.clone(),
+        kind: NE_PODCAST_KIND.to_string(),
+        title: title_hint.to_string(),
+        ..Default::default()
+    };
+    for page in 0..NE_PODCAST_MAX_PAGES {
+        let offset = page * NE_PODCAST_PAGE;
+        let json = ne_eapi_or_get_json(
+            "/api/dj/program/byradio",
+            json!({"radioId": radio, "limit": NE_PODCAST_PAGE, "offset": offset, "asc": false}),
+            &format!("https://music.163.com/api/dj/program/byradio?radioId={radio}&limit={NE_PODCAST_PAGE}&offset={offset}&asc=false"),
+            cookie,
+        )
+        .await?;
+        if page == 0 && !json.get("programs").is_some_and(Value::is_array) {
+            return Err(ne_missing_data_error(&json));
+        }
+        if !append_podcast_page(&mut out, &json) {
+            break;
+        }
+    }
+    let count = out.total_track_count.unwrap_or(out.tracks.len());
+    let host = out.creator_name.clone().unwrap_or_else(|| "网易云播客".to_string());
+    out.subtitle = format!("{host} · {count} 期节目");
+    Ok(out)
+}
+
+/// Adds one page of episodes. `false` when it was the last one.
+fn append_podcast_page(out: &mut NetEaseDetail, json: &Value) -> bool {
+    let text = |v: &Value, at: &str| {
+        let s = v.pointer(at).and_then(Value::as_str).unwrap_or_default().trim();
+        (!s.is_empty()).then(|| s.to_string())
+    };
+    let cover = |v: &Value, at: &str| {
+        let url = upgrade_https_cover(v.pointer(at).and_then(Value::as_str).unwrap_or_default(), 600);
+        (!url.is_empty()).then_some(url)
+    };
+    let programs = json.get("programs").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
+    if let Some(first) = programs.first().filter(|_| out.tracks.is_empty()) {
+        if let Some(name) = text(first, "/radio/name") {
+            out.title = name;
+        }
+        out.description = text(first, "/radio/desc").unwrap_or_default();
+        out.artwork_url = cover(first, "/radio/picUrl").or_else(|| cover(first, "/coverUrl"));
+        out.creator_name = text(first, "/dj/nickname").or_else(|| text(first, "/radio/dj/nickname"));
+        out.total_track_count = json.get("count").and_then(Value::as_u64).map(|n| n as usize);
+    }
+    for p in programs {
+        let Some(song) = p.pointer("/mainSong/id").and_then(extract_positive_i64) else {
+            continue;
+        };
+        let Some(name) = text(p, "/name").or_else(|| text(p, "/mainSong/name")) else {
+            continue;
+        };
+        let duration = p.get("duration").or_else(|| p.pointer("/mainSong/duration"));
+        out.tracks.push(AgentTrackInput {
+            id: format!("ne:{song}"),
+            catalog_id: Some(format!("ne:{song}")),
+            kind: Some("ne-song".to_string()),
+            name,
+            artist_name: out.creator_name.clone().unwrap_or_else(|| out.title.clone()),
+            album_name: out.title.clone(),
+            duration_sec: duration.and_then(Value::as_f64).unwrap_or(0.0) / 1000.0,
+            artwork_url: cover(p, "/coverUrl").or_else(|| out.artwork_url.clone()),
+            ..Default::default()
+        });
+    }
+    json.get("more").and_then(Value::as_bool).unwrap_or(false) && !programs.is_empty()
+}
+
 fn parse_dj_radio_cards(json: &Value, max_items: usize, default_badge: &str) -> Vec<PlatformCard> {
     let arr = json
         .get("djRadios")
@@ -2754,7 +2867,7 @@ fn parse_dj_radio_cards(json: &Value, max_items: usize, default_badge: &str) -> 
             .to_string();
         out.push(PlatformCard {
             id: id.to_string(),
-            kind: "ne-playlist".to_string(),
+            kind: NE_PODCAST_KIND.to_string(),
             title,
             subtitle: sub,
             description: item
@@ -5756,6 +5869,10 @@ pub async fn fetch_container_detail(
         });
     }
 
+    if kind == NE_PODCAST_KIND {
+        return fetch_podcast_detail(id, title_hint, cookie).await;
+    }
+
     // Default: ne-playlist / toplist (EAPI primary + plain fallback, full 5000-track chunked hydration)
     fetch_playlist_detail_inner(id, title_hint, cookie).await
 }
@@ -6209,18 +6326,29 @@ pub async fn create_playlist(name: &str, cookie: &str) -> Result<String, String>
         return Err("创建网易云歌单需要先扫码或粘贴 Cookie 登录网易云账号".to_string());
     }
     let trimmed = name.trim().to_string();
-    let json = ne_eapi_or_post_json(
+    let first = ne_eapi_post_once(
         "/api/playlist/create",
         json!({"name": trimmed, "privacy": "0", "type": "NORMAL"}),
-        "https://music.163.com/api/playlist/create",
-        &[
-            ("name", trimmed),
-            ("privacy", "0".to_string()),
-            ("type", "NORMAL".to_string()),
-        ],
         Some(&norm),
     )
-    .await?;
+    .await;
+    let json = match first {
+        Ok(v) if v.get("code").and_then(Value::as_i64) == Some(200) => v,
+        Err(e) if !e.undelivered => return Err(e.message),
+        // Refused or never received: the plain endpoint may still take it.
+        _ => {
+            ne_post_form_json(
+                "https://music.163.com/api/playlist/create",
+                &[
+                    ("name", trimmed),
+                    ("privacy", "0".to_string()),
+                    ("type", "NORMAL".to_string()),
+                ],
+                Some(&norm),
+            )
+            .await?
+        }
+    };
     let code = json.get("code").and_then(Value::as_i64).unwrap_or(-1);
     if code != 200 {
         let msg = json
@@ -6608,7 +6736,7 @@ pub async fn upload_track_to_cloud_disk(
                 .body(chunk.to_vec())
                 .send()
                 .await
-                .map_err(|e| format!("上传音频到网易云存储失败: {e}"))?;
+                .map_err(|e| format!("上传音频到网易云存储失败: {}", e.without_url()))?;
             crate::perf_monitor::record_net_tx(chunk_len);
             if !resp.status().is_success() {
                 return Err(format!(
@@ -8330,7 +8458,7 @@ pub async fn send_private_message(cookie: &str, peer_uid: u64, text: &str) -> Re
     if trimmed.is_empty() {
         return Err("消息内容不能为空".to_string());
     }
-    let json = ne_eapi_post_json(
+    let json = ne_eapi_post_once(
         "/api/msg/private/send",
         json!({
             "type": "text",
@@ -8339,7 +8467,8 @@ pub async fn send_private_message(cookie: &str, peer_uid: u64, text: &str) -> Re
         }),
         Some(&norm),
     )
-    .await?;
+    .await
+    .map_err(|e| e.message)?;
     let code = json.get("code").and_then(Value::as_i64).unwrap_or(200);
     if code == 200 {
         Ok(())
@@ -9657,6 +9786,73 @@ mod tests {
             extract_cloud_song_id_from_json(&json!({"songId": "0"})),
             None
         );
+    }
+
+    #[tokio::test]
+    async fn a_lost_answer_is_not_taken_for_a_message_that_was_not_sent() {
+        use tokio::io::AsyncReadExt;
+        // Takes the request and hangs up without an answer.
+        async fn host() -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let url = format!("http://{}", listener.local_addr().unwrap());
+            let asked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let count = asked.clone();
+            tokio::spawn(async move {
+                while let Ok((mut socket, _)) = listener.accept().await {
+                    count.fetch_add(1, Ordering::Relaxed);
+                    let _ = socket.read(&mut [0u8; 4096]).await;
+                }
+            });
+            (url, asked)
+        }
+        let (first, asked_first) = host().await;
+        let (second, asked_second) = host().await;
+        let hosts = [first.as_str(), second.as_str()];
+        let send = |hosts: Vec<String>, once| async move {
+            let hosts: Vec<&str> = hosts.iter().map(String::as_str).collect();
+            ne_eapi_post_json_to(&hosts, "/api/x", json!({}), None, once).await.unwrap_err()
+        };
+        let owned = |h: &[&str]| h.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(!send(owned(&hosts), true).await.undelivered);
+        assert_eq!(asked_first.load(Ordering::Relaxed), 1);
+        assert_eq!(asked_second.load(Ordering::Relaxed), 0, "it may have been sent already");
+        // A question may be asked twice, and a host that was never reached is no obstacle.
+        send(owned(&hosts), false).await;
+        assert_eq!(asked_second.load(Ordering::Relaxed), 1);
+        send(owned(&["http://127.0.0.1:1", hosts[1]]), true).await;
+        assert_eq!(asked_second.load(Ordering::Relaxed), 2);
+        assert!(send(owned(&["http://127.0.0.1:1"]), true).await.undelivered);
+    }
+
+    #[test]
+    fn a_podcast_lists_its_episodes() {
+        let radio = parse_dj_radio_cards(
+            &json!({ "djRadios": [{ "id": 336355127, "name": "电台", "picUrl": "" }] }),
+            12,
+            "热门播客",
+        );
+        assert_eq!(radio[0].kind, NE_PODCAST_KIND, "a playlist with this number is something else");
+        let page = |more: bool, ids: [u64; 2]| {
+            let programs = ids.map(|id| {
+                json!({
+                    "name": format!("第 {id} 期"), "duration": 61_000,
+                    "mainSong": { "id": id, "duration": 61_000 },
+                    "dj": { "nickname": "主播" },
+                    "radio": { "name": "电台", "desc": "简介", "picUrl": "http://p1.music.126.net/r.jpg" },
+                })
+            });
+            json!({ "count": 4, "more": more, "programs": programs })
+        };
+        let mut out = NetEaseDetail::default();
+        assert!(append_podcast_page(&mut out, &page(true, [1, 2])));
+        assert!(!append_podcast_page(&mut out, &page(false, [3, 4])));
+        assert_eq!((out.title.as_str(), out.total_track_count), ("电台", Some(4)));
+        let ids: Vec<&str> = out.tracks.iter().map(|t| t.id.as_str()).collect();
+        assert_eq!(ids, ["ne:1", "ne:2", "ne:3", "ne:4"]);
+        assert_eq!(out.tracks[0].duration_sec, 61.0);
+        assert_eq!(out.tracks[0].artist_name, "主播");
+        assert!(!append_podcast_page(&mut out, &json!({ "more": true, "programs": [] })));
+        assert!(!append_podcast_page(&mut out, &json!({ "programs": [{ "mainSong": null }] })));
     }
 
     #[test]

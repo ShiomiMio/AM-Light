@@ -9,6 +9,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use crate::artwork_turns::{self, Ticket};
+
 const AMP_API_BASE: &str = "https://amp-api.music.apple.com/";
 const WEB_ORIGIN: &str = "https://music.apple.com";
 const OFFICIAL_AM_PFN: &str = "AppleInc.AppleMusicWin_nzyj5cx40ttqa";
@@ -18,14 +20,6 @@ static HTTP_CLIENT: Lazy<crate::http_client::ProxyAwareClient> =
 
 static HERO_ART_SEM: Lazy<tokio::sync::Semaphore> =
     Lazy::new(|| tokio::sync::Semaphore::new(2));
-
-static ARTWORK_SEM: Lazy<tokio::sync::Semaphore> =
-    Lazy::new(|| tokio::sync::Semaphore::new(6));
-
-/// Bounded concurrency semaphore for `art_cache` NVMe/SATA reads so fast scrolling never
-/// floods Tokio's blocking thread pool with 50-140 simultaneous NTFS `fs::read` calls.
-static ART_DISK_READ_SEM: Lazy<tokio::sync::Semaphore> =
-    Lazy::new(|| tokio::sync::Semaphore::new(8));
 
 /// Bounded concurrency semaphore for fire-and-forget `art_cache` disk writes so bursty artwork
 /// caching never starves playback-control `spawn_blocking` threads.
@@ -625,9 +619,9 @@ fn is_plausible_image_body(bytes: &[u8]) -> bool {
     bytes.len() >= 16 && !matches!(body.first(), None | Some(b'<') | Some(b'{'))
 }
 
-/// Fetches album/playlist artwork bytes with bounded disk-read concurrency (`ART_DISK_READ_SEM(8)`),
+/// Fetches album/playlist artwork bytes with bounded disk-read concurrency (`artwork_turns::DISK`),
 /// atomic `.tmp -> rename` disk caching, periodic runtime LRU pruning (`640 files / 64 MiB`),
-/// and immediate post-semaphore `art_epoch` cancellation checks to eliminate HOL blocking and
+/// and immediate post-queue `art_epoch` cancellation checks to eliminate HOL blocking and
 /// stale off-route downloads after page navigation.
 /// When `epoch_guard` is `Some((epoch_atomic, expected_epoch))` and the atomic has moved past
 /// `expected_epoch`, aborts immediately with `Err("CANCELLED".to_string())`.
@@ -636,9 +630,23 @@ pub async fn fetch_artwork_bytes_if_current(
     high_priority: bool,
     epoch_guard: Option<(&AtomicU64, u64)>,
 ) -> Result<Vec<u8>, String> {
-    let is_stale = || {
+    fetch_artwork_in_turn(url, high_priority, &Ticket::urgent(), || {
         epoch_guard.is_some_and(|(ep, want)| ep.load(Ordering::Acquire) != want)
-    };
+    })
+    .await
+}
+
+/// The server gave no answer or a passing error, so the same cover may well load later.
+pub(crate) const ARTWORK_UNREACHABLE: &str = "获取封面超时或失败";
+
+/// Like [`fetch_artwork_bytes_if_current`], in the order the tickets give.
+pub(crate) async fn fetch_artwork_in_turn(
+    url: &str,
+    high_priority: bool,
+    ticket: &std::sync::Arc<Ticket>,
+    is_stale: impl Fn() -> bool,
+) -> Result<Vec<u8>, String> {
+    let given_up = || "CANCELLED".to_string();
     if is_stale() {
         return Err("CANCELLED".to_string());
     }
@@ -654,10 +662,7 @@ pub async fn fetch_artwork_bytes_if_current(
         if primary.is_none() && legacy.is_none() {
             return Err("本地封面缓存目录不可用".to_string());
         }
-        let disk_permit = ART_DISK_READ_SEM
-            .acquire()
-            .await
-            .map_err(|e| format!("disk semaphore closed: {e}"))?;
+        let disk_permit = artwork_turns::DISK.wait(ticket).await.ok_or_else(given_up)?;
         if is_stale() {
             return Err("CANCELLED".to_string());
         }
@@ -686,10 +691,7 @@ pub async fn fetch_artwork_bytes_if_current(
     if starts_with_ignore_ascii_case(trimmed_url, b"file://") {
         let path = parse_file_artwork_path(trimmed_url)
             .ok_or_else(|| "无效的本地封面文件路径".to_string())?;
-        let disk_permit = ART_DISK_READ_SEM
-            .acquire()
-            .await
-            .map_err(|e| format!("disk semaphore closed: {e}"))?;
+        let disk_permit = artwork_turns::DISK.wait(ticket).await.ok_or_else(given_up)?;
         if is_stale() {
             return Err("CANCELLED".to_string());
         }
@@ -714,10 +716,7 @@ pub async fn fetch_artwork_bytes_if_current(
     // Check local NVMe disk cache FIRST behind bounded disk-read semaphore — NEVER block cache hits
     // behind slow network semaphore slots, and NEVER flood blocking pool with 100+ concurrent NTFS reads!
     if let Some(ref p) = disk_path {
-        let disk_permit = ART_DISK_READ_SEM
-            .acquire()
-            .await
-            .map_err(|e| format!("disk semaphore closed: {e}"))?;
+        let disk_permit = artwork_turns::DISK.wait(ticket).await.ok_or_else(given_up)?;
         if is_stale() {
             return Err("CANCELLED".to_string());
         }
@@ -738,17 +737,14 @@ pub async fn fetch_artwork_bytes_if_current(
         return Err("CANCELLED".to_string());
     }
 
-    let sem = if high_priority {
-        &*HERO_ART_SEM
+    let _permit = if high_priority {
+        let hero = HERO_ART_SEM.acquire().await.map_err(|e| format!("semaphore closed: {e}"))?;
+        (Some(hero), None)
     } else {
-        &*ARTWORK_SEM
+        (None, Some(artwork_turns::NETWORK.wait(ticket).await.ok_or_else(given_up)?))
     };
-    let _permit = sem
-        .acquire()
-        .await
-        .map_err(|e| format!("semaphore closed: {e}"))?;
 
-    // CRITICAL (P1-2): Re-check `art_epoch` IMMEDIATELY AFTER acquiring `ARTWORK_SEM(6)`!
+    // CRITICAL (P1-2): Re-check `art_epoch` IMMEDIATELY AFTER getting a network turn!
     // Tasks queued before a page navigation drop their permit in <1us with ZERO HTTP traffic!
     if is_stale() {
         return Err("CANCELLED".to_string());
@@ -781,6 +777,7 @@ pub async fn fetch_artwork_bytes_if_current(
         })
         .unwrap_or_default();
 
+    let mut refused = false;
     for attempt in 0..2 {
         if is_stale() {
             return Err("CANCELLED".to_string());
@@ -792,10 +789,34 @@ pub async fn fetch_artwork_bytes_if_current(
         for (h_name, h_val) in &matched_auth_headers {
             req = req.header(h_name.as_str(), h_val.as_str());
         }
-        let res = req.send().await;
+        let download = async {
+            let resp = req.send().await.ok()?;
+            let status = resp.status();
+            let body = if status.is_success() { resp.bytes().await.unwrap_or_default() } else { Default::default() };
+            Some((status, body))
+        };
+        // On a slow line the covers of the page before, or those scrolled away, would keep the
+        // ones on screen waiting.
+        let started = std::time::Instant::now();
+        let mut download = std::pin::pin!(download);
+        let res = loop {
+            match tokio::time::timeout(Duration::from_millis(250), &mut download).await {
+                Ok(res) => break res,
+                Err(_) if is_stale() => return Err(given_up()),
+                Err(_)
+                    if !high_priority
+                        && started.elapsed() >= Duration::from_secs(1)
+                        && artwork_turns::NETWORK.is_needed_more_than(ticket) =>
+                {
+                    return Err(given_up());
+                }
+                Err(_) => {}
+            }
+        };
+        refused = matches!(&res, Some((status, body))
+            if (status.is_success() && !body.is_empty()) || matches!(status.as_u16(), 400..=407 | 409..=428));
         match res {
-            Ok(resp) if resp.status().is_success() => {
-                let bytes = resp.bytes().await.unwrap_or_default();
+            Some((status, bytes)) if status.is_success() => {
                 crate::perf_monitor::record_net_rx(bytes.len() as u64);
                 if is_plausible_image_body(&bytes) {
                     if let Some(p) = disk_path.clone() {
@@ -817,7 +838,7 @@ pub async fn fetch_artwork_bytes_if_current(
                     return Ok(bytes.to_vec());
                 }
             }
-            Ok(resp) if resp.status().as_u16() == 404 => {
+            Some((status, _)) if status.as_u16() == 404 => {
                 return Err("封面 HTTP 404".to_string());
             }
             _ => {
@@ -827,7 +848,7 @@ pub async fn fetch_artwork_bytes_if_current(
             }
         }
     }
-    Err("获取封面超时或失败".to_string())
+    Err(if refused { "封面无法使用" } else { ARTWORK_UNREACHABLE }.to_string())
 }
 
 /// Fetches album/playlist artwork bytes using zero-RAM local NVMe disk cache + keep-alive TLS connection pool,
@@ -1303,12 +1324,12 @@ async fn send_amp_get(
     let resp = req
         .send()
         .await
-        .map_err(|e| format!("请求 amp-api 失败: {e}"))?;
+        .map_err(|e| format!("请求 amp-api 失败: {}", e.without_url()))?;
     let status = resp.status();
     let body = resp
         .text()
         .await
-        .map_err(|e| format!("读取响应体失败: {e}"))?;
+        .map_err(|e| format!("读取响应体失败: {}", e.without_url()))?;
     crate::perf_monitor::record_net_rx(body.len() as u64);
     Ok((status, body))
 }
@@ -2252,12 +2273,12 @@ async fn send_amp_delete(
     let resp = req
         .send()
         .await
-        .map_err(|e| format!("请求 amp-api 删除失败: {e}"))?;
+        .map_err(|e| format!("请求 amp-api 删除失败: {}", e.without_url()))?;
     let status = resp.status();
     let body = resp
         .text()
         .await
-        .map_err(|e| format!("读取响应失败: {e}"))?;
+        .map_err(|e| format!("读取响应失败: {}", e.without_url()))?;
     Ok((status, body))
 }
 
@@ -2280,12 +2301,12 @@ async fn send_amp_post(
     let resp = req
         .send()
         .await
-        .map_err(|e| format!("请求 amp-api 写入失败: {e}"))?;
+        .map_err(|e| format!("请求 amp-api 写入失败: {}", e.without_url()))?;
     let status = resp.status();
     let body = resp
         .text()
         .await
-        .map_err(|e| format!("读取响应失败: {e}"))?;
+        .map_err(|e| format!("读取响应失败: {}", e.without_url()))?;
     Ok((status, body))
 }
 
@@ -3903,14 +3924,14 @@ pub async fn fetch_enhanced_hls_manifest(m3u8_url: &str) -> Result<String, Strin
         .get(parsed.as_str())
         .send()
         .await
-        .map_err(|e| format!("读取 HLS 音质清单失败: {e}"))?;
+        .map_err(|e| format!("读取 HLS 音质清单失败: {}", e.without_url()))?;
     if !resp.status().is_success() {
         return Err(format!("HLS 清单 HTTP {}", resp.status().as_u16()));
     }
     let text = resp
         .text()
         .await
-        .map_err(|e| format!("解码 HLS 清单文本失败: {e}"))?;
+        .map_err(|e| format!("解码 HLS 清单文本失败: {}", e.without_url()))?;
     if !text.contains("#EXTM3U") {
         return Err("响应不是有效的 M3U8 清单".to_string());
     }
@@ -5359,7 +5380,7 @@ pub async fn fetch_apple_music_web_path_shelves(
         .header("Accept-Language", accept_language_for_storefront(&sf_low))
         .send()
         .await
-        .map_err(|e| format!("拉取 Apple Music 官方网页失败: {e}"))?;
+        .map_err(|e| format!("拉取 Apple Music 官方网页失败: {}", e.without_url()))?;
     if !resp.status().is_success() {
         return Err(format!("Apple Music 官方网页 HTTP {}", resp.status()));
     }
@@ -5377,7 +5398,7 @@ pub async fn fetch_apple_music_web_path_shelves(
     let html = resp
         .text()
         .await
-        .map_err(|e| format!("读取官方网页内容失败: {e}"))?;
+        .map_err(|e| format!("读取官方网页内容失败: {}", e.without_url()))?;
     let mut shelves = parse_serialized_server_data_shelves(&html, &sf_low);
     for sh in &mut shelves {
         for it in &mut sh.items {

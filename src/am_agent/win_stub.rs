@@ -58,9 +58,6 @@ pub fn get_store_lyrics_via_agent(
 ) -> Result<Option<(String, bool)>, String> {
     Ok(None)
 }
-pub fn ensure_single_ui_instance_or_focus() -> bool {
-    true
-}
 pub fn show_fatal_error_dialog(msg: &str) {
     eprintln!("AM Light fatal error: {msg}");
 }

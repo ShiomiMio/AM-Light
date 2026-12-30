@@ -2046,6 +2046,33 @@ fn compile_cached_glass_hlsl(
     )
 }
 
+const SIDEBAR_COMPOSITE_KEY: &str = "lg_ps_sidebar_composite";
+const SIDEBAR_COMPOSITE_NAME: &[u8] = b"sidebar_composite_dither.hlsl\0";
+
+/// Cache key, source, name and target of one shader.
+type GlassShader<'a> = (&'a str, &'a str, &'a [u8], &'a [u8]);
+
+/// Compiles the shaders side by side: one after the other, the first start after an update that
+/// changed them would show no window for more than a second.
+fn compile_glass_shaders<const N: usize>(
+    shaders: [GlassShader; N],
+) -> [Result<Vec<u8>, String>; N] {
+    let stack = crate::viz_shader_cache::SHADER_COMPILER_THREAD_STACK_BYTES;
+    std::thread::scope(|scope| {
+        shaders
+            .map(|shader @ (key, source, name, target)| {
+                let compile = move || compile_cached_glass_hlsl(key, source, name, target);
+                (shader, std::thread::Builder::new().stack_size(stack).spawn_scoped(scope, compile))
+            })
+            .map(|((key, source, name, target), thread)| match thread {
+                Ok(thread) => thread
+                    .join()
+                    .unwrap_or_else(|_| Err(format!("compiling {key} panicked"))),
+                Err(_) => compile_cached_glass_hlsl(key, source, name, target),
+            })
+    })
+}
+
 // ============================================================================
 // Mip Pyramid & Tile Atlas Resources
 // ============================================================================
@@ -2490,6 +2517,8 @@ struct CachedDitherSurface {
     last_hash: u64,
     valid: bool,
     written_at_flush_seq: u64,
+    /// Asked for since the last [`LiquidGlassGpu::release_unused_dither_surfaces`].
+    used: bool,
 }
 
 impl CachedDitherSurface {
@@ -2557,6 +2586,7 @@ impl CachedDitherSurface {
                 last_hash: 0,
                 valid: false,
                 written_at_flush_seq: u64::MAX,
+                used: true,
             })
         }
     }
@@ -2616,48 +2646,23 @@ impl LiquidGlassGpu {
     /// Returns `Err(...)` cleanly if `ID3D11Device1` or `d3dcompiler_47.dll` is unavailable,
     /// allowing `D2DRenderer` to fall back seamlessly to its built-in Direct2D path.
     pub fn new(device: &ID3D11Device, _dc: &ID2D1DeviceContext) -> Result<Self, String> {
-        let vs_bc = compile_cached_glass_hlsl(
-            "lg_vs_fullscreen",
-            HLSL_VS_FULLSCREEN,
-            b"glass_vs.hlsl\0",
-            b"vs_4_0\0",
-        )?;
-        let ps_down_bc = compile_cached_glass_hlsl(
-            "lg_ps_down",
-            HLSL_PS_DOWN,
-            b"glass_down.hlsl\0",
-            b"ps_4_0\0",
-        )?;
-        let ps_down_fast_bc = compile_cached_glass_hlsl(
-            "lg_ps_down_fast",
-            HLSL_PS_DOWN_FAST,
-            b"glass_down_fast.hlsl\0",
-            b"ps_4_0\0",
-        )?;
-        let ps_down_sw_bc = compile_cached_glass_hlsl(
-            "lg_ps_down_sw",
-            HLSL_PS_DOWN_SW,
-            b"glass_down_sw.hlsl\0",
-            b"ps_4_0\0",
-        )?;
-        let ps_frost_blur_bc = compile_cached_glass_hlsl(
-            "lg_ps_frost_blur",
-            HLSL_PS_FROST_BLUR,
-            b"glass_frost_blur.hlsl\0",
-            b"ps_4_0\0",
-        )?;
-        let ps_glass_bc = compile_cached_glass_hlsl(
-            "lg_ps_liquid_glass",
-            HLSL_PS_LIQUID_GLASS,
-            b"glass_v2.hlsl\0",
-            b"ps_4_0\0",
-        )?;
-        let ps_ambient_bc = compile_cached_glass_hlsl(
-            "lg_ps_ambient_backdrop",
-            HLSL_PS_AMBIENT_BACKDROP,
-            b"ambient_dither.hlsl\0",
-            b"ps_4_0\0",
-        )?;
+        let sb_profile = crate::viz_shader_cache::ShaderProfile::for_feature_level(unsafe {
+            device.GetFeatureLevel()
+        });
+        let sb_key = sb_profile.scoped_cache_key(SIDEBAR_COMPOSITE_KEY);
+        let [vs, down, down_fast, down_sw, frost_blur, glass, ambient, _] = compile_glass_shaders([
+            ("lg_vs_fullscreen", HLSL_VS_FULLSCREEN, b"glass_vs.hlsl\0", b"vs_4_0\0"),
+            ("lg_ps_down", HLSL_PS_DOWN, b"glass_down.hlsl\0", b"ps_4_0\0"),
+            ("lg_ps_down_fast", HLSL_PS_DOWN_FAST, b"glass_down_fast.hlsl\0", b"ps_4_0\0"),
+            ("lg_ps_down_sw", HLSL_PS_DOWN_SW, b"glass_down_sw.hlsl\0", b"ps_4_0\0"),
+            ("lg_ps_frost_blur", HLSL_PS_FROST_BLUR, b"glass_frost_blur.hlsl\0", b"ps_4_0\0"),
+            ("lg_ps_liquid_glass", HLSL_PS_LIQUID_GLASS, b"glass_v2.hlsl\0", b"ps_4_0\0"),
+            ("lg_ps_ambient_backdrop", HLSL_PS_AMBIENT_BACKDROP, b"ambient_dither.hlsl\0", b"ps_4_0\0"),
+            // Looked up again below, where an older profile can stand in for it.
+            (&sb_key, HLSL_PS_SIDEBAR_COMPOSITE, SIDEBAR_COMPOSITE_NAME, sb_profile.ps_target_nul()),
+        ]);
+        let (vs_bc, ps_down_bc, ps_down_fast_bc, ps_down_sw_bc) = (vs?, down?, down_fast?, down_sw?);
+        let (ps_frost_blur_bc, ps_glass_bc, ps_ambient_bc) = (frost_blur?, glass?, ambient?);
 
         unsafe {
             let device1: ID3D11Device1 = device
@@ -2731,11 +2736,11 @@ impl LiquidGlassGpu {
 
             let try_create_sidebar_ps =
                 |profile: crate::viz_shader_cache::ShaderProfile| -> Result<ID3D11PixelShader, String> {
-                    let key = profile.scoped_cache_key("lg_ps_sidebar_composite");
+                    let key = profile.scoped_cache_key(SIDEBAR_COMPOSITE_KEY);
                     let bc = compile_cached_glass_hlsl(
                         &key,
                         HLSL_PS_SIDEBAR_COMPOSITE,
-                        b"sidebar_composite_dither.hlsl\0",
+                        SIDEBAR_COMPOSITE_NAME,
                         profile.ps_target_nul(),
                     )?;
                     let mut ps_opt: Option<ID3D11PixelShader> = None;
@@ -2744,7 +2749,6 @@ impl LiquidGlassGpu {
                         .map_err(|e| format!("CreatePixelShader ps_sidebar_composite ({key}): {e}"))?;
                     ps_opt.ok_or_else(|| format!("ps_sidebar_composite null ({key})"))
                 };
-            let sb_profile = crate::viz_shader_cache::ShaderProfile::for_feature_level(fl);
             let ps_sidebar_composite = match try_create_sidebar_ps(sb_profile) {
                 Ok(ps) => ps,
                 Err(first_err) => match sb_profile.fallback_profile() {
@@ -2957,8 +2961,23 @@ impl LiquidGlassGpu {
         self.sidebar_reflect_srv_cache = None;
     }
 
-    pub fn release_cover_shadow_surface(&mut self) {
-        self.cover_shadow_surface = None;
+    /// Drops the page-sized surfaces that no frame asked for since the last call. Returns whether
+    /// one went.
+    pub fn release_unused_dither_surfaces(&mut self) -> bool {
+        let mut released = false;
+        for slot in [
+            &mut self.ambient_surface,
+            &mut self.solid_bg_surface,
+            &mut self.cover_shadow_surface,
+        ] {
+            if let Some(surface) = slot {
+                if !std::mem::take(&mut surface.used) {
+                    *slot = None;
+                    released = true;
+                }
+            }
+        }
+        released
     }
 
     pub fn release_full_window_surface(&mut self) {
@@ -3794,7 +3813,8 @@ impl LiquidGlassGpu {
             DitherSurfaceSlot::SolidCustomBg => &mut self.solid_bg_surface,
             DitherSurfaceSlot::CoverShadow => &mut self.cover_shadow_surface,
         };
-        if let Some(ref s) = slot_ref {
+        if let Some(ref mut s) = slot_ref {
+            s.used = true;
             if s.valid && s.used_w == w && s.used_h == h && s.last_hash == content_hash {
                 return Ok((s.d2d_bmp.clone(), w, h));
             }

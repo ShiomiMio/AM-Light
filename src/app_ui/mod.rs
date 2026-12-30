@@ -6,6 +6,7 @@ use crate::am_agent::{
 };
 use crate::am_api::{self, AuthVerifyResult, EditorialShelf, EditorialShelfKind};
 use crate::am_import;
+use crate::artwork_turns;
 use crate::amp_compat::{self, AmpCompatReport};
 use crate::audio_viz::{self, AudioOutputDevice, LiveVisualizerSnapshot};
 use crate::backends::{
@@ -86,10 +87,10 @@ pub const WM_APP_TRAY_POPUP_ACTION: u32 = 0x8038;
 pub const WM_APP_TRAY_POPUP_CLOSED: u32 = 0x8039;
 /// Notify main window of commands from the standalone performance monitor window (e.g. Close).
 pub const WM_APP_PERF_MONITOR_CMD: u32 = 0x803A;
+/// Open the files that a second start of the program has handed over.
+pub const WM_APP_OPEN_FILES: u32 = 0x803B;
 
 static SMTC_POLL_RESET_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-static WIC_DECODE_SEM: once_cell::sync::Lazy<tokio::sync::Semaphore> =
-    once_cell::sync::Lazy::new(|| tokio::sync::Semaphore::new(8));
 static PENDING_SYNC_SAVE_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static PENDING_SYNC_DIRTY: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
@@ -458,6 +459,7 @@ pub struct AppUi {
     pub home_shelves: Vec<EditorialShelf>,
     pub browse_shelves: Vec<EditorialShelf>,
     pub browse_category_filter: u8,
+    /// By category; empty while loading, no entry when that failed.
     pub ne_browse_cat_cards: HashMap<String, Vec<PlatformCard>>,
     pub radio_shelves: Vec<EditorialShelf>,
     pub home_sections: Vec<HomeSection>,
@@ -595,8 +597,7 @@ pub struct AppUi {
     pub official_account: am_api::OfficialClientAccountInfo,
     pub netease_account: netease_api::NetEaseAccountInfo,
     pub netease_qr: Option<NetEaseQrState>,
-    pub netease_qr_poll_in_flight: bool,
-    pub netease_qr_last_poll: Instant,
+    netease_qr_seq: std::sync::Arc<std::sync::atomic::AtomicU64>,
     pub qq_account: qq_api::QQAccountInfo,
     pub qq_qr_session: Option<qq_api::QQQrSession>,
     pub qq_qr_poll_in_flight: bool,
@@ -606,6 +607,7 @@ pub struct AppUi {
     qq_qr_create_seq: u64,
     pub kugou_account: kugou_api::KuGouAccountInfo,
     pub kugou_qr: Option<NetEaseQrState>,
+    kugou_qr_seq: std::sync::Arc<std::sync::atomic::AtomicU64>,
     pub kugou_qr_mode: kugou_api::KuGouQrLoginMode,
     pub local_home_summary: String,
     pub local_scanning: bool,
@@ -649,7 +651,8 @@ pub struct AppUi {
     pub local_lyrics_indexed_count: usize,
     pub local_lib_rev: u64,
     pub local_sources_panel_open: bool,
-    local_viewport_cover_pending: std::collections::VecDeque<AgentTrackInput>,
+    /// What asked for a cover, and a song to look it up by.
+    local_viewport_cover_pending: std::collections::VecDeque<(String, AgentTrackInput)>,
     local_viewport_cover_enqueued: HashSet<String>,
     local_viewport_cover_last_flush: Instant,
     local_viewport_cover_inflight: bool,
@@ -669,8 +672,10 @@ pub struct AppUi {
     pub token_box_rect: RectF,
 
     // Pending artwork downloads & catalog enrichment caches
-    pending_art: HashSet<String>,
-    failed_art: HashSet<String>,
+    pending_art: HashMap<String, std::sync::Arc<crate::artwork_turns::Ticket>>,
+    art_ranks: crate::artwork_turns::Ranks,
+    /// Covers that did not load, and when to ask for them again.
+    failed_art: HashMap<String, Option<Instant>>,
     art_attempted_dims: HashMap<String, u32>,
     art_epoch: std::sync::Arc<std::sync::atomic::AtomicU64>,
     pending_art_uploads: std::collections::VecDeque<(
@@ -680,7 +685,6 @@ pub struct AppUi {
         u64,
         crate::d2d_renderer::DecodedArtworkCpu,
     )>,
-    pending_art_bytes: std::collections::VecDeque<(String, bool, Vec<u8>)>,
     enriched_adam_ids: HashSet<String>,
     smtc_catalog_cache: HashMap<String, CachedSmtcEnrichment>,
 
@@ -804,6 +808,7 @@ pub struct AppUi {
     pub lyrics_fetched_with_dur: f64,
     pub lyrics_manual_override_key: String,
     lyrics_req_seq: u64,
+    lyrics_task_abort: Option<tokio::task::AbortHandle>,
     eq_bars_smooth: [f32; 5],
     hover_alphas: HashMap<u64, f32>,
     hover_backdrop_bands: HashMap<u64, u8>,

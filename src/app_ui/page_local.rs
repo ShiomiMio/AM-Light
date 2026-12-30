@@ -480,9 +480,7 @@ pub fn group_local_tracks_by_artist(
         if filtered_tracks.is_empty() {
             continue;
         }
-        let artwork_url = filtered_tracks
-            .iter()
-            .find_map(|t| t.artwork_url.clone().filter(|u| !u.is_empty()));
+        let artwork_url = first_cover(&filtered_tracks);
         let track_count = filtered_tracks.len();
         groups.push(LocalMusicGroup {
             key,
@@ -532,9 +530,7 @@ pub fn group_local_tracks_by_album(
         if filtered_tracks.is_empty() {
             continue;
         }
-        let artwork_url = filtered_tracks
-            .iter()
-            .find_map(|t| t.artwork_url.clone().filter(|u| !u.is_empty()));
+        let artwork_url = first_cover(&filtered_tracks);
         let track_count = filtered_tracks.len();
         groups.push(LocalMusicGroup {
             key,
@@ -600,9 +596,7 @@ pub fn group_local_tracks_by_folder(
         if filtered_tracks.is_empty() {
             continue;
         }
-        let artwork_url = filtered_tracks
-            .iter()
-            .find_map(|t| t.artwork_url.clone().filter(|u| !u.is_empty()));
+        let artwork_url = first_cover(&filtered_tracks);
         let track_count = filtered_tracks.len();
         groups.push(LocalMusicGroup {
             key,

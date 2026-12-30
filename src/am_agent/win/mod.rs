@@ -346,12 +346,7 @@ pub(in crate::am_agent::win) fn cache_library_item_meta(track: &AgentTrackInput,
 extern "system" {
     pub(in crate::am_agent::win) fn EnumWindows(lp_enum_func: unsafe extern "system" fn(*mut c_void, isize) -> i32, l_param: isize) -> i32;
     pub(in crate::am_agent::win) fn GetWindowThreadProcessId(h_wnd: *mut c_void, lpdw_process_id: *mut u32) -> u32;
-    pub(in crate::am_agent::win) fn GetClassNameW(h_wnd: *mut c_void, lp_class_name: *mut u16, n_max_count: i32) -> i32;
     pub(in crate::am_agent::win) fn PostMessageW(h_wnd: *mut c_void, msg: u32, w_param: usize, l_param: isize) -> i32;
-    pub(in crate::am_agent::win) fn IsWindowVisible(h_wnd: *mut c_void) -> i32;
-    pub(in crate::am_agent::win) fn IsIconic(h_wnd: *mut c_void) -> i32;
-    pub(in crate::am_agent::win) fn ShowWindow(h_wnd: *mut c_void, n_cmd_show: i32) -> i32;
-    pub(in crate::am_agent::win) fn SetForegroundWindow(h_wnd: *mut c_void) -> i32;
     pub(in crate::am_agent::win) fn MessageBoxW(
         h_wnd: *mut c_void,
         lp_text: *const u16,
@@ -1686,90 +1681,6 @@ pub fn close_apple_music_frontend_if_running() {
     }
     if !pids.is_empty() {
         std::thread::sleep(Duration::from_millis(180));
-    }
-}
-
-pub(in crate::am_agent::win) struct FindAppWindowCtx {
-    pub(in crate::am_agent::win) target_pid: u32,
-    pub(in crate::am_agent::win) visible_hwnd: *mut c_void,
-    pub(in crate::am_agent::win) hidden_hwnd: *mut c_void,
-}
-
-unsafe extern "system" fn find_app_window_proc(hwnd: *mut c_void, lparam: isize) -> i32 {
-    let ctx = &mut *(lparam as *mut FindAppWindowCtx);
-    let mut wnd_pid: u32 = 0;
-    GetWindowThreadProcessId(hwnd, &mut wnd_pid);
-    if wnd_pid == ctx.target_pid {
-        let mut cls_buf = [0u16; 64];
-        let cls_len = GetClassNameW(hwnd, cls_buf.as_mut_ptr(), cls_buf.len() as i32);
-        if cls_len > 0 {
-            let cls_name = String::from_utf16_lossy(&cls_buf[..cls_len as usize]);
-            if cls_name == "AMLightNativeWindowClass" {
-                if IsWindowVisible(hwnd) != 0 {
-                    ctx.visible_hwnd = hwnd;
-                    return 0;
-                } else if ctx.hidden_hwnd.is_null() {
-                    ctx.hidden_hwnd = hwnd;
-                }
-            }
-        }
-    }
-    1
-}
-
-pub fn ensure_single_ui_instance_or_focus() -> bool {
-    unsafe {
-        let my_pid = GetCurrentProcessId();
-        let exe_name = std::env::current_exe()
-            .ok()
-            .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
-            .unwrap_or_else(|| "AM-Light.exe".to_string());
-
-        let mut killed_zombie = false;
-        for pid in list_matching_pids(&exe_name) {
-            if pid == my_pid {
-                continue;
-            }
-            let mut ctx = FindAppWindowCtx {
-                target_pid: pid,
-                visible_hwnd: null_mut(),
-                hidden_hwnd: null_mut(),
-            };
-            let _ = EnumWindows(
-                find_app_window_proc,
-                (&mut ctx as *mut FindAppWindowCtx) as isize,
-            );
-            let target_hwnd = if !ctx.visible_hwnd.is_null() {
-                ctx.visible_hwnd
-            } else {
-                ctx.hidden_hwnd
-            };
-            if !target_hwnd.is_null() {
-                let _ = ShowWindow(target_hwnd, 5 /* SW_SHOW */);
-                if IsIconic(target_hwnd) != 0 {
-                    let _ = ShowWindow(target_hwnd, 9 /* SW_RESTORE */);
-                }
-                let _ = SetForegroundWindow(target_hwnd);
-                let _ = PostMessageW(
-                    target_hwnd,
-                    crate::app_ui::WM_APP_TRAY_RESTORE_WINDOW,
-                    0,
-                    0,
-                );
-                return false;
-            } else {
-                let h = OpenProcess(0x0001 /* PROCESS_TERMINATE */, 0, pid);
-                if !h.is_null() {
-                    let _ = TerminateProcess(h, 0);
-                    let _ = CloseHandle(h);
-                    killed_zombie = true;
-                }
-            }
-        }
-        if killed_zombie {
-            std::thread::sleep(Duration::from_millis(380));
-        }
-        true
     }
 }
 
