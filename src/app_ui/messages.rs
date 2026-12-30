@@ -621,8 +621,9 @@ impl AppUi {
                         continue;
                     }
                     if info.logged_in {
-                        let identity_changed = self.settings.netease_uid != info.uid
-                            || self.settings.netease_is_vip != info.is_vip;
+                        let uid_changed = self.settings.netease_uid != info.uid;
+                        let identity_changed =
+                            uid_changed || self.settings.netease_is_vip != info.is_vip;
                         let settings_changed = identity_changed
                             || self.settings.netease_nickname != info.nickname
                             || self.settings.netease_avatar_url != info.avatar_url
@@ -639,7 +640,9 @@ impl AppUi {
                         if settings_changed {
                             self.save_settings();
                         }
-                        if identity_changed {
+                        if uid_changed {
+                            self.forget_account_pages(PlaybackBackend::NetEase, false);
+                        } else if identity_changed {
                             self.search_cache.clear();
                         }
                         if self.settings.playback_backend == PlaybackBackend::NetEase {
@@ -728,7 +731,7 @@ impl AppUi {
                         }
                     }
                     self.qq_account = info;
-                    if self.qq_account.logged_in && !was_logged_in {
+                    if self.qq_account.logged_in && (!was_logged_in || uin_changed) {
                         self.detail_history_cache
                             .retain(|(k, _, _)| !k.starts_with("QQMusic:"));
                         self.search_cache.clear();
@@ -763,7 +766,7 @@ impl AppUi {
                         }
                     } else if self.qq_account.logged_in
                         && self.settings.playback_backend == PlaybackBackend::QQMusic
-                        && (uin_changed || self.sidebar_playlists.is_empty())
+                        && self.sidebar_playlists.is_empty()
                     {
                         self.fetch_sidebar_playlists();
                     }
@@ -1391,6 +1394,9 @@ impl AppUi {
                         if settings_changed {
                             self.save_settings();
                         }
+                        if uid_changed {
+                            self.forget_account_pages(PlaybackBackend::Bilibili, false);
+                        }
                         if self.settings.playback_backend == PlaybackBackend::Bilibili {
                             let missing_sidebar = self.sidebar_playlists.is_empty();
                             let missing_home =
@@ -1488,8 +1494,7 @@ impl AppUi {
                             self.save_settings();
                         }
                         if uid_changed {
-                            self.detail_history_cache
-                                .retain(|(k, _, _)| !k.starts_with("KuGou:"));
+                            self.forget_account_pages(PlaybackBackend::KuGou, false);
                         }
                         if self.settings.playback_backend == PlaybackBackend::KuGou {
                             let missing_sidebar = self.sidebar_playlists.is_empty();
@@ -1671,8 +1676,9 @@ impl AppUi {
                         } else {
                             spotify_api::cached_account_user_id().unwrap_or_default()
                         };
-                        let identity_changed = self.settings.spotify_user_id != resolved_uid
-                            || self.settings.spotify_is_premium != info.is_premium;
+                        let uid_changed = self.settings.spotify_user_id != resolved_uid;
+                        let identity_changed =
+                            uid_changed || self.settings.spotify_is_premium != info.is_premium;
                         let next_av = info.avatar_url.clone().unwrap_or_default();
                         let mut settings_changed = identity_changed
                             || self.settings.spotify_display_name != info.display_name
@@ -1693,6 +1699,9 @@ impl AppUi {
                         }
                         if settings_changed {
                             self.save_settings();
+                        }
+                        if uid_changed {
+                            self.forget_account_pages(PlaybackBackend::Spotify, false);
                         }
                         if self.settings.playback_backend == PlaybackBackend::Spotify {
                             let missing_sidebar = self.sidebar_playlists.is_empty();

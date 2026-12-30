@@ -5077,7 +5077,31 @@ fn stale_async_sidebar_and_library_cards_rejected_after_switch_and_logout() {
 
     // Same-backend logout clears live sidebar & disk bucket and rejects stale responses/verifications.
     let pre_logout_epoch = ui.sidebar_epoch;
+    let daily = AppUi::detail_cache_key(PlaybackBackend::NetEase, "ne-daily", "daily");
+    ui.put_detail_history_cache(
+        daily.clone(),
+        ContainerDetailData {
+            id: "daily".to_string(),
+            kind: "ne-daily".to_string(),
+            title: String::new(),
+            subtitle: String::new(),
+            description: String::new(),
+            artwork_url: None,
+            motion_video_url: None,
+            tracks: Vec::new(),
+            related_albums: Vec::new(),
+            release_sections: Vec::new(),
+        },
+        None,
+    );
+    ui.lib_songs = vec![test_track("ne:1", "Song", "Artist")];
+    ui.lib_cards.insert(
+        "albums".to_string(),
+        vec![make_sidebar_test_card("ne_album", "ne-album", "Album")],
+    );
     ui.execute_action(UiAction::ClearNetEaseAuth);
+    assert!(ui.lib_songs.is_empty() && ui.lib_cards.is_empty());
+    assert!(ui.get_detail_history_cache(&daily).is_none(), "made for the old account");
     assert!(ui.sidebar_playlists.is_empty());
     assert!(ui.playlist_cache.sidebar_for(PlaybackBackend::NetEase).is_empty());
     assert!(ui.sidebar_epoch > pre_logout_epoch);

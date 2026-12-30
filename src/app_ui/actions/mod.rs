@@ -1735,13 +1735,7 @@ impl AppUi {
                 self.spotify_status.logged_in = false;
                 self.spotify_status.token_captured = false;
                 self.spotify_status.window_visible = false;
-                self.playlist_cache.clear_sidebar_for(PlaybackBackend::Spotify);
-                self.save_playlist_cache_async();
-                if self.settings.playback_backend == PlaybackBackend::Spotify {
-                    self.sidebar_playlists.clear();
-                    self.recent_history_bundle = PlayHistoryBundle::default();
-                    self.recent_history_rev = self.recent_history_rev.wrapping_add(1);
-                }
+                self.forget_account_pages(PlaybackBackend::Spotify, true);
                 if self.wake_hwnd != 0 {
                     let tx = self.tx.clone();
                     let hwnd = self.wake_hwnd;
@@ -1866,11 +1860,7 @@ impl AppUi {
                 self.listen_together.mutual_friends.clear();
                 self.listen_together.inbox_invites.clear();
                 self.listen_together.vip_warning = None;
-                self.playlist_cache.clear_sidebar_for(PlaybackBackend::NetEase);
-                self.save_playlist_cache_async();
-                if self.settings.playback_backend == PlaybackBackend::NetEase {
-                    self.sidebar_playlists.clear();
-                }
+                self.forget_account_pages(PlaybackBackend::NetEase, true);
                 self.set_banner("已退出登录".to_string(), false);
             }
             UiAction::SetNetEaseQuality(q) => {
@@ -1944,11 +1934,7 @@ impl AppUi {
                     message: "已退出登录".to_string(),
                     ..Default::default()
                 };
-                self.playlist_cache.clear_sidebar_for(PlaybackBackend::QQMusic);
-                self.save_playlist_cache_async();
-                if self.settings.playback_backend == PlaybackBackend::QQMusic {
-                    self.sidebar_playlists.clear();
-                }
+                self.forget_account_pages(PlaybackBackend::QQMusic, true);
                 self.set_banner("已退出登录".to_string(), false);
             }
             UiAction::SetQQQuality(q) => {
@@ -2468,11 +2454,7 @@ impl AppUi {
                     message: "已退出登录".to_string(),
                     ..Default::default()
                 };
-                self.playlist_cache.clear_sidebar_for(PlaybackBackend::KuGou);
-                self.save_playlist_cache_async();
-                if self.settings.playback_backend == PlaybackBackend::KuGou {
-                    self.sidebar_playlists.clear();
-                }
+                self.forget_account_pages(PlaybackBackend::KuGou, true);
                 self.set_banner("已退出登录".to_string(), false);
             }
             UiAction::SetKuGouQuality(q) => {
@@ -2621,11 +2603,7 @@ impl AppUi {
                     message: "已退出登录".to_string(),
                     ..Default::default()
                 };
-                self.playlist_cache.clear_sidebar_for(PlaybackBackend::Bilibili);
-                self.save_playlist_cache_async();
-                if self.settings.playback_backend == PlaybackBackend::Bilibili {
-                    self.sidebar_playlists.clear();
-                }
+                self.forget_account_pages(PlaybackBackend::Bilibili, true);
                 self.set_banner("已退出登录".to_string(), false);
             }
             UiAction::SetBiliQuality(q) => {
@@ -2909,23 +2887,10 @@ impl AppUi {
                 self.settings.token_cleared_by_user = true;
                 web_am_player::set_seed_user_token("");
                 self.save_settings();
-                self.playlist_cache
-                    .clear_sidebar_for(PlaybackBackend::AppleMusicNative);
-                self.playlist_cache.details.retain(|_, d| {
-                    !is_sidebar_playlist_kind_for_backend(
-                        &d.kind,
-                        PlaybackBackend::AppleMusicNative,
-                    )
-                });
-                self.save_playlist_cache_async();
                 if self.settings.playback_backend.is_apple_music() {
                     self.bump_sidebar_epoch();
-                    self.sidebar_playlists.clear();
-                    self.lib_cards.clear();
-                    self.lib_songs.clear();
-                    self.lib_cards_rev = self.lib_cards_rev.wrapping_add(1);
-                    self.lib_songs_rev = self.lib_songs_rev.wrapping_add(1);
                 }
+                self.forget_account_pages(PlaybackBackend::AppleMusicNative, true);
                 self.auth_result = None;
                 self.set_banner("已清除授权".to_string(), false);
             }

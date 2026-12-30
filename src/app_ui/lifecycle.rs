@@ -4883,6 +4883,58 @@ impl AppUi {
         self.save_playlist_cache_async();
     }
 
+    /// Drops the pages that were loaded for an account that has signed out or was replaced. They
+    /// would otherwise be shown to the next one for as long as they count as fresh. The page on
+    /// screen is loaded again, except Home after a sign-in, which every sign-in loads by itself.
+    pub(in crate::app_ui) fn forget_account_pages(
+        &mut self,
+        backend: PlaybackBackend,
+        signed_out: bool,
+    ) {
+        self.clear_source_playlist_cache(backend);
+        self.search_cache.clear();
+        let is_same = |be: PlaybackBackend| {
+            be == backend || (be.is_apple_music() && backend.is_apple_music())
+        };
+        if !is_same(self.settings.playback_backend) {
+            return;
+        }
+        self.lib_route_fetched_at.clear();
+        self.lib_cards.clear();
+        self.lib_songs.clear();
+        self.recent_history_bundle = PlayHistoryBundle::default();
+        self.home_shelves.clear();
+        self.home_sections.clear();
+        self.home_albums.clear();
+        self.home_playlists.clear();
+        self.home_songs.clear();
+        self.browse_shelves.clear();
+        self.browse_sections.clear();
+        self.radio_shelves.clear();
+        self.radio_cards.clear();
+        for rev in [
+            &mut self.lib_cards_rev,
+            &mut self.lib_songs_rev,
+            &mut self.recent_history_rev,
+            &mut self.home_shelves_rev,
+            &mut self.home_fallback_rev,
+            &mut self.browse_shelves_rev,
+            &mut self.radio_shelves_rev,
+            &mut self.radio_cards_rev,
+        ] {
+            *rev = rev.wrapping_add(1);
+        }
+        if self.wake_hwnd == 0 {
+            return;
+        }
+        match self.route.clone() {
+            PageRoute::Home | PageRoute::Browse if signed_out => self.fetch_home_charts(),
+            PageRoute::Radio => self.fetch_radio_mixes(),
+            route if Self::route_to_lib_key(&route).is_some() => self.fetch_library_route(&route),
+            _ => {}
+        }
+    }
+
     pub(in crate::app_ui) fn invalidate_container_detail_cache(
         &mut self,
         backend: PlaybackBackend,
