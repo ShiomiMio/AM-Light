@@ -6003,6 +6003,12 @@ impl AppUi {
                     self.save_settings();
                 }
             }
+            UiAction::ToggleBiliPostExpand(id) => {
+                let open = &mut self.bili_social.expanded_posts;
+                if !open.remove(&id) {
+                    open.insert(id);
+                }
+            }
             UiAction::ToggleBiliCommentExpand(id) => {
                 let open = &mut self.bili_video_stage.expanded_comments;
                 if !open.remove(&id) {

@@ -2293,6 +2293,7 @@ pub enum UiAction {
     RetryBiliVideoComments,
     /// Shows a long comment in full, or folds it again.
     ToggleBiliCommentExpand(String),
+    ToggleBiliPostExpand(String),
     LoadMoreBiliVideoComments,
     UndoBiliSponsorSkip,
     AcceptBiliSponsorSkip,
