@@ -45,6 +45,7 @@ use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
 mod bitperfect;
 mod declick;
+mod decode_ahead;
 mod handover;
 mod stream_address;
 pub use handover::set_next_song_callback;
@@ -8052,32 +8053,39 @@ unsafe fn open_wasapi_render_session(
 
 enum AudioSourceReader {
     MediaFoundation(IMFSourceReader),
-    OggBuiltIn(Box<crate::ogg_decoder::OggAudioReader>),
-    WavBuiltIn(Box<crate::wav_decoder::WavAudioReader>),
+    BuiltIn(decode_ahead::DecodeAhead),
 }
 
 impl AudioSourceReader {
     #[inline]
     fn is_builtin(&self) -> bool {
-        matches!(self, Self::OggBuiltIn(_) | Self::WavBuiltIn(_))
+        matches!(self, Self::BuiltIn(_))
     }
 
     #[inline]
     fn src_ch_positions(&self) -> &[u32] {
         match self {
-            Self::OggBuiltIn(ogg) => &ogg.src_ch_positions,
-            Self::WavBuiltIn(wav) => &wav.src_ch_positions,
+            Self::BuiltIn(ahead) => ahead.ch_positions(),
             Self::MediaFoundation(_) => &[],
         }
     }
 
+    /// Whether the next read returns at once. Always for Media Foundation, which cannot tell.
+    fn is_ready(&self) -> bool {
+        match self {
+            Self::BuiltIn(ahead) => ahead.is_ready(),
+            Self::MediaFoundation(_) => true,
+        }
+    }
+
+    /// `None` when the wait for audio was given up because it is no longer `wanted`.
     fn read_builtin_f32(
         &mut self,
         out: &mut Vec<f32>,
-    ) -> Result<crate::ogg_decoder::OggReadChunk, String> {
+        wanted: impl Fn() -> bool,
+    ) -> Option<Result<crate::ogg_decoder::OggReadChunk, String>> {
         match self {
-            Self::OggBuiltIn(ogg) => ogg.read_interleaved_f32(out),
-            Self::WavBuiltIn(wav) => wav.read_interleaved_f32(out),
+            Self::BuiltIn(ahead) => ahead.read(out, wanted),
             Self::MediaFoundation(_) => unreachable!(),
         }
     }
@@ -8091,8 +8099,7 @@ impl AudioSourceReader {
                     .SetCurrentPosition(&GUID_NULL, &pv)
                     .map_err(|e| e.to_string())
             }
-            Self::OggBuiltIn(ogg) => ogg.seek_to(clamped_sec),
-            Self::WavBuiltIn(wav) => wav.seek_to(clamped_sec),
+            Self::BuiltIn(ahead) => ahead.seek_to(clamped_sec),
         }
     }
 }
@@ -8149,7 +8156,7 @@ fn open_builtin_ogg_reader(
     let native_bps = ogg.native_bps;
     let file_dur_sec = ogg.file_dur_sec;
     Ok(OpenedMfReader {
-        reader: AudioSourceReader::OggBuiltIn(Box::new(ogg)),
+        reader: AudioSourceReader::BuiltIn(decode_ahead::DecodeAhead::new(ogg)?),
         src_sr,
         src_ch,
         ch_positions,
@@ -8178,7 +8185,9 @@ fn open_builtin_wav_reader(
     let native_bps = wav.native_bps;
     let file_dur_sec = wav.file_dur_sec;
     Ok(OpenedMfReader {
-        reader: AudioSourceReader::WavBuiltIn(Box::new(wav)),
+        reader: AudioSourceReader::BuiltIn(
+            decode_ahead::DecodeAhead::new(wav).map_err(crate::wav_decoder::WavOpenError::Failed)?,
+        ),
         src_sr,
         src_ch,
         ch_positions,
@@ -9296,12 +9305,28 @@ fn render_audio_source_pass(
                     aborted_for_transport = true;
                     break;
                 }
+                // What is decoded already is played before anything is waited for.
+                if client_running
+                    && !rate_active
+                    && pending_seek_align.is_none()
+                    && !reader.is_ready()
+                    && clamp_wasapi_write_avail(u32::MAX, pcm_stereo.len(), step_src_per_out, false)
+                        >= 64
+                {
+                    break;
+                }
                 if reader.is_builtin() {
                     let before_len = pcm_stereo.len();
                     let read_started = Instant::now();
                     let ogg_res = match read_ahead_err.take() {
-                        Some(e) => Err(e),
-                        None => reader.read_builtin_f32(&mut ogg_pcm_buf),
+                        Some(e) => Some(Err(e)),
+                        None => reader.read_builtin_f32(&mut ogg_pcm_buf, || {
+                            !stop.load(Ordering::Acquire)
+                                && PLAY_SESSION_GEN.load(Ordering::Acquire) == gen
+                                && (need_initial_paused_preroll
+                                    || !NATIVE_PAUSED.load(Ordering::Acquire))
+                                && !PENDING_SEEK_ARMED.load(Ordering::Acquire)
+                        }),
                     };
                     if !refill_stall_marked
                         && client_running
@@ -9314,6 +9339,10 @@ fn render_audio_source_pass(
                         mark_live_audio_clock_uncalibrated(gen);
                         need_resume_wake = true;
                     }
+                    let Some(ogg_res) = ogg_res else {
+                        // The checks above say why.
+                        continue;
+                    };
                     match ogg_res {
                         Ok(crate::ogg_decoder::OggReadChunk::EndOfStream) => {
                             eof = true;
@@ -9475,7 +9504,7 @@ fn render_audio_source_pass(
                 }
                 let mf_reader = match reader {
                     AudioSourceReader::MediaFoundation(ref r) => r,
-                    AudioSourceReader::OggBuiltIn(_) | AudioSourceReader::WavBuiltIn(_) => unreachable!(),
+                    AudioSourceReader::BuiltIn(_) => unreachable!(),
                 };
                 let mut flags = 0u32;
                 let mut sample_ts_100ns: i64 = -1;
@@ -10053,7 +10082,12 @@ fn render_audio_source_pass(
                             {
                                 break;
                             }
-                            match reader.read_builtin_f32(&mut ogg_pcm_buf) {
+                            // Whatever is not there yet is waited for below, with the device.
+                            let Some(chunk) = reader.read_builtin_f32(&mut ogg_pcm_buf, || false)
+                            else {
+                                break;
+                            };
+                            match chunk {
                                 Ok(crate::ogg_decoder::OggReadChunk::EndOfStream) => {
                                     eof = true;
                                     break;
