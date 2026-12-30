@@ -1,0 +1,277 @@
+===== d2d_renderer
+    Finished `test` profile [unoptimized] target(s) in 0.14s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 49 tests
+test d2d_renderer::aurora_and_media::artwork_budget_tests::longest_unused_covers_go_first_by_count_and_by_size ... ok
+test d2d_renderer::aurora_and_media::aurora_opt_tests::fast_song_changes_and_missing_covers_keep_the_backdrop_continuous ... ok
+test d2d_renderer::aurora_and_media::aurora_opt_tests::lyrics_aurora_is_decoupled_from_visual_render_tier_and_keeps_v030_fidelity ... ok
+test d2d_renderer::aurora_and_media::aurora_opt_tests::lyrics_backdrop_bright_cover_ceiling_preset_rotation_and_png_proofs ... ok
+test d2d_renderer::aurora_and_media::aurora_opt_tests::shader_backdrop_frames_are_shared_by_fast_refreshes ... ok
+test d2d_renderer::aurora_and_media::aurora_veil_tests::only_bright_covers_get_a_darker_veil ... ok
+test d2d_renderer::aurora_and_media::aurora_veil_tests::veil_stays_dark_until_a_bright_cover_is_gone ... ok
+test d2d_renderer::core::hairline_tests::a_device_lost_again_and_again_is_replaced_less_often ... ok
+test d2d_renderer::core::hairline_tests::hairlines_are_whole_pixels_at_every_scale ... ok
+test d2d_renderer::glass::sidebar_banding_tests::sidebar_frosted_glass_zero_banding_fp16_and_tpdf_dither_proof ... ok
+test d2d_renderer::icon_art::tests::every_glyph_parses_and_stays_inside_its_box ... ok
+test d2d_renderer::language_fonts::tests::base_language_fallback_is_case_insensitive ... ok
+test d2d_renderer::language_fonts::tests::bold_chinese_text_uses_the_bold_face_and_not_a_thickened_one ... ok
+test d2d_renderer::language_fonts::tests::han_ranges_leave_latin_and_hangul_to_their_own_fonts ... ok
+test d2d_renderer::language_fonts::tests::inline_language_spans_override_parent_only_for_their_utf16_range ... ok
+test d2d_renderer::language_fonts::tests::mixed_scripts_keep_language_ranges_without_claiming_embedded_latin ... ok
+test d2d_renderer::language_fonts::tests::ui_text_picks_glyph_shapes_for_its_language ... ok
+test d2d_renderer::lyrics_glyphs::tests::clusters_ascii_one_to_one ... ok
+test d2d_renderer::lyrics_glyphs::tests::clusters_handle_null_map_and_non_monotonic_guard ... ok
+test d2d_renderer::lyrics_glyphs::tests::clusters_ligature_and_combining_mark_stay_atomic ... ok
+test d2d_renderer::lyrics_glyphs::tests::right_to_left_text_keeps_its_side_and_ends_on_the_left ... ok
+test d2d_renderer::lyrics_glyphs::tests::x_offsets_ltr_and_rtl_signs ... ok
+test d2d_renderer::player_glyphs::tests::skip_arrows_start_and_end_as_the_resting_glyph_and_never_overlap ... ok
+test d2d_renderer::player_glyphs::tests::the_mute_slash_leaves_a_gap_on_both_sides ... ok
+test d2d_renderer::tests::continuous_squircle_bezier_geometry_symmetry_bounds_shoulder_and_circle_preservation ... ok
+test d2d_renderer::tests::continuous_squircle_lru_cache_reuse_and_non_identity_transform_accuracy ... ok
+test d2d_renderer::tests::continuous_squircle_source_hygiene_zero_circular_d2d_calls ... ok
+test d2d_renderer::tests::cover_flow_reflection_flips_bottom_edge_and_fades_to_true_transparency ... ok
+test d2d_renderer::tests::custom_font_import_validation_and_live_dwrite_lyrics_styling ... ok
+test d2d_renderer::tests::custom_video_background_renders_decoded_frames ... ok
+test d2d_renderer::tests::draw_circular_progress_ring_real_d2d_rasterization_and_zero_errors ... ok
+test d2d_renderer::tests::draw_rounded_artwork_with_underlay_and_crisp_repeat_one ... ok
+test d2d_renderer::tests::eval_progress_arc_geometry_angles_clamping_and_invalid_inputs ... ok
+test d2d_renderer::tests::f32_to_f16_bits_signed_round_trip_and_veil_matrix ... ok
+test d2d_renderer::tests::fp16_aurora_and_dither_pipeline_renders_cleanly_at_hidpi ... ok
+test d2d_renderer::tests::glass_spring_state_snaps_immediately_for_reduce_motion_and_non_finite_dt ... ok
+test d2d_renderer::tests::glass_spring_state_stable_across_24hz_20hz_and_60hz ... ok
+test d2d_renderer::tests::hero_cache_upgrades_in_place_and_prevents_downgrade ... ok
+test d2d_renderer::tests::liquid_glass_vertical_rim_dither_expand_and_custom_bg_pixel_qa ... ok
+test d2d_renderer::tests::lyrics_font_style_normalization_and_weight_presets ... ok
+test d2d_renderer::tests::lyrics_latin_font_runs_cover_western_glyphs_without_touching_cjk_or_emoji ... ok
+test d2d_renderer::tests::mid_frame_3d_and_cover_flow_helpers_preserve_parent_transform ... ok
+test d2d_renderer::tests::renderer_draws_again_in_the_same_window_after_device_loss ... ok
+test d2d_renderer::tests::single_line_text_shares_one_baseline_across_scripts ... ok
+test d2d_renderer::tests::triangular_dither_tile_zero_mean_bounds_and_tpdf_shape ... ok
+test d2d_renderer::tests::uncompressed_lyrics_hero_decode_tiers_and_wic_scaling ... ok
+test d2d_renderer::tests::window_sized_copies_and_old_covers_are_not_kept ... ok
+test d2d_renderer::text_and_lyrics::active_glow_tier_tests::active_lyrics_glow_three_tiers_bake_and_composite_cleanly ... ok
+test d2d_renderer::text_and_lyrics::lyric_line_bitmap_tests::a_lyric_line_bitmap_keeps_the_shape_of_its_line ... ok
+
+test result: ok. 49 passed; 0 failed; 0 ignored; 0 measured; 1593 filtered out; finished in 4.76s
+
+===== lyrics_backdrop
+    Finished `test` profile [unoptimized] target(s) in 0.15s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 7 tests
+test d2d_renderer::aurora_and_media::aurora_opt_tests::lyrics_backdrop_bright_cover_ceiling_preset_rotation_and_png_proofs ... ok
+test lyrics_backdrop_gpu::tests::audio_band_shaper_fir_asymmetric_decay_and_thresholds ... ok
+test lyrics_backdrop_gpu::tests::audio_response_does_not_depend_on_the_frame_rate ... ok
+test lyrics_backdrop_gpu::tests::gaussian_linear_taps_sum_to_one ... ok
+test lyrics_backdrop_gpu::tests::high_precision_backdrop_brightness_sits_between_old_dark_and_legacy ... ok
+test lyrics_backdrop_gpu::tests::phase_loop_is_seamless ... ok
+test lyrics_backdrop_gpu::tests::pinch_mesh_presets_are_finite_border_pinned_and_fold_free ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 1635 filtered out; finished in 0.92s
+
+===== liquid_glass
+    Finished `test` profile [unoptimized] target(s) in 0.14s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 19 tests
+test app_ui::tests::dec18_polish_settings_quality_compact_and_liquid_glass_more_proofs ... ok
+test app_ui::tests::local_music_overhaul_liquid_glass_sort_batch_popover_real_d2d_zero_errors ... ok
+test app_ui::tests::plain_motion::dialogs_only_grow_out_of_their_button_in_liquid_glass ... ok
+test app_ui::tests::settings_liquid_glass_enabled_album_bg_expand_and_custom_bg_settings_roundtrip ... ok
+test d2d_renderer::tests::liquid_glass_vertical_rim_dither_expand_and_custom_bg_pixel_qa ... ok
+test liquid_glass_gpu::tests::continuous_squircle_sdf_math_and_bezier_parity ... ok
+test liquid_glass_gpu::tests::cover_shadow_high_watermark_avoids_realloc_across_animation_steps ... ok
+test liquid_glass_gpu::tests::gpu_all_visual_tiers_render_glass_and_dither_cleanly ... ok
+test liquid_glass_gpu::tests::high_watermark_bucketing_policy ... ok
+test liquid_glass_gpu::tests::hlsl_shaders_compile_cleanly_on_d3dcompiler ... ok
+test liquid_glass_gpu::tests::local_region_high_watermark_avoids_realloc_across_popover_morph ... ok
+test liquid_glass_gpu::tests::resolve_optics_distinguishes_shapes_variants_and_user_tuning ... ok
+test liquid_glass_gpu::tests::solid_custom_bg_and_ambient_expand_do_not_thrash_same_flush_seq ... ok
+test liquid_glass_gpu::tests::strip_capture_roi_is_padded_snapped_and_clamped ... ok
+test liquid_glass_gpu::tests::surrounding_color_reflects_onto_liquid_glass_bevel ... ok
+test liquid_glass_gpu::tests::tile_atlas_allocates_lazily_on_first_glass_render ... ok
+test liquid_glass_gpu::tests::user_tint_glaze_composes_into_optics_and_clamps_alpha ... ok
+test liquid_glass_gpu::tests::x_roi_offset_pyramid_capture_matches_full_width_capture ... ok
+test plugins::lyrics_canvas::tests::offscreen_d2d_proof_vinyl_canvas_liquid_glass_and_switcher ... ok
+
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 1623 filtered out; finished in 12.86s
+
+===== audio_viz
+    Finished `test` profile [unoptimized] target(s) in 0.13s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 21 tests
+test audio_viz::tests::bpm_beat_phase_advances_monotonically_without_jumps ... ok
+test audio_viz::tests::bpm_detector_mode_defaults_to_neural_switches_instantly_and_is_volume_invariant ... ok
+test audio_viz::tests::chorus_detector_distinguishes_verse_and_chorus_invariantly_across_volume ... ok
+test audio_viz::tests::cross_soundcard_sample_rate_invariance_low_freq ... ok
+test audio_viz::tests::dc_offset_rejection_prevents_false_bass ... ok
+test audio_viz::tests::dot_product_counts_every_element_once ... ok
+test audio_viz::tests::fed_playback_obeys_the_reset_button_and_drops_a_chorus_nobody_shows ... ok
+test audio_viz::tests::fft_matches_the_definition_at_every_size ... ok
+test audio_viz::tests::filters_come_to_rest_when_digital_silence_follows_music ... ok
+test audio_viz::tests::follow_system_default_device_state_and_epoch ... ok
+test audio_viz::tests::forensic_cutoff_works_at_low_volume ... ok
+test audio_viz::tests::inspector_pause_leaves_the_other_styles_running ... ok
+test audio_viz::tests::kiai_detector_mode_switches_instantly_between_neural_and_heuristic ... ok
+test audio_viz::tests::kiai_sensitivity_switches_instantly_without_warmup ... ok
+test audio_viz::tests::neural_chorus_synthetic_pipeline_volume_invariance_separation_and_silence_decay ... ok
+test audio_viz::tests::playback_feed_runs_only_what_the_page_shows ... ok
+test audio_viz::tests::soundfield_style_populates_soundstage_without_inspector_forensics ... ok
+test audio_viz::tests::soundstage_5band_true_48k_crossover_and_stereo_lr ... ok
+test audio_viz::tests::spatial_ready_cache_is_lock_free_and_reflects_atomic_updates ... ok
+test audio_viz::tests::synthetic_batch_audio_seq_and_inspector_reset_while_silent ... ok
+test audio_viz::tests::volume_invariance_spectrum_and_scope ... ok
+
+test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 1621 filtered out; finished in 21.09s
+
+===== visualizers::
+    Finished `test` profile [unoptimized] target(s) in 0.14s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 19 tests
+test visualizers::tests::a_plugin_installed_while_the_page_is_open_turns_up ... ok
+test visualizers::tests::all_four_styles_and_thirteen_audiolink_demos_render_offscreen_zero_d2d_errors ... ok
+test visualizers::tests::audio_to_silence_transition_has_smooth_exponential_inertia_no_instant_drop ... ok
+test visualizers::tests::audiolink_curved_stage_3d_failure_and_gpu_failure_fallback_1280x820_proof ... ok
+test visualizers::tests::audiolink_stage_lights_and_clockwork_gears_respond_to_flux ... ok
+test visualizers::tests::curved_stage_bg_cycles_all_four_modes_and_syncs_audiolink_bus ... ok
+test visualizers::tests::menu_and_style_reveals_report_their_motion_and_end_exactly ... ok
+test visualizers::tests::osu_circle_bounce_locked_strictly_to_bpm_not_bass ... ok
+test visualizers::tests::osu_kiai_asymmetric_visual_smoothing_tracks_sensitivity_presets ... ok
+test visualizers::tests::osu_stage_burst_strict_dual_gate_truth_table ... ok
+test visualizers::tests::osu_tri_audiolink_toggle_flips_state_and_modulates_scroll ... ok
+test visualizers::tests::pan_waterfall_scrolls_at_one_speed_on_every_display ... ok
+test visualizers::tests::phosphor_picture_matches_its_pixels_and_frees_them_when_cleared ... ok
+test visualizers::tests::reduce_motion_and_non_finite_inputs_stay_clean ... ok
+test visualizers::tests::silent_ambient_motion_evolves_smoothly_across_180_frames_without_discontinuity ... ok
+test visualizers::tests::soundfield_lab_instruments_compute_band_metrics_360_lissajous_and_pan_waterfall ... ok
+test visualizers::tests::soundstage_non_additive_bright_pinpoint_and_20pct_reduction ... ok
+test visualizers::tests::soundstage_phosphor_fades_continuously_while_playing_and_stopping ... ok
+test visualizers::tests::viz_style_serde_backward_compatibility ... ok
+
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 1623 filtered out; finished in 4.35s
+
+===== viz_wmp
+    Finished `test` profile [unoptimized] target(s) in 0.16s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 9 tests
+test viz_wmp::tests::alchemy_all_presets_render_luminous_coverage_and_decay_cleanly ... ok
+test viz_wmp::tests::alchemy_frame_rate_independence_and_bass_bounce_zoom ... ok
+test viz_wmp::tests::alchemy_hears_a_beat_between_two_ticks ... ok
+test viz_wmp::tests::alchemy_rests_once_dark_and_builds_the_next_warp_in_parts ... ok
+test viz_wmp::tests::bars_all_presets_render_valid_bgra_and_fade_on_silence ... ok
+test viz_wmp::tests::bars_peak_hang_and_frame_rate_independence ... ok
+test viz_wmp::tests::bars_presets_match_authentic_wmp_color_signatures ... ok
+test viz_wmp::tests::engines_handle_edge_inputs_preset_cycling_and_resize ... ok
+test viz_wmp::tests::four_pixels_at_a_time_blend_like_one_at_a_time ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 1633 filtered out; finished in 41.04s
+
+===== viz_shader
+    Finished `test` profile [unoptimized] target(s) in 0.13s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 14 tests
+test viz_audiolink_gpu::tests::custom_amviz_shader_pipeline_feedback_tdr_guard_and_proof_shots ... ok
+test viz_shader_cache::tests::async_shader_compile_is_nonblocking_writes_disk_and_ram_clear_reloads_from_disk ... ok
+test viz_shader_cache::tests::compile_hlsl_with_warnings_succeeds_cleanly_and_surfaces_syntax_errors ... ok
+test viz_shader_cache::tests::dxbc_cache_compiles_validates_magic_and_hits_ram_and_disk ... ok
+test viz_shader_cache::tests::prewarm_skip_and_filename_sanitization_behave_safely ... ok
+test viz_shader_cache::tests::resolve_disk_cache_dir_follows_env_precedence ... ok
+test viz_shader_cache::tests::shader_hash_is_deterministic_and_distinct_across_inputs ... ok
+test viz_shader_cache::tests::shader_profile_selection_and_dxbc_cache_key_separation ... ok
+test viz_shaders_gpu::tests::all_hlsl_shaders_compile_with_zero_warnings ... ok
+test viz_shaders_gpu::tests::all_viz_shaders_compile_zero_warnings_under_sm40_and_sm50 ... ok
+test viz_shaders_gpu::tests::lazy_init_prewarm_and_cached_osu_lazer_timings ... ok
+test viz_shaders_gpu::tests::presets_cycle_labels_and_palettes_are_valid ... ok
+test viz_shaders_gpu::tests::renders_all_three_cloudy_and_folia_hlsl_presets_via_d3d11_d2d ... ok
+test viz_shaders_gpu::tests::renders_osu_lazer_shader_and_saves_preview ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 1628 filtered out; finished in 9.14s
+
+===== bpm_detector
+    Finished `test` profile [unoptimized] target(s) in 0.13s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 4 tests
+test audio_viz::tests::bpm_detector_mode_defaults_to_neural_switches_instantly_and_is_volume_invariant ... ok
+test bpm_detector::tests::embedded_amb1_weights_load_and_validate_header ... ok
+test bpm_detector::tests::real_held_out_prb1_parity_against_pytorch ... ok
+test bpm_detector::tests::streaming_volume_invariance_nan_silence_reset_and_synthetic_bpm_locking ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 1638 filtered out; finished in 7.38s
+
+===== chorus_detector
+    Finished `test` profile [unoptimized] target(s) in 0.13s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 12 tests
+test audio_viz::tests::chorus_detector_distinguishes_verse_and_chorus_invariantly_across_volume ... ok
+test chorus_detector::tests::amk1_rejects_corrupt_and_truncated_bytes ... ok
+test chorus_detector::tests::amk1_roundtrip_and_streaming_tcn_gru_exactness ... ok
+test chorus_detector::tests::amk2_rejects_invalid_headers_and_truncated_bytes ... ok
+test chorus_detector::tests::amk2_roundtrip_and_three_head_streaming_exactness ... ok
+test chorus_detector::tests::embedded_amk2_weights_load_and_volume_invariance ... ok
+test chorus_detector::tests::engine_chunk_invariance_and_zero_warmup_dual_output ... ok
+test chorus_detector::tests::f16_roundtrip_accuracy ... ok
+test chorus_detector::tests::hysteresis_snap_gate_single_owner_and_dual_sensitivity ... ok
+test chorus_detector::tests::self_similarity_recurrence_detects_repeating_block ... ok
+test chorus_detector::tests::system_volume_invariance_at_minus_26db ... ok
+test chorus_detector::tests::upsampling_rate_switch_nan_sanitization_and_silence_gate ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 1630 filtered out; finished in 4.65s
+
+===== lyrics_canvas
+    Finished `test` profile [unoptimized] target(s) in 0.13s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 11 tests
+test plugins::lyrics_canvas::tests::a_script_that_never_keeps_its_budget_is_tried_less_often ... ok
+test plugins::lyrics_canvas::tests::clicking_lyric_hit_region_dispatches_seek_sec ... ok
+test plugins::lyrics_canvas::tests::measure_text_lru_cache_hits_and_evicts ... ok
+test plugins::lyrics_canvas::tests::offscreen_d2d_proof_vinyl_canvas_liquid_glass_and_switcher ... ok
+test plugins::lyrics_canvas::tests::overrun_budget_interrupts_and_reuses_front_frame ... ok
+test plugins::lyrics_canvas::tests::running_plugin_is_not_read_from_disk_every_frame ... ok
+test plugins::lyrics_canvas::tests::safe_mode_falls_back_to_builtin_without_mutating_setting ... ok
+test plugins::lyrics_canvas::tests::script_colours_keep_their_shade ... ok
+test plugins::lyrics_canvas::tests::unbalanced_clips_and_blur_layers_keep_d2d_end_draw_errors_zero ... ok
+test plugins::lyrics_canvas::tests::viz_backdrop_hears_the_music ... ok
+test plugins::lyrics_canvas::tests::webview_stage_mounted_skips_placeholder_card ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 1631 filtered out; finished in 2.74s
+
+===== lyrics_view::
+    Finished `test` profile [unoptimized] target(s) in 0.14s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 24 tests
+test lyrics_view::bg_lyrics_render_blur_tests::eval_lyric_line_render_blur_keeps_active_bg_crisp_and_blurs_after_bg_ends ... ok
+test lyrics_view::controls::tests::a_larger_copy_of_the_same_cover_replaces_it_without_a_fade ... ok
+test lyrics_view::controls::tests::a_press_belongs_to_the_button_it_started_on ... ok
+test lyrics_view::controls::tests::a_slider_stays_held_when_the_pointer_leaves_it ... ok
+test lyrics_view::controls::tests::control_springs_come_to_rest_and_snap_under_reduce_motion ... ok
+test lyrics_view::controls::tests::text_swap_never_shows_both_lines_at_full_strength ... ok
+test lyrics_view::controls::tests::the_old_cover_stays_until_the_new_one_can_be_drawn ... ok
+test lyrics_view::glow_tier_ttl_tests::eval_lyric_unit_visual_plan_with_fx_splits_tagged_auto_and_normal_units ... ok
+test lyrics_view::glow_tier_ttl_tests::lyrics_glow_reuse_window_matches_v030_across_all_tiers ... ok
+test lyrics_view::glow_tier_ttl_tests::lyrics_glyph_cluster_zero_clip_and_parity_proof ... ok
+test lyrics_view::glow_tier_ttl_tests::lyrics_motion_physics_are_continuous_responsive_and_glide_into_focus ... ok
+test lyrics_view::glow_tier_ttl_tests::non_word_synced_line_glow_is_eligible_immediately_during_blur_transition ... ok
+test lyrics_view::glow_tier_ttl_tests::queue_panel_spring_animates_smoothly_while_playing_and_closing_when_idle ... ok
+test lyrics_view::lyrics_ux_polish_tests::bottom_pill_permanently_auto_hides_blocks_low_alpha_clicks_and_avoids_left_right_controls ... ok
+test lyrics_view::lyrics_ux_polish_tests::clip_lyric_hit_pill_blocks_top_bar_overlap_thin_slivers_and_low_edge_fade ... ok
+test lyrics_view::lyrics_ux_polish_tests::idle_stage_layout_has_zero_icon_overlaps_across_viewports_and_modes ... ok
+test lyrics_view::lyrics_ux_polish_tests::loading_three_dots_and_match_success_blur_reveal_respect_reduce_motion_and_track_reset ... ok
+test lyrics_view::lyrics_ux_polish_tests::lyrics_view_step_holds_pause_jitter_and_freezes_acoustic_lat_while_seek_jumps_cleanly ... ok
+test lyrics_view::lyrics_ux_polish_tests::per_line_trad_zh_filter_and_layout_key_track_font_rev_and_overrides ... ok
+test lyrics_view::lyrics_ux_polish_tests::reset_on_pause_resume_clears_clamps_and_stale_holds ... ok
+test lyrics_view::lyrics_ux_polish_tests::shuffle_and_repeat_transport_visuals_use_bright_white_without_red_fill ... ok
+test lyrics_view::lyrics_ux_polish_tests::trad_zh_translation_filter_and_per_track_override ... ok
+test lyrics_view::lyrics_ux_polish_tests::unified_loading_progress_segment_and_smooth_fill_eliminate_flicker_and_teleport ... ok
+test lyrics_view::portrait::quality_badge_tests::audio_quality_badge_individual_field_toggles_and_icon_styles ... ok
+
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 1618 filtered out; finished in 1.32s
+
