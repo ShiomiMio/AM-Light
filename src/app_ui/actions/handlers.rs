@@ -2772,9 +2772,9 @@ impl AppUi {
                     am_import::list_staged_am_auto_add_files(lib_hint.as_deref()).len();
                 let _ = tx.send(AsyncMsg::AmAutoAddPendingCountUpdated(staged_cnt));
                 let msg = if fb_imported > 0 {
-                    format!("已下载并暂存 {fb_imported} 首未命中歌曲，请打开 Apple Music 官方客户端完成同步")
+                    format!("已下载 {fb_imported} 首未找到的歌曲，打开 Apple Music 即可完成同步")
                 } else {
-                    format!("未能下载任何未命中歌曲（失败 {fb_failed} 首）")
+                    format!("未找到的歌曲都没能下载（{fb_failed} 首）")
                 };
                 let _ = tx.send(AsyncMsg::PlaylistTransferDone {
                     gen,
@@ -2828,9 +2828,9 @@ impl AppUi {
                 let ok = err_msg.is_none() && cloud_uploaded > 0;
                 let message = err_msg.unwrap_or_else(|| {
                     if cloud_uploaded > 0 {
-                        format!("已将 {cloud_uploaded} 首未命中歌曲上传至网易云云盘并加入歌单")
+                        format!("已将 {cloud_uploaded} 首未找到的歌曲上传到网易云云盘并加入歌单")
                     } else {
-                        format!("未能上传任何未命中歌曲（失败 {fb_failed} 首）")
+                        format!("未找到的歌曲都没能上传（{fb_failed} 首）")
                     }
                 });
                 let _ = tx.send(AsyncMsg::PlaylistTransferDone {

@@ -501,9 +501,9 @@ impl AppUi {
                                     modal.staged_installer_path = Some(staged_path.clone());
                                     modal.error_msg = None;
                                     modal.status_text = Some(if auto_launch {
-                                        "正在准备静默更新并重启...".to_string()
+                                        "正在安装更新，稍后会重新打开…".to_string()
                                     } else {
-                                        "已下载就绪，点击「自动更新」立即静默安装".to_string()
+                                        "更新已下载好，可以马上安装。".to_string()
                                     });
                                 }
                             }

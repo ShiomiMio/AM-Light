@@ -884,6 +884,7 @@ impl AppUi {
             closing_local_playlist_dialog: None,
             local_playlist_dialog_spring: lyrics::Spring1D::paced(0.0, pace::DIALOG_IN),
             confirm_prompt: None,
+            dialog_popped_up_at: None,
             close_prompt_remember: true,
             last_tray_tooltip_title: String::new(),
             show_output_device_popover: false,
@@ -1586,7 +1587,7 @@ impl AppUi {
         if !is_skipped {
             let notes_lines = format_release_notes_preview(&info.notes, 6);
             let status_text = if staged.is_some() {
-                Some("已下载就绪，点击「自动更新」立即静默安装".to_string())
+                Some("更新已下载好，可以马上安装。".to_string())
             } else {
                 None
             };
@@ -1601,6 +1602,7 @@ impl AppUi {
                 error_msg: None,
                 status_text,
             });
+            self.dialog_popped_up_at = (!manual).then(Instant::now);
         }
     }
 

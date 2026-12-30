@@ -575,7 +575,7 @@ impl AppUi {
 
     pub fn on_char_input(&mut self, ch: char) -> bool {
         self.note_user_interaction();
-        if self.activate_key_focus(ch) {
+        if self.popup_swallows_enter(ch) || self.activate_key_focus(ch) {
             return true;
         }
         if self.qr_zoom_open {
@@ -585,17 +585,7 @@ impl AppUi {
             return true;
         }
         if self.close_prompt_open {
-            if let Some(prompt) = self.confirm_prompt.as_ref() {
-                if ch == '\r' {
-                    let accept = !prompt.destructive;
-                    self.execute_action(if accept {
-                        UiAction::ConfirmPromptAccept
-                    } else {
-                        UiAction::ClosePromptCancel
-                    });
-                }
-                return true;
-            }
+            return self.dialog_char_input(ch);
         }
         if self.ne_inbox.create_playlist_open {
             if ch == '\u{1b}' {
@@ -3364,6 +3354,14 @@ impl AppUi {
         if self.local_playlist_dialog_input('\u{1b}') {
             return true;
         }
+        if self.whats_new_modal.is_some() {
+            self.execute_action(UiAction::DismissWhatsNewModal);
+            return true;
+        }
+        if self.update_modal.is_some() {
+            self.execute_action(UiAction::CloseUpdateModal);
+            return true;
+        }
         if self.local_folder_modal.is_some() {
             self.execute_action(UiAction::CloseLocalFolderPickerModal);
             return true;
@@ -3394,14 +3392,6 @@ impl AppUi {
         }
         if self.show_output_device_popover {
             self.execute_action(UiAction::CloseOutputDevicePopover);
-            return true;
-        }
-        if self.whats_new_modal.is_some() {
-            self.execute_action(UiAction::DismissWhatsNewModal);
-            return true;
-        }
-        if self.update_modal.is_some() {
-            self.execute_action(UiAction::CloseUpdateModal);
             return true;
         }
         if self.transfer_modal.is_some() {

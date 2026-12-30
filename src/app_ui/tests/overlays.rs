@@ -374,6 +374,8 @@ fn dialogs_keep_their_buttons_apart_and_inside_in_every_language() {
                         ui.execute_action(UiAction::LocalPlaylist(LocalPlaylistAction::New(
                             Vec::new(),
                         )));
+                        // Without a name there is nothing to create, so the button is off.
+                        ui.on_char_input('a');
                     }
                 }
                 frames(&mut ui, &mut r, 3);

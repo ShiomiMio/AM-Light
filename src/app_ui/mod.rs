@@ -261,7 +261,10 @@ mod context_menu;
 mod detail_parts;
 use detail_parts::*;
 mod dialog_buttons;
-use dialog_buttons::{dialog_button_width, dialog_buttons_height, layout_dialog_buttons};
+use dialog_buttons::{
+    alert_glass, button_widths, dialog_buttons_height, layout_dialog_buttons, DialogButton,
+    DIALOG_BUTTON_H, SIGN_IN,
+};
 mod empty_state;
 mod fetch;
 mod helpers;
@@ -1058,6 +1061,8 @@ pub struct AppUi {
     local_playlist_dialog_spring: lyrics::Spring1D,
     /// When set, the open prompt asks this question instead of how to close the window.
     pub confirm_prompt: Option<ConfirmPrompt>,
+    /// When a dialog came up that nobody asked for, see `popup_swallows_enter`.
+    dialog_popped_up_at: Option<Instant>,
     pub close_prompt_remember: bool,
     last_tray_tooltip_title: String,
     // Floating Audio Output Device Popover (`跟随系统默认` + WASAPI render endpoints)

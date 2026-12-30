@@ -6,6 +6,8 @@ enum BannerIcon {
     Done,
 }
 
+const CLOSE_QUESTION: &str = "要最小化到托盘还是退出？";
+
 impl AppUi {
     /// Opens a Settings-style floating modal shell: optional backdrop blur + dimming scrim,
     /// a lift that goes with `open_t`, solid `Theme::settings_canvas_bg()` fill (no outer Liquid Glass),
@@ -64,7 +66,8 @@ impl AppUi {
         let sheet_bg = if Theme::is_light() {
             Color::rgb(255, 255, 255)
         } else {
-            Theme::settings_canvas_bg().with_alpha(1.0)
+            // Lighter than the page, so that the dialog lies above it.
+            Theme::bg_elevated().with_alpha(1.0)
         };
         r.fill_rect(panel, sheet_bg);
         Some((panel, ease, pushed_fade, pushed_clip))
@@ -96,7 +99,7 @@ impl AppUi {
 
     /// Clean macOS-style solid rounded-rectangle modal button (zero Liquid Glass).
     #[allow(clippy::too_many_arguments)]
-    fn draw_modal_rect_button(
+    pub(in crate::app_ui) fn draw_modal_rect_button(
         &mut self,
         r: &mut D2DRenderer,
         rect: RectF,
@@ -126,33 +129,7 @@ impl AppUi {
             };
             r.fill_rounded_rect(rect, radius, fill);
         } else {
-            let fill = if is_light {
-                Color::rgba(
-                    15,
-                    23,
-                    42,
-                    if down {
-                        0.12
-                    } else if hov {
-                        0.09
-                    } else {
-                        0.05
-                    },
-                )
-            } else {
-                Color::rgba(
-                    255,
-                    255,
-                    255,
-                    if down {
-                        0.14
-                    } else if hov {
-                        0.10
-                    } else {
-                        0.06
-                    },
-                )
-            };
+            let fill = Self::plain_button_fill(hov, down);
             r.fill_rounded_rect(rect, radius, fill);
             r.stroke_rounded_rect(
                 rect.inset(0.5, 0.5),
@@ -176,74 +153,6 @@ impl AppUi {
         }
     }
 
-    /// Clean macOS-style solid rounded-rectangle close button (zero Liquid Glass).
-    fn draw_modal_close_rect_button(
-        &mut self,
-        r: &mut D2DRenderer,
-        btn: RectF,
-        radius: f32,
-        action: UiAction,
-    ) {
-        let hov = btn.contains(self.mouse_pos.0, self.mouse_pos.1);
-        let down = self.mouse_down && hov;
-        let fill = if Theme::is_light() {
-            Color::rgba(
-                15,
-                23,
-                42,
-                if down {
-                    0.12
-                } else if hov {
-                    0.09
-                } else {
-                    0.05
-                },
-            )
-        } else {
-            Color::rgba(
-                255,
-                255,
-                255,
-                if down {
-                    0.14
-                } else if hov {
-                    0.10
-                } else {
-                    0.06
-                },
-            )
-        };
-        r.fill_rounded_rect(btn, radius, fill);
-        r.stroke_rounded_rect(
-            btn.inset(0.5, 0.5),
-            (radius - 0.5).max(1.0),
-            Theme::separator(),
-            1.0,
-        );
-        r.draw_icon(
-            SfIcon::WinClose,
-            btn.inset(8.5, 8.5),
-            if hov {
-                Theme::text_primary()
-            } else {
-                Theme::text_secondary()
-            },
-        );
-        self.hit_regions.push(HitRegion { rect: btn, action });
-    }
-
-    #[inline]
-    fn modal_tinted_fg(tint: Color) -> Color {
-        let eff = if Theme::is_light() {
-            tint.lerp(Color::rgb(255, 255, 255), 0.14)
-        } else {
-            Theme::settings_canvas_bg().lerp(tint, 0.58)
-        };
-        let white = Color::rgb(255, 255, 255);
-        // White like every coloured button of the system; dark only on light green or yellow.
-        if white.contrast_ratio(eff) >= 2.8 { white } else { Theme::on_accent(eff) }
-    }
-
     /// `size`, or as much smaller as `text` needs to fit in `w`, but not below `min`.
     fn fitted_size(r: &mut D2DRenderer, text: &str, w: f32, size: f32, min: f32) -> f32 {
         let text = i18n::translate_ui_text(text);
@@ -251,96 +160,25 @@ impl AppUi {
         (size * (w / needs.max(1.0)).min(1.0)).max(min)
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub(in crate::app_ui) fn draw_modal_capsule_button(
-        &mut self,
-        r: &mut D2DRenderer,
-        rect: RectF,
-        variant: GlassBtnVariant,
-        label: &str,
-        font_size: f32,
-        weight: u16,
-        text_color: Color,
-        action: Option<UiAction>,
-    ) {
-        let enabled = action.is_some();
-        let hov = enabled && rect.contains(self.mouse_pos.0, self.mouse_pos.1);
-        let is_light = Theme::is_light();
-        if is_light && matches!(variant, GlassBtnVariant::Regular | GlassBtnVariant::Subtle) {
-            let down = enabled && self.mouse_down && hov;
-            let fill = Color::rgba(
-                15,
-                23,
-                42,
-                if down {
-                    0.12
-                } else if hov {
-                    0.095
-                } else if matches!(variant, GlassBtnVariant::Subtle) {
-                    0.04
-                } else {
-                    0.06
-                },
-            );
-            r.fill_rounded_rect(rect, rect.h * 0.5, fill);
+    fn plain_button_fill(hov: bool, down: bool) -> Color {
+        let level = if down { 2 } else { hov as usize };
+        if Theme::is_light() {
+            Color::rgba(15, 23, 42, [0.05, 0.09, 0.12][level])
         } else {
-            r.draw_liquid_glass_button(
-                rect,
-                rect.h * 0.5,
-                variant,
-                hov,
-                enabled && self.mouse_down,
-                self.mouse_pos,
-                self.glass_off(),
-            );
-        }
-        r.draw_text(
-            label,
-            rect.inset(8.0, 0.0),
-            font_size,
-            weight,
-            text_color,
-            TextAlign::Center,
-            true,
-            false,
-        );
-        if let Some(act) = action {
-            self.hit_regions.push(HitRegion { rect, action: act });
+            Color::rgba(255, 255, 255, [0.08, 0.12, 0.16][level])
         }
     }
 
-    fn draw_modal_close_capsule(
+    /// The X in the top right corner of a dialog.
+    fn draw_modal_close_button(
         &mut self,
         r: &mut D2DRenderer,
         btn: RectF,
         action: UiAction,
     ) {
         let hov = btn.contains(self.mouse_pos.0, self.mouse_pos.1);
-        if Theme::is_light() {
-            let fill = Color::rgba(
-                15,
-                23,
-                42,
-                if self.mouse_down && hov {
-                    0.12
-                } else if hov {
-                    0.095
-                } else {
-                    0.055
-                },
-            );
-            r.fill_rounded_rect(btn, btn.h * 0.5, fill);
-        } else {
-            r.draw_liquid_glass_button(
-                btn,
-                btn.h * 0.5,
-                GlassBtnVariant::Regular,
-                hov,
-                self.mouse_down,
-                self.mouse_pos,
-                self.glass_off(),
-            );
-        }
+        let fill = Self::plain_button_fill(hov, self.mouse_down && hov);
+        r.fill_rounded_rect(btn, btn.h * 0.5, fill);
         r.draw_icon(
             SfIcon::WinClose,
             btn.inset(10.0, 10.0),
@@ -395,6 +233,13 @@ impl AppUi {
             306.0f32
         }
         .min((win_rect.h - 40.0).max(260.0));
+        let pad_x = 20.0f32;
+        let buttons = self.transfer_buttons(&tm);
+        let widths = button_widths(r, &buttons);
+        // Stopping, or what to do next, stands apart from the button that closes the dialog.
+        let lead = tm.running || (tm.done && buttons.len() > 1);
+        let buttons_h = dialog_buttons_height(&widths, mw - pad_x * 2.0, DIALOG_BUTTON_H);
+        let mh = (mh + buttons_h - DIALOG_BUTTON_H).min((win_rect.h - 40.0).max(260.0));
         let base_panel = RectF::new(
             win_rect.center_x() - mw * 0.5,
             win_rect.center_y() - mh * 0.5,
@@ -426,13 +271,12 @@ impl AppUi {
             return;
         };
 
-        let pad_x = 20.0f32;
         let px = modal.x + pad_x;
         let pw = modal.w - pad_x * 2.0;
 
         // Compact header + plain solid rounded-rect close button
         r.draw_text(
-            "跨平台歌单复制",
+            "复制歌单到其他平台",
             RectF::new(px, modal.y + 16.0, pw - 36.0, 24.0),
             17.5,
             700,
@@ -452,8 +296,8 @@ impl AppUi {
             true,
             false,
         );
-        let close_x_btn = RectF::new(modal.right() - 16.0 - 28.0, modal.y + 16.0, 28.0, 28.0);
-        self.draw_modal_close_rect_button(r, close_x_btn, 7.0, backdrop_act);
+        let close_x_btn = RectF::new(modal.right() - 16.0 - 30.0, modal.y + 16.0, 30.0, 30.0);
+        self.draw_modal_close_button(r, close_x_btn, backdrop_act);
 
         let mut cursor_y = modal.y + 68.0;
         r.draw_line(px, cursor_y - 4.0, px + pw, cursor_y - 4.0, Theme::separator(), 1.0);
@@ -521,14 +365,14 @@ impl AppUi {
                 };
                 let (title, desc, act) = if is_am_target {
                     (
-                        "多源上传资料库 (实验性)",
-                        "未命中自动下载 · NCM解密 · FLAC转ALAC · 暂存待同步至 Apple Music",
+                        "补齐找不到的歌曲（实验性）",
+                        "从其他平台下载找不到的歌曲，转换格式后加入 Apple Music 资料库。",
                         UiAction::ToggleTransferFallbackUpload,
                     )
                 } else {
                     (
-                        "未命中歌曲上传至网易云云盘",
-                        "未命中自动下载完整音频并上传至网易云音乐云盘，随后加入目标歌单",
+                        "补齐找不到的歌曲",
+                        "下载找不到的歌曲，上传到你的网易云云盘，再加入歌单。",
                         UiAction::ToggleTransferNetEaseCloudUpload,
                     )
                 };
@@ -598,32 +442,32 @@ impl AppUi {
                         if self.settings.user_token.trim().is_empty()
                             && !tm.fallback_download_to_am_library
                         {
-                            "提示：尚未绑定 Apple Music Media-User-Token，请先前往「设置」绑定后再复制。"
+                            "还没有登录 Apple Music。请先在“设置”中登录，再开始复制。"
                         } else if tm.fallback_download_to_am_library {
-                            "已开启未命中自动补录：曲库命中的歌曲直接写入云端歌单，未命中歌曲自动下载并转为 ALAC/MP3 导入 Apple Music 资料库。"
+                            "将在 Apple Music 新建一个歌单，并补齐找不到的歌曲。"
                         } else {
-                            "已连接 Apple Music 账号：将自动逐首匹配曲库歌曲并新建 Apple Music 云端歌单。"
+                            "将在 Apple Music 查找这些歌曲，并新建一个歌单。"
                         }
                     }
                     PlaybackBackend::NetEase => {
                         if self.settings.netease_cookie.trim().is_empty() {
-                            "提示：尚未登录网易云音乐账号，请先前往「设置」扫码或粘贴 Cookie 登录。"
+                            "还没有登录网易云音乐。请先在“设置”中登录，再开始复制。"
                         } else if tm.fallback_download_to_netease_cloud {
-                            "已开启网易云云盘补录：未命中歌曲将自动下载并上传至网易云音乐云盘后加入歌单。"
+                            "将在网易云音乐新建一个歌单，并补齐找不到的歌曲。"
                         } else {
-                            "已连接网易云音乐账号：将自动逐首匹配网易云曲库并新建云端歌单。"
+                            "将在网易云音乐查找这些歌曲，并新建一个歌单。"
                         }
                     }
                     PlaybackBackend::Spotify => {
                         if self.settings.spotify_token.trim().is_empty()
                             && !spotify_api::has_saved_session()
                         {
-                            "提示：尚未登录 Spotify 账号，将先在 Spotify 曲库逐首匹配（登录后可自动写入云端歌单）。"
+                            "还没有登录 Spotify。可以先查找歌曲，登录后才能新建歌单。"
                         } else {
-                            "已连接 Spotify 账号：将自动逐首匹配 Spotify 曲库并新建云端歌单。"
+                            "将在 Spotify 查找这些歌曲，并新建一个歌单。"
                         }
                     }
-                    _ => "将在 QQ 音乐全库逐首匹配并生成可一键切换直出播放的跨平台队列。",
+                    _ => "将在 QQ 音乐查找这些歌曲，找到后可以直接播放。",
                 };
                 r.draw_text(
                     ready_hint,
@@ -637,37 +481,6 @@ impl AppUi {
                 );
             }
 
-            // Bottom solid rounded-rect buttons
-            let widths = [
-                dialog_button_width(r, "取消", 12.4, 500, 84.0),
-                dialog_button_width(r, "开始跨平台复制", 12.6, 600, 144.0),
-            ];
-            let rects =
-                layout_dialog_buttons(&widths, px, pw, modal.bottom() - 16.0, 32.0, true);
-            let (cancel_btn, go_btn) = (rects[0], rects[1]);
-            self.draw_modal_rect_button(
-                r,
-                cancel_btn,
-                8.0,
-                None,
-                "取消",
-                12.4,
-                500,
-                Theme::text_primary(),
-                Some(UiAction::ClosePlaylistTransferModal),
-            );
-            let target_acc = tm.target_backend.accent_color();
-            self.draw_modal_rect_button(
-                r,
-                go_btn,
-                8.0,
-                Some(target_acc),
-                "开始跨平台复制",
-                12.6,
-                600,
-                Theme::on_accent(target_acc),
-                Some(UiAction::StartPlaylistTransfer),
-            );
         } else if tm.running {
             // Running state directly on sheet canvas (no nested box)
             let card_r = RectF::new(px, cursor_y + 8.0, pw, 92.0);
@@ -707,17 +520,17 @@ impl AppUi {
             );
             let stat_line = if tm.fallback_cloud_uploaded > 0 {
                 format!(
-                    "已命中 {} 首 · 云盘上传 {} 首 · 进度 {}/{}",
+                    "已找到 {} 首 · 云盘上传 {} 首 · {}/{}",
                     tm.matched, tm.fallback_cloud_uploaded, tm.completed, tm.total
                 )
             } else if tm.fallback_imported > 0 || tm.fallback_failed > 0 {
                 format!(
-                    "已命中 {} 首 · 暂存导入 {} 首 · 进度 {}/{}",
+                    "已找到 {} 首 · 已下载 {} 首 · {}/{}",
                     tm.matched, tm.fallback_imported, tm.completed, tm.total
                 )
             } else {
                 format!(
-                    "已命中 {} 首 · 进度 {}/{}",
+                    "已找到 {} 首 · {}/{}",
                     tm.matched, tm.completed, tm.total
                 )
             };
@@ -752,7 +565,7 @@ impl AppUi {
 
             let hint_y = card_r.bottom() + 10.0;
             r.draw_text(
-                "可点击「后台运行」或空白处收起窗口，复制将在左下角进度环中继续进行。",
+                "可以关闭此窗口，复制会在后台继续，进度显示在左下角。",
                 RectF::new(px, hint_y, pw, 32.0),
                 11.6,
                 400,
@@ -762,40 +575,6 @@ impl AppUi {
                 true,
             );
 
-            let widths = [
-                dialog_button_width(r, "停止复制", 12.2, 500, 102.0),
-                dialog_button_width(r, "后台运行", 12.4, 600, 116.0),
-            ];
-            let rects =
-                layout_dialog_buttons(&widths, px, pw, modal.bottom() - 16.0, 32.0, true);
-            let (stop_btn, bg_btn) = (rects[0], rects[1]);
-            self.draw_modal_rect_button(
-                r,
-                stop_btn,
-                8.0,
-                None,
-                "停止复制",
-                12.2,
-                500,
-                if is_light {
-                    Color::rgb(215, 0, 21)
-                } else {
-                    Color::rgb(255, 105, 97)
-                },
-                Some(UiAction::CancelPlaylistTransfer),
-            );
-            let target_acc = tm.target_backend.accent_color();
-            self.draw_modal_rect_button(
-                r,
-                bg_btn,
-                8.0,
-                Some(target_acc),
-                "后台运行",
-                12.4,
-                600,
-                Theme::on_accent(target_acc),
-                Some(UiAction::MinimizePlaylistTransferModal),
-            );
         } else {
             // Completed confirmation state: stats pills + contextual prompt + scrollable unmatched list
             let matched_n = tm.matched_tracks.len();
@@ -808,7 +587,7 @@ impl AppUi {
             } else {
                 Color::rgb(255, 189, 76)
             };
-            let hit_lbl = i18n::translate_ui_text(&format!("命中 {matched_n} 首")).into_owned();
+            let hit_lbl = i18n::translate_ui_text(&format!("找到 {matched_n} 首")).into_owned();
             let hit_w = (r.measure_single_line_text_width(&hit_lbl, 11.8, 600) + 22.0).max(78.0);
             let hit_pill = RectF::new(sx, cursor_y + 4.0, hit_w, pill_h);
             r.fill_rounded_rect(hit_pill, pill_h * 0.5, green.with_alpha(if is_light { 0.14 } else { 0.22 }));
@@ -816,7 +595,7 @@ impl AppUi {
             sx = hit_pill.right() + 6.0;
 
             let miss_col = if unmatched_n > 0 { amber } else { Theme::text_secondary() };
-            let miss_lbl = i18n::translate_ui_text(&format!("未命中 {unmatched_n} 首")).into_owned();
+            let miss_lbl = i18n::translate_ui_text(&format!("未找到 {unmatched_n} 首")).into_owned();
             let miss_w = (r.measure_single_line_text_width(&miss_lbl, 11.8, 600) + 22.0).max(86.0);
             let miss_pill = RectF::new(sx, cursor_y + 4.0, miss_w, pill_h);
             r.fill_rounded_rect(miss_pill, pill_h * 0.5, miss_col.with_alpha(if is_light { 0.14 } else { 0.20 }));
@@ -843,27 +622,27 @@ impl AppUi {
             let offer_ne_stage2 = is_ne_target && !tm.used_fallback_sync && unmatched_n > 0;
             let (prompt_txt, prompt_col) = if is_am_target && tm.used_fallback_sync && tm.fallback_imported > 0 {
                 (
-                    i18n::translate_ui_text("未命中歌曲已转为本地音频并暂存，请打开 Apple Music 官方客户端完成资料库同步。").into_owned(),
+                    i18n::translate_ui_text("歌曲已下载。打开 Apple Music，它们就会同步到资料库。").into_owned(),
                     Theme::text_primary(),
                 )
             } else if offer_am_stage2 {
                 (
                     i18n::translate_ui_text(&format!(
-                        "有 {unmatched_n} 首歌曲未命中。是否下载这些未命中歌曲，之后再上传同步到 Apple Music 资料库？"
+                        "有 {unmatched_n} 首歌曲没有找到。可以从其他平台下载，再同步到 Apple Music 资料库。"
                     )).into_owned(),
                     Theme::text_primary(),
                 )
             } else if offer_ne_stage2 {
                 (
                     i18n::translate_ui_text(&format!(
-                        "有 {unmatched_n} 首歌曲未在网易云命中。是否下载这些歌曲并上传至网易云音乐云盘？"
+                        "有 {unmatched_n} 首歌曲在网易云没有找到。可以从其他平台下载，再上传到你的网易云云盘。"
                     )).into_owned(),
                     Theme::text_primary(),
                 )
             } else if is_ne_target && tm.used_fallback_sync && tm.fallback_cloud_uploaded > 0 {
                 (
                     i18n::translate_ui_text(&format!(
-                        "已将 {} 首未命中歌曲上传至网易云音乐云盘并加入歌单。",
+                        "已将 {} 首未找到的歌曲上传到网易云云盘并加入歌单。",
                         tm.fallback_cloud_uploaded
                     )).into_owned(),
                     green,
@@ -893,12 +672,12 @@ impl AppUi {
             cursor_y += prompt_h + 10.0;
 
             // Borderless scrollable unmatched song list directly on sheet canvas
-            let footer_top = modal.bottom() - 56.0;
+            let footer_top = modal.bottom() - buttons_h - 24.0;
             if unmatched_n > 0 && footer_top - cursor_y > 56.0 {
                 r.draw_line(px, cursor_y, px + pw, cursor_y, Theme::separator(), 1.0);
                 cursor_y += 8.0;
                 r.draw_text_raw(
-                    &i18n::translate_ui_text(&format!("未命中歌曲（{unmatched_n} 首）")),
+                    &i18n::translate_ui_text(&format!("未找到的歌曲（{unmatched_n} 首）")),
                     RectF::new(px, cursor_y, pw, 18.0),
                     11.8,
                     600,
@@ -991,97 +770,13 @@ impl AppUi {
                 tm.unmatched_max_scroll_y = 0.0;
                 tm.unmatched_scroll_y = 0.0;
             }
-
-            // Bottom solid rounded-rect buttons row (zero overlap, responsive width scaling)
-            let btn_y = modal.bottom() - 48.0;
-            let btn_h = 32.0;
-            let mut right_specs: Vec<(String, Option<Color>, Color, UiAction)> = Vec::new();
-            let target_acc = tm.target_backend.accent_color();
-            if is_am_target && tm.fallback_imported > 0 {
-                right_specs.push((
-                    i18n::translate_ui_text("打开导入目录").into_owned(),
-                    None,
-                    Theme::text_primary(),
-                    UiAction::OpenAmAutoAddFolder,
-                ));
-                right_specs.push((
-                    i18n::translate_ui_text("打开并同步 Apple Music").into_owned(),
-                    Some(Theme::accent()),
-                    Theme::on_accent(Theme::accent()),
-                    UiAction::SyncAmLibraryAndVerify {
-                        playlist_id: tm.created_playlist_id.clone(),
-                    },
-                ));
-            } else if offer_am_stage2 {
-                right_specs.push((
-                    i18n::translate_ui_text("下载并同步未命中歌曲").into_owned(),
-                    Some(Theme::accent()),
-                    Theme::on_accent(Theme::accent()),
-                    UiAction::StartTransferFallbackForUnmatched,
-                ));
-            } else if offer_ne_stage2 {
-                right_specs.push((
-                    i18n::translate_ui_text("下载并上传至云盘").into_owned(),
-                    Some(target_acc),
-                    Theme::on_accent(target_acc),
-                    UiAction::StartTransferFallbackForUnmatched,
-                ));
-            }
-            if !tm.matched_tracks.is_empty() {
-                let primary_play = right_specs.is_empty();
-                right_specs.push((
-                    i18n::translate_ui_text("切换平台并播放").into_owned(),
-                    primary_play.then_some(target_acc),
-                    if primary_play {
-                        Theme::on_accent(target_acc)
-                    } else {
-                        Theme::text_primary()
-                    },
-                    UiAction::PlayTransferMatchedTracks,
-                ));
-            }
-
-            let done_w = 72.0f32;
-            let done_btn = RectF::new(px, btn_y, done_w, btn_h);
-            self.draw_modal_rect_button(
-                r,
-                done_btn,
-                8.0,
-                None,
-                "完成",
-                12.2,
-                500,
-                Theme::text_primary(),
-                Some(UiAction::ClosePlaylistTransferModal),
-            );
-
-            if !right_specs.is_empty() {
-                let gap = 8.0f32;
-                let avail = (pw - done_w - 10.0).max(120.0);
-                let mut widths: Vec<f32> = right_specs
-                    .iter()
-                    .map(|(lbl, _, _, _)| {
-                        (r.measure_single_line_text_width(lbl, 11.8, 600) + 22.0).clamp(72.0, 184.0)
-                    })
-                    .collect();
-                let sum_w: f32 = widths.iter().sum::<f32>() + gap * (widths.len() as f32 - 1.0);
-                if sum_w > avail {
-                    let gaps_total = gap * (widths.len() as f32 - 1.0);
-                    let avail_buttons = (avail - gaps_total).max(widths.len() as f32 * 36.0);
-                    let s = (avail_buttons / widths.iter().sum::<f32>().max(1.0)).clamp(0.35, 1.0);
-                    let min_bw = (avail_buttons / widths.len() as f32).clamp(36.0, 60.0);
-                    for w in &mut widths {
-                        *w = (*w * s).floor().max(min_bw);
-                    }
-                }
-                let mut rx = px + pw;
-                for ((lbl, fill, col, act), bw) in right_specs.into_iter().rev().zip(widths.into_iter().rev()) {
-                    let br = RectF::new(rx - bw, btn_y, bw, btn_h);
-                    self.draw_modal_rect_button(r, br, 8.0, fill, &lbl, 11.8, 600, col, Some(act));
-                    rx = br.x - gap;
-                }
-            }
         }
+
+        let bottom = modal.bottom() - 16.0;
+        let rects = layout_dialog_buttons(&widths, px, pw, bottom, DIALOG_BUTTON_H, lead);
+        let fill = tm.target_backend.accent_color();
+        let default = self.transfer_default_action(&tm);
+        self.draw_dialog_buttons(r, &rects, buttons, Some(&default), fill);
 
         Self::finish_settings_style_modal_shell(
             r,
@@ -1097,6 +792,45 @@ impl AppUi {
         } else {
             self.transfer_modal = Some(tm);
         }
+    }
+
+    fn transfer_buttons(&self, tm: &PlaylistTransferState) -> Vec<DialogButton<'static>> {
+        if tm.running {
+            return vec![
+                DialogButton::new("停止复制", UiAction::CancelPlaylistTransfer),
+                DialogButton::new("后台运行", UiAction::MinimizePlaylistTransferModal),
+            ];
+        }
+        if !tm.done {
+            return vec![
+                DialogButton::new("取消", UiAction::ClosePlaylistTransferModal),
+                if self.transfer_needs_sign_in(tm) {
+                    DialogButton::new("前往设置登录", SIGN_IN)
+                } else {
+                    DialogButton::new("开始复制", UiAction::StartPlaylistTransfer)
+                },
+            ];
+        }
+        let to_am = tm.target_backend.is_apple_music();
+        let to_ne = tm.target_backend == PlaybackBackend::NetEase;
+        let can_fetch = !tm.used_fallback_sync && !tm.unmatched_tracks.is_empty();
+        let mut buttons = Vec::new();
+        if to_am && tm.fallback_imported > 0 {
+            let playlist_id = tm.created_playlist_id.clone();
+            buttons.push(DialogButton::new("打开导入目录", UiAction::OpenAmAutoAddFolder));
+            buttons.push(DialogButton::new(
+                "打开并同步 Apple Music",
+                UiAction::SyncAmLibraryAndVerify { playlist_id },
+            ));
+        } else if can_fetch && (to_am || to_ne) {
+            let label = if to_am { "下载未找到的歌曲" } else { "下载并上传至云盘" };
+            buttons.push(DialogButton::new(label, UiAction::StartTransferFallbackForUnmatched));
+        }
+        if !tm.matched_tracks.is_empty() {
+            buttons.push(DialogButton::new("切换平台并播放", UiAction::PlayTransferMatchedTracks));
+        }
+        buttons.push(DialogButton::new("完成", UiAction::ClosePlaylistTransferModal));
+        buttons
     }
 
     // ========================================================================
@@ -1123,18 +857,22 @@ impl AppUi {
             return;
         }
         let hit_mark = self.hit_regions.len();
-        let is_light = Theme::is_light();
 
         // The mini window (264 DIP) has room for the essentials only.
         let tiny = win_rect.w < 340.0 || win_rect.h < 360.0;
         let (edge, pad) = if tiny { (8.0f32, 16.0f32) } else { (20.0, 24.0) };
         let mw = 516.0f32.min(win_rect.w - edge * 2.0);
-        let widths = [
-            dialog_button_width(r, "关闭自动检查", 12.4, 500, 104.0),
-            dialog_button_width(r, "跳过本次更新", 12.6, 500, 104.0),
-            dialog_button_width(r, "自动更新", 13.0, 600, 132.0),
-        ];
-        let buttons_h = dialog_buttons_height(&widths, mw - pad * 2.0, 34.0);
+        let buttons = if modal_st.downloading {
+            vec![DialogButton::new("取消下载", UiAction::CloseUpdateModal)]
+        } else {
+            vec![
+                DialogButton::new("关闭自动检查", UiAction::DisableAutoCheckUpdates),
+                DialogButton::new("跳过此版本", UiAction::SkipThisUpdateVersion),
+                DialogButton::new("更新并重启", UiAction::StartAutoUpdateNow),
+            ]
+        };
+        let widths = button_widths(r, &buttons);
+        let buttons_h = dialog_buttons_height(&widths, mw - pad * 2.0, DIALOG_BUTTON_H);
         let line_heights: Vec<f32> = modal_st
             .notes_lines
             .iter()
@@ -1174,11 +912,6 @@ impl AppUi {
             return;
         };
 
-        let ios_blue = if is_light {
-            Color::rgb(0, 113, 227)
-        } else {
-            Color::rgb(10, 132, 255)
-        };
         let px = modal.x + pad;
         let pw = modal.w - pad * 2.0;
 
@@ -1196,7 +929,7 @@ impl AppUi {
         );
         if !modal_st.downloading {
             let close_btn = RectF::new(modal.right() - pad - 30.0, modal.y + 18.0, 32.0, 32.0);
-            self.draw_modal_close_capsule(r, close_btn, UiAction::CloseUpdateModal);
+            self.draw_modal_close_button(r, close_btn, UiAction::CloseUpdateModal);
         }
 
         // Progress and errors take the place of the versions when both do not fit.
@@ -1221,7 +954,9 @@ impl AppUi {
         }
 
         let buttons_bottom = modal.bottom() - if tiny { 14.0 } else { 18.0 };
-        let rects = layout_dialog_buttons(&widths, px, pw, buttons_bottom, 34.0, true);
+        let lead = buttons.len() > 1;
+        let rects =
+            layout_dialog_buttons(&widths, px, pw, buttons_bottom, DIALOG_BUTTON_H, lead);
         let buttons_top = buttons_bottom - buttons_h;
 
         // Release notes preview directly on sheet canvas (no nested box)
@@ -1278,14 +1013,14 @@ impl AppUi {
             let bar = RectF::new(st_box.x, st_box.y + 30.0, st_box.w, 6.0);
             r.fill_rounded_rect(bar, 3.0, Theme::ink(0.14));
             let fill_w = (bar.w * modal_st.download_progress.clamp(0.06, 1.0)).min(bar.w);
-            r.fill_rounded_rect(RectF::new(bar.x, bar.y, fill_w, bar.h), 3.0, ios_blue);
+            r.fill_rounded_rect(RectF::new(bar.x, bar.y, fill_w, bar.h), 3.0, Theme::accent());
         } else if let Some(ref err) = modal_st.error_msg {
             r.draw_text(
                 err,
                 st_box.inset(0.0, 6.0),
                 12.2,
                 500,
-                Theme::accent(),
+                Theme::signal_red(),
                 TextAlign::Left,
                 false,
                 true,
@@ -1303,7 +1038,7 @@ impl AppUi {
             );
         } else if shows_notes || !tiny {
             r.draw_text(
-                "点击「自动更新」下载并静默安装最新安装包，更新完成后自动重启。",
+                "下载后会自动安装，并重新打开 AM Light。",
                 st_box.inset(0.0, 6.0),
                 12.0,
                 400,
@@ -1314,40 +1049,12 @@ impl AppUi {
             );
         }
 
-        let (remind_btn, skip_btn, auto_btn) = (rects[0], rects[1], rects[2]);
-        self.draw_modal_capsule_button(
+        self.draw_dialog_buttons(
             r,
-            remind_btn,
-            GlassBtnVariant::Subtle,
-            "关闭自动检查",
-            12.4,
-            500,
-            Theme::text_secondary(),
-            Some(UiAction::DisableAutoCheckUpdates),
-        );
-        self.draw_modal_capsule_button(
-            r,
-            skip_btn,
-            GlassBtnVariant::Regular,
-            "跳过本次更新",
-            12.6,
-            500,
-            Theme::text_primary(),
-            Some(UiAction::SkipThisUpdateVersion),
-        );
-        self.draw_modal_capsule_button(
-            r,
-            auto_btn,
-            GlassBtnVariant::Tinted(ios_blue),
-            if modal_st.downloading {
-                "下载中..."
-            } else {
-                "自动更新"
-            },
-            13.0,
-            600,
-            Self::modal_tinted_fg(ios_blue),
-            (!modal_st.downloading).then_some(UiAction::StartAutoUpdateNow),
+            &rects,
+            buttons,
+            Some(&UiAction::StartAutoUpdateNow),
+            Theme::accent(),
         );
 
         Self::finish_settings_style_modal_shell(r, modal, ease, pushed_fade, pushed_clip, 18.0);
@@ -1465,7 +1172,7 @@ impl AppUi {
             TextAlign::Center,
             true,
         );
-        self.draw_modal_close_capsule(r, close_btn, UiAction::DismissWhatsNewModal);
+        self.draw_modal_close_button(r, close_btn, UiAction::DismissWhatsNewModal);
 
         let header_bottom = modal.y + 78.0;
         let footer_top = modal.bottom() - 66.0;
@@ -1650,20 +1357,13 @@ impl AppUi {
             );
         }
 
-        // Bottom compact macOS-style solid rounded-rect CTA
-        let ok_w = 96.0;
-        let ok_btn = RectF::new(modal.right() - 28.0 - ok_w, modal.bottom() - 49.0, ok_w, 32.0);
-        self.draw_modal_rect_button(
-            r,
-            ok_btn,
-            8.0,
-            Some(ios_blue),
-            "知道了",
-            13.0,
-            600,
-            Color::rgb(255, 255, 255),
-            Some(UiAction::DismissWhatsNewModal),
-        );
+        let dismiss = UiAction::DismissWhatsNewModal;
+        let buttons = vec![DialogButton::new("知道了", dismiss.clone())];
+        let widths = button_widths(r, &buttons);
+        let (x, w) = (modal.x + 28.0, modal.w - 56.0);
+        let bottom = modal.bottom() - 17.0;
+        let rects = layout_dialog_buttons(&widths, x, w, bottom, DIALOG_BUTTON_H, false);
+        self.draw_dialog_buttons(r, &rects, buttons, Some(&dismiss), Theme::accent());
 
         Self::finish_settings_style_modal_shell(r, modal, ease, pushed_fade, pushed_clip, 18.0);
         if is_closing {
@@ -1725,11 +1425,7 @@ impl AppUi {
             morph.rect,
             morph.radius,
             22.0,
-            if is_light {
-                Color::rgba(252, 252, 255, 0.80)
-            } else {
-                Color::rgba(24, 26, 34, 0.28)
-            },
+            alert_glass(),
             Theme::glass_rim_light(),
             morph.alpha,
             morph.shadow_scale,
@@ -1921,15 +1617,14 @@ impl AppUi {
             );
         }
 
-        self.draw_modal_capsule_button(
+        let close = UiAction::CloseArtistPicker;
+        let buttons = vec![DialogButton::new("取消", close)];
+        self.draw_dialog_buttons(
             r,
-            layout.cancel_btn,
-            GlassBtnVariant::Regular,
-            "取消",
-            if layout.compact { 12.2 } else { 13.0 },
-            500,
-            Theme::text_primary(),
-            Some(UiAction::CloseArtistPicker),
+            &[layout.cancel_btn],
+            buttons,
+            None,
+            Theme::accent(),
         );
 
         Self::end_popover_morph_content(r, morph_guard);
@@ -1960,9 +1655,10 @@ impl AppUi {
             true,
             false,
         );
+        let (subject_h, note_h) = Self::confirm_prompt_text_heights(r, prompt, pw);
         r.draw_text_raw(
             &prompt.subject,
-            RectF::new(px, modal.y + 58.0, pw, 42.0),
+            RectF::new(px, modal.y + 54.0, pw, subject_h),
             14.0,
             600,
             Theme::text_primary(),
@@ -1972,7 +1668,7 @@ impl AppUi {
         );
         r.draw_text(
             prompt.note,
-            RectF::new(px, modal.y + 106.0, pw, 40.0),
+            RectF::new(px, modal.y + 54.0 + subject_h, pw, note_h + 2.0),
             13.4,
             400,
             Theme::text_secondary(),
@@ -1981,32 +1677,38 @@ impl AppUi {
             true,
         );
 
-        let blue = if Theme::is_light() {
-            Color::rgb(0, 113, 227)
+        let buttons = Self::confirm_prompt_buttons(prompt);
+        let widths = button_widths(r, &buttons);
+        let bottom = modal.bottom() - 18.0;
+        let rects = layout_dialog_buttons(&widths, px, pw, bottom, DIALOG_BUTTON_H, false);
+        self.draw_dialog_buttons(r, &rects, buttons, Some(&prompt.default_action()), Theme::accent());
+    }
+
+    /// Room for the subject, with the gap below it, and for the note.
+    fn confirm_prompt_text_heights(
+        r: &mut D2DRenderer,
+        prompt: &ConfirmPrompt,
+        w: f32,
+    ) -> (f32, f32) {
+        let subject_h = if prompt.subject.is_empty() {
+            0.0
         } else {
-            Color::rgb(10, 132, 255)
+            r.measure_wrapped_text_height_raw(&prompt.subject, w, 14.0, 600).ceil().min(42.0) + 6.0
         };
-        let white = Color::rgb(255, 255, 255);
-        let red = Color::rgb(255, 69, 58);
-        let (cancel_look, confirm_look) = if prompt.destructive {
-            ((GlassBtnVariant::Tinted(blue), white), (GlassBtnVariant::Regular, red))
-        } else {
-            (
-                (GlassBtnVariant::Regular, Theme::text_secondary()),
-                (GlassBtnVariant::Tinted(blue), white),
-            )
-        };
-        let widths = [
-            dialog_button_width(r, "取消", 13.0, 600, 84.0),
-            dialog_button_width(r, prompt.confirm_label, 13.0, 600, 84.0),
-        ];
-        let rects = layout_dialog_buttons(&widths, px, pw, modal.bottom() - 18.0, 34.0, false);
-        for (rect, label, (variant, color), action) in [
-            (rects[0], "取消", cancel_look, UiAction::ClosePromptCancel),
-            (rects[1], prompt.confirm_label, confirm_look, UiAction::ConfirmPromptAccept),
-        ] {
-            self.draw_modal_capsule_button(r, rect, variant, label, 13.0, 600, color, Some(action));
-        }
+        let note_h = r.measure_wrapped_text_height(prompt.note, w, 13.4, 400).ceil();
+        (subject_h, note_h)
+    }
+
+    fn confirm_prompt_buttons(prompt: &ConfirmPrompt) -> Vec<DialogButton<'static>> {
+        let accept = UiAction::ConfirmPromptAccept;
+        vec![
+            DialogButton::new("取消", UiAction::ClosePromptCancel),
+            if prompt.destructive {
+                DialogButton::destructive(prompt.confirm_label, accept)
+            } else {
+                DialogButton::new(prompt.confirm_label, accept)
+            },
+        ]
     }
 
     pub(in crate::app_ui) fn draw_close_prompt_modal(&mut self, r: &mut D2DRenderer, win_rect: RectF) {
@@ -2021,12 +1723,6 @@ impl AppUi {
         }
         let scrim_a = open_t.clamp(0.0, 1.0);
         let hit_mark = self.hit_regions.len();
-        let is_light = Theme::is_light();
-        let ios_blue = if is_light {
-            Color::rgb(0, 113, 227)
-        } else {
-            Color::rgb(10, 132, 255)
-        };
 
         // Backdrop dimming scrim (clicking outside cancels cleanly)
         r.fill_rect(win_rect, Theme::scrim(0.60 * scrim_a));
@@ -2043,14 +1739,28 @@ impl AppUi {
             (win_rect.w - 12.0).max(200.0)
         };
         let pad_x = if mw < 340.0 { 14.0 } else { 24.0 };
-        let labels: Vec<&'static str> = match &self.confirm_prompt {
-            Some(prompt) => vec!["取消", prompt.confirm_label],
-            None => vec!["取消", "直接退出", "最小化到托盘"],
+        let buttons = match &self.confirm_prompt {
+            Some(prompt) => Self::confirm_prompt_buttons(prompt),
+            None => vec![
+                DialogButton::new("取消", UiAction::ClosePromptCancel),
+                DialogButton::new("直接退出", UiAction::ClosePromptChoose(CloseWindowAction::Exit)),
+                DialogButton::new(
+                    "最小化到托盘",
+                    UiAction::ClosePromptChoose(CloseWindowAction::MinimizeToTray),
+                ),
+            ],
         };
-        let widths: Vec<f32> =
-            labels.iter().map(|label| dialog_button_width(r, label, 13.0, 600, 84.0)).collect();
-        let buttons_h = dialog_buttons_height(&widths, mw - pad_x * 2.0, 34.0);
-        let mh = (172.0 + buttons_h).min((win_rect.h - 16.0).max(196.0));
+        let widths = button_widths(r, &buttons);
+        let buttons_h = dialog_buttons_height(&widths, mw - pad_x * 2.0, DIALOG_BUTTON_H);
+        let text_w = mw - pad_x * 2.0;
+        let body_h = match &self.confirm_prompt {
+            Some(prompt) => {
+                let (subject_h, note_h) = Self::confirm_prompt_text_heights(r, prompt, text_w);
+                94.0 + subject_h + note_h
+            }
+            None => 128.0 + r.measure_wrapped_text_height(CLOSE_QUESTION, text_w, 13.4, 400).ceil(),
+        };
+        let mh = (body_h + buttons_h).min((win_rect.h - 16.0).max(196.0));
         let modal = RectF::new(
             win_rect.center_x() - mw * 0.5,
             win_rect.center_y() - mh * 0.5,
@@ -2069,11 +1779,7 @@ impl AppUi {
             morph.rect,
             morph.radius,
             22.0,
-            if is_light {
-                Color::rgba(252, 252, 255, 0.80)
-            } else {
-                Color::rgba(24, 26, 34, 0.28)
-            },
+            alert_glass(),
             Theme::glass_rim_light(),
             morph.alpha,
             morph.shadow_scale,
@@ -2111,7 +1817,7 @@ impl AppUi {
             false,
         );
         r.draw_text(
-            "要最小化到托盘还是退出？",
+            CLOSE_QUESTION,
             RectF::new(px, modal.y + 52.0, pw, 40.0),
             13.4,
             400,
@@ -2130,8 +1836,9 @@ impl AppUi {
         }
         let cb_box = RectF::new(px, cb_row.center_y() - 9.0, 18.0, 18.0);
         if self.close_prompt_remember {
-            r.fill_rounded_rect(cb_box, 5.0, ios_blue);
-            r.draw_icon(SfIcon::Check, cb_box.inset(3.0, 3.0), Color::rgb(255, 255, 255));
+            let accent = Theme::accent();
+            r.fill_rounded_rect(cb_box, 5.0, accent);
+            r.draw_icon(SfIcon::Check, cb_box.inset(3.0, 3.0), Theme::on_accent(accent));
         } else {
             r.fill_rounded_rect(cb_box, 5.0, Theme::ink(0.05));
             r.stroke_rounded_rect_inset(cb_box, 5.0, Theme::ink(0.32), 1.2);
@@ -2161,34 +1868,10 @@ impl AppUi {
             action: UiAction::ClosePromptToggleRemember,
         });
 
-        // Bottom action buttons: [取消]    [直接退出] [最小化到托盘]
-        let rects = layout_dialog_buttons(&widths, px, pw, modal.bottom() - 18.0, 34.0, true);
-        let white = Color::rgb(255, 255, 255);
-        for (rect, label, variant, color, action) in [
-            (
-                rects[0],
-                labels[0],
-                GlassBtnVariant::Regular,
-                Theme::text_secondary(),
-                UiAction::ClosePromptCancel,
-            ),
-            (
-                rects[1],
-                labels[1],
-                GlassBtnVariant::Regular,
-                Theme::text_primary(),
-                UiAction::ClosePromptChoose(CloseWindowAction::Exit),
-            ),
-            (
-                rects[2],
-                labels[2],
-                GlassBtnVariant::Tinted(ios_blue),
-                white,
-                UiAction::ClosePromptChoose(CloseWindowAction::MinimizeToTray),
-            ),
-        ] {
-            self.draw_modal_capsule_button(r, rect, variant, label, 13.0, 600, color, Some(action));
-        }
+        let bottom = modal.bottom() - 18.0;
+        let rects = layout_dialog_buttons(&widths, px, pw, bottom, DIALOG_BUTTON_H, false);
+        let default = UiAction::ClosePromptChoose(CloseWindowAction::MinimizeToTray);
+        self.draw_dialog_buttons(r, &rects, buttons, Some(&default), Theme::accent());
         Self::end_popover_morph_content(r, morph_guard);
         if is_closing {
             self.hit_regions.truncate(hit_mark);
@@ -3059,6 +2742,11 @@ impl AppUi {
         });
     }
 
+    /// Whether 一起听 has nothing to offer but the way to signing in.
+    pub(in crate::app_ui) fn listen_together_signed_out(&self) -> bool {
+        !self.netease_account.logged_in || self.settings.netease_cookie.trim().is_empty()
+    }
+
     pub(in crate::app_ui) fn draw_listen_together_modal(&mut self, r: &mut D2DRenderer, win_rect: RectF) {
         let is_closing = !self.listen_together.modal_open;
         let open_t = if self.settings.reduce_motion {
@@ -3076,8 +2764,9 @@ impl AppUi {
         } else {
             Color::rgb(252, 214, 124)
         };
-        let mw = 584.0f32.min(win_rect.w - 40.0);
-        let mh = 528.0f32.min(win_rect.h - 40.0);
+        let signed_out = self.listen_together_signed_out();
+        let (mw, mh) = if signed_out { (400.0f32, 172.0f32) } else { (584.0, 528.0) };
+        let (mw, mh) = (mw.min(win_rect.w - 40.0), mh.min(win_rect.h - 40.0));
         let base_modal = RectF::new(
             win_rect.center_x() - mw * 0.5,
             win_rect.center_y() - mh * 0.5,
@@ -3172,34 +2861,30 @@ impl AppUi {
                 );
             }
         }
-        self.draw_modal_close_rect_button(r, close_r, 8.0, UiAction::CloseListenTogetherModal);
+        self.draw_modal_close_button(r, close_r, UiAction::CloseListenTogetherModal);
 
         let mut cy = modal.y + 52.0;
 
-        if !self.netease_account.logged_in || self.settings.netease_cookie.trim().is_empty() {
+        if signed_out {
             self.listen_together.modal_max_scroll_y = 0.0;
             r.draw_text(
-                "使用网易云「一起听」需要先登录网易云账号（支持扫码或粘贴 Cookie）。",
-                RectF::new(px, cy + 28.0, pw, 42.0),
+                "登录网易云音乐后，就能和好友一起听歌。",
+                RectF::new(px, cy + 6.0, pw, 42.0),
                 13.5,
-                500,
+                400,
                 Theme::text_secondary(),
                 TextAlign::Left,
                 false,
                 true,
             );
-            let go_btn = RectF::new(px, cy + 86.0, 152.0, 36.0);
-            self.draw_modal_rect_button(
-                r,
-                go_btn,
-                8.0,
-                Some(accent),
-                "前往设置登录",
-                13.0,
-                600,
-                Theme::on_accent(accent),
-                Some(UiAction::OpenSettingsSubpage(settings_nav::SettingsSectionId::Sources)),
-            );
+            let buttons = vec![
+                DialogButton::new("取消", UiAction::CloseListenTogetherModal),
+                DialogButton::new("前往设置登录", SIGN_IN),
+            ];
+            let widths = button_widths(r, &buttons);
+            let bottom = modal.bottom() - 18.0;
+            let rects = layout_dialog_buttons(&widths, px, pw, bottom, DIALOG_BUTTON_H, false);
+            self.draw_dialog_buttons(r, &rects, buttons, Some(&SIGN_IN), Theme::accent());
             Self::finish_settings_style_modal_shell(r, modal, ease, pushed_fade, pushed_clip, 16.0);
             if is_closing {
                 self.hit_regions.truncate(hit_mark);
@@ -3366,7 +3051,7 @@ impl AppUi {
                 r.fill_rounded_rect(empty_card, 12.0, Theme::ink(0.04));
                 r.stroke_rounded_rect(empty_card, 12.0, Theme::separator(), 1.0);
                 r.draw_text(
-                    "暂无私信邀请 · 可直接复制好友分享口令（如 https://163cn.tv/...）按 Ctrl+V 加入",
+                    "还没有收到邀请。复制好友发来的邀请，按 Ctrl+V 即可加入。",
                     empty_card.inset(16.0, 8.0),
                     12.2,
                     400,
@@ -3443,7 +3128,7 @@ impl AppUi {
             let bw = (inner_w - gap * 2.0) / 3.0;
             for (i, (lbl, tinted, act)) in [
                 ("创建一起听房间", true, UiAction::LtCreateRoom),
-                ("粘贴口令/链接加入", false, UiAction::LtJoinFromClipboard),
+                ("粘贴邀请加入", false, UiAction::LtJoinFromClipboard),
                 ("同步手机当前房间", false, UiAction::LtRefreshStatus),
             ]
             .into_iter()
@@ -3470,7 +3155,7 @@ impl AppUi {
             y += 46.0;
 
             r.draw_text(
-                "支持网易云手机口令短链（如 https://163cn.tv/...）、完整分享链接或房间号，可直接按 Ctrl+V 加入。",
+                "复制好友发来的邀请、链接或房间号，按 Ctrl+V 即可加入。",
                 RectF::new(px, y, inner_w, 32.0),
                 11.5,
                 400,
@@ -3515,7 +3200,7 @@ impl AppUi {
                 r.fill_rounded_rect(empty_f, 11.0, Theme::ink(0.04));
                 r.stroke_rounded_rect(empty_f, 11.0, Theme::separator(), 1.0);
                 r.draw_text(
-                    "暂未拉取到互关好友 · 点击右上角「刷新互关」或先创建房间复制链接发给好友",
+                    "没有找到互相关注的好友。可以先创建房间，再把邀请链接发给好友。",
                     empty_f.inset(14.0, 6.0),
                     12.0,
                     400,
@@ -3702,7 +3387,7 @@ impl AppUi {
             let bw = (inner_w - gap * 2.0) / 3.0;
             for (i, (lbl, danger, act)) in [
                 ("同步房主歌单", false, UiAction::LtSyncRoomPlaylist),
-                ("立即校准进度", false, UiAction::LtForceResync),
+                ("重新同步", false, UiAction::LtForceResync),
                 ("退出 / 结束房间", true, UiAction::LtEndOrLeaveRoom),
             ]
             .into_iter()
@@ -3743,7 +3428,7 @@ impl AppUi {
 
             if lt.room_tracks.is_empty() {
                 r.draw_text(
-                    "在 AM Light 任意播放一首网易云歌曲，将自动同步到一起听房间队列。",
+                    "播放任意一首网易云歌曲，好友就会同时听到。",
                     RectF::new(px, y + 4.0, inner_w, 32.0),
                     12.0,
                     400,
@@ -4169,7 +3854,7 @@ impl AppUi {
             false,
         );
         let close_r = RectF::new(modal.right() - 20.0 - 32.0, modal.y + 18.0, 32.0, 32.0);
-        self.draw_modal_close_capsule(r, close_r, UiAction::CloseLocalFolderPickerModal);
+        self.draw_modal_close_button(r, close_r, UiAction::CloseLocalFolderPickerModal);
 
         // Subtitle
         r.draw_text(
@@ -4301,32 +3986,16 @@ impl AppUi {
             Theme::separator(),
             1.0,
         );
-        let widths = [
-            dialog_button_width(r, "添加文件夹", 13.0, 500, 120.0),
-            dialog_button_width(r, "好", 13.0, 600, 104.0),
+        let accept = UiAction::ConfirmLocalFolderPickerModal;
+        let buttons = vec![
+            DialogButton::new("添加文件夹", UiAction::AddFolderInLocalFolderModal),
+            DialogButton::new("完成", accept.clone()),
         ];
+        let widths = button_widths(r, &buttons);
         let (x, w) = (modal.x + 24.0, modal.w - 48.0);
-        let rects = layout_dialog_buttons(&widths, x, w, modal.bottom() - 18.0, 36.0, true);
-        self.draw_modal_capsule_button(
-            r,
-            rects[0],
-            GlassBtnVariant::Regular,
-            "添加文件夹",
-            13.0,
-            500,
-            Theme::text_primary(),
-            Some(UiAction::AddFolderInLocalFolderModal),
-        );
-        self.draw_modal_capsule_button(
-            r,
-            rects[1],
-            GlassBtnVariant::Tinted(Theme::accent()),
-            &i18n::ui_label("好"),
-            13.0,
-            600,
-            Self::modal_tinted_fg(Theme::accent()),
-            Some(UiAction::ConfirmLocalFolderPickerModal),
-        );
+        let bottom = modal.bottom() - 18.0;
+        let rects = layout_dialog_buttons(&widths, x, w, bottom, DIALOG_BUTTON_H, true);
+        self.draw_dialog_buttons(r, &rects, buttons, Some(&accept), Theme::accent());
 
         Self::finish_settings_style_modal_shell(r, modal, ease, pushed_fade, pushed_clip, 18.0);
         if is_closing {

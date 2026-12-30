@@ -588,14 +588,9 @@ impl AppUi {
 
     /// Where the keyboard starts: at the page itself, or at the default button of a question.
     fn first_focus(&self, scope: &FocusScope, items: &[FocusItem], back: bool) -> Option<usize> {
-        if self.close_prompt_open {
-            let cancel = self.confirm_prompt.as_ref().is_none_or(|p| p.destructive);
-            let want = action_key(&if cancel {
-                UiAction::ClosePromptCancel
-            } else {
-                UiAction::ConfirmPromptAccept
-            });
-            if let Some(i) = items.iter().position(|it| it.key == want) {
+        if scope.kind == ScopeKind::Overlay {
+            let want = self.dialog_default_action().map(|a| action_key(&a));
+            if let Some(i) = items.iter().position(|it| Some(it.key) == want) {
                 return Some(i);
             }
         }
