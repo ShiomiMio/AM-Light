@@ -2742,6 +2742,9 @@ impl LyricsViewState {
     ) {
         self.immersive_mode = immersive;
         self.pointer_idle_sec = mouse_idle_sec;
+        if mouse_idle_sec < 0.25 && self.lyrics_column_rect.contains(hovered_pt.0, hovered_pt.1) {
+            self.animator.keep_browsing();
+        }
         let targets = eval_immersive_corner_targets(
             win_rect,
             hovered_pt,

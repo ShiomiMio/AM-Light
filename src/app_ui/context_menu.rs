@@ -2678,6 +2678,16 @@ impl AppUi {
                     playlist_track_opt = Some(np_tr);
                 }
                 let has_track = !self.smtc.title.trim().is_empty();
+                if let Some(line) = cm.lyrics_line.clone() {
+                    items.push(CtxMenuItem::IconAction {
+                        icon: SfIcon::Copy,
+                        label: "复制这句歌词".to_string(),
+                        action: Some(UiAction::CopyLyrics(line)),
+                        toggle_state: None,
+                        disabled: false,
+                    });
+                    items.push(CtxMenuItem::Divider);
+                }
                 let mut had_track_rows = false;
                 if !self.smtc.album.trim().is_empty() {
                     items.push(CtxMenuItem::IconAction {

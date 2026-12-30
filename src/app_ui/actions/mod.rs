@@ -4414,6 +4414,14 @@ impl AppUi {
                 self.lyrics_view.music_free_blur = self.settings.lyrics_free_blur;
                 self.save_settings();
             }
+            UiAction::CopyLyrics(text) => {
+                self.context_menu = None;
+                if write_clipboard_unicode_text(&text) {
+                    self.set_banner("已复制歌词".to_string(), false);
+                } else {
+                    self.set_banner("复制失败，请重试".to_string(), true);
+                }
+            }
             UiAction::CycleLyricsBackdropStyle => {
                 let next = self.settings.lyrics_backdrop_style.next();
                 self.execute_action(UiAction::SetLyricsBackdropStyle(next));

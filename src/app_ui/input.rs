@@ -2735,12 +2735,15 @@ impl AppUi {
     }
 
     fn open_context_menu_at(&mut self, x: f32, y: f32) -> bool {
-        if self.show_lyrics_overlay
-            || self.show_settings_overlay
-            || self.bili_video_stage.open
-            || (self.route == PageRoute::LocalMusic
-                && self.local_batch.active
-                && !self.show_queue_popover)
+        if self.show_settings_overlay || self.bili_video_stage.open {
+            return false;
+        }
+        if self.show_lyrics_overlay {
+            return self.open_lyrics_context_menu_at(x, y);
+        }
+        if self.route == PageRoute::LocalMusic
+            && self.local_batch.active
+            && !self.show_queue_popover
         {
             return false;
         }
@@ -2764,6 +2767,46 @@ impl AppUi {
             }
             None => false,
         }
+    }
+
+    /// On the lyrics page a queue row opens its own menu, the lyrics and the empty space around
+    /// them the one behind "•••".
+    fn open_lyrics_context_menu_at(&mut self, x: f32, y: f32) -> bool {
+        let anchor = RectF::new(x, y, 1.0, 1.0);
+        let view = &self.lyrics_view;
+        let top = view.hit_zones.iter().rev().find(|z| z.rect.contains(x, y));
+        match top.map(|z| &z.action) {
+            Some(LyricsHitAction::JumpLyricsQueueIndex(i)) => {
+                let Some(track) = view.queue_tracks.get(*i).cloned() else {
+                    return false;
+                };
+                self.execute_action(UiAction::OpenTrackContextMenu { track, anchor });
+                if let Some(menu) = &mut self.context_menu {
+                    menu.from_lyrics = true;
+                }
+            }
+            None | Some(LyricsHitAction::SeekToSec(_) | LyricsHitAction::Swallow) => {
+                let line = top.and_then(|z| self.lyrics_line_text(z.line_idx?));
+                self.handle_lyrics_action(LyricsHitAction::OpenMoreMenu(anchor));
+                if let Some(menu) = &mut self.context_menu {
+                    menu.lyrics_line = line;
+                }
+            }
+            Some(_) => return false,
+        }
+        self.context_menu.is_some()
+    }
+
+    /// A line of the lyrics as the page shows it, with its translation below.
+    fn lyrics_line_text(&self, line: usize) -> Option<String> {
+        let line = self.current_lyrics.as_ref()?.lines.get(line)?;
+        let translation = line.translation.as_deref().map(str::trim).filter(|t| {
+            !t.is_empty() && self.lyrics_view.effective_show_translation()
+        });
+        Some(match translation {
+            Some(translation) => format!("{}\n{translation}", line.text.trim()),
+            None => line.text.trim().to_string(),
+        })
     }
 
     /// The current song as a list entry, for its menu.

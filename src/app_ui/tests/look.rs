@@ -3,7 +3,7 @@
 
 use super::*;
 
-const ALL_ICONS: [SfIcon; 77] = {
+const ALL_ICONS: [SfIcon; 78] = {
     use SfIcon::*;
     [
         House, Grid, Radio, Visualizer, Clock, Mic, Albums, MusicNote, PersonSquare,
@@ -15,7 +15,7 @@ const ALL_ICONS: [SfIcon; 77] = {
         MinimalMode, ExpandWindow, NetEaseCloud, UploadCloud, ListenTogetherPeople, Heartbeat,
         Comment, ThumbUp, ThumbUpFilled, ThumbDown, ThumbDownFilled, Coin, Sun, Moon,
         SparklesOutline, Monitor, Layers, SquareBox, Bell, Flame, BiliTv, PlaylistNote, Share,
-        Phonetic, Ruby, Headphones, AlignLeft, AlignCenter, AlignRight, Mail, Info,
+        Phonetic, Ruby, Copy, Headphones, AlignLeft, AlignCenter, AlignRight, Mail, Info,
     ]
 };
 

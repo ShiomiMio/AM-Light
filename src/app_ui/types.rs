@@ -113,6 +113,8 @@ pub struct ContextMenuState {
     pub from_lyrics: bool,
     /// The row of the queue it was opened on.
     pub queue_row: Option<usize>,
+    /// The line of lyrics under the pointer when the menu was opened.
+    pub lyrics_line: Option<String>,
     pub scroll_y: f32,
     pub max_scroll_y: f32,
     pub menu_rect: RectF,
@@ -146,6 +148,7 @@ impl ContextMenuState {
             lyrics_source_expanded: false,
             from_lyrics,
             queue_row: None,
+            lyrics_line: None,
             scroll_y: 0.0,
             max_scroll_y: 0.0,
             menu_rect: RectF::default(),
@@ -2098,6 +2101,7 @@ pub enum UiAction {
     ToggleAggressiveMemoryRelease,
     TogglePerfMonitorOverlay,
     ToggleLyricsBlurMode,
+    CopyLyrics(String),
     SetLyricsBackdropStyle(LyricsBackdropStyle),
     CycleLyricsBackdropStyle,
     ToggleLyricsAudioLink,

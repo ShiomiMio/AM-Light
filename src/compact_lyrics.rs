@@ -575,7 +575,9 @@ impl LyricsViewState {
                 };
                 let on = if always_plate { 0.21 } else { 0.0 };
                 let plate = fx.plate_alpha(ctl, 0.12, 0.21, 0.32).max(on);
-                if plate > 0.004 {
+                if ctl == LyricsControl::WinClose {
+                    fx.draw_close_plate(r, rect, sa);
+                } else if plate > 0.004 {
                     r.fill_rounded_rect(rect, rect.h * 0.5, white.with_alpha(plate * sa));
                 }
                 let size = size * fx.glyph_scale(ctl);
