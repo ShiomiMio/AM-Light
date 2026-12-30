@@ -257,19 +257,24 @@ mod tests {
             UiSurfaceStyle::LiquidGlass,
             UiSurfaceStyle::Solid,
         ] {
-            for route in [
-                PageRoute::LocalMusic,
-                PageRoute::LibSongs,
-                PageRoute::Settings,
-                PageRoute::Home,
+            for (route, queue_open) in [
+                (PageRoute::LocalMusic, false),
+                (PageRoute::LocalMusic, true),
+                (PageRoute::LibSongs, false),
+                (PageRoute::Settings, false),
+                (PageRoute::Settings, true),
+                (PageRoute::Home, false),
             ] {
-                let what = format!("{style:?} {route:?}");
+                let what = format!("{style:?} {route:?} queue: {queue_open}");
                 let mut ui = playing_ui(route, style);
+                ui.test_base_queue = Some(ui.lib_songs.clone());
+                ui.show_queue_popover = queue_open;
                 for _ in 0..120 {
                     frame(&mut ui, &mut r, None);
                 }
                 assert!(ui.fits_live_tick(), "{what}: page should be at rest");
                 frame(&mut ui, &mut r, None);
+                assert_eq!(ui.queue_popover_visible(), queue_open, "{what}");
                 let plain = pixels(&r);
 
                 frame(&mut ui, &mut r, Some(true));
@@ -327,6 +332,8 @@ mod tests {
         expect(&mut ui, &mut r, true, 0, "at rest again");
         ui.mouse_pos = (700.0, 500.0);
         expect(&mut ui, &mut r, true, 1, "the pointer moved");
+        ui.show_queue_popover = true;
+        expect(&mut ui, &mut r, true, 1, "the queue opens");
         ui.set_banner("x".to_string(), false);
         expect(&mut ui, &mut r, true, 1, "a banner is open");
         drop(ui);

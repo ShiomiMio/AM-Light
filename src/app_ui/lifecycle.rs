@@ -4468,11 +4468,12 @@ impl AppUi {
     }
 
     pub(in crate::app_ui) fn has_any_visible_overlay_or_closing(&self) -> bool {
+        self.queue_popover_visible() || self.has_visible_overlay_besides_queue()
+    }
+
+    pub(in crate::app_ui) fn has_visible_overlay_besides_queue(&self) -> bool {
         self.show_settings_overlay
             || self.settings_overlay_open_t > 0.012
-            || self.show_queue_popover
-            || self.queue_popover_open_spring.value > 0.012
-            || self.queue_popover_anim_t > 0.008
             || self.show_more_popover
             || self.more_popover_open_spring.value > 0.012
             || self.more_popover_anim_t > 0.008

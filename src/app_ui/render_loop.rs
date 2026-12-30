@@ -2163,10 +2163,13 @@ impl AppUi {
         } else {
             Theme::bg_primary()
         };
+        let queue_place = queue_popover::queue_popover_place(content_area);
+        let queue_zone = self.queue_live_zone(queue_place);
         let live_fit = live_hint.is_some()
             && !compact
             && lyr_open_t <= 0.004
-            && !has_overlay_popup
+            && (!has_overlay_popup
+                || (queue_zone.is_some() && !self.has_visible_overlay_besides_queue()))
             && !r.has_active_artwork_fade()
             && self.fits_live_tick();
         if live_fit && live_hint == Some(true) {
@@ -2200,15 +2203,18 @@ impl AppUi {
         if live_fit {
             // Above the list there is the top bar, below it the player bar with its blurred edge.
             let list_bottom = mini_pill.y - 24.0;
-            r.begin_live_collect(vec![
-                RectF::new(0.0, 0.0, sb_layout_w, win_h),
-                RectF::new(
-                    content_area.x,
-                    TOP_BAR_GUARD_H + 8.0,
-                    content_area.w,
-                    (list_bottom - TOP_BAR_GUARD_H - 8.0).max(0.0),
-                ),
-            ]);
+            let mut page = RectF::new(
+                content_area.x,
+                TOP_BAR_GUARD_H + 8.0,
+                content_area.w,
+                (list_bottom - TOP_BAR_GUARD_H - 8.0).max(0.0),
+            );
+            if queue_zone.is_some() {
+                // The page left of the popover and its shadow.
+                page.w = (queue_place.x - 48.0 - page.x).max(0.0);
+            }
+            let sidebar = RectF::new(0.0, 0.0, sb_layout_w, win_h);
+            r.begin_live_collect([sidebar, page].into_iter().chain(queue_zone).collect());
         }
         self.live.progress = None;
         self.hit_regions.clear();
