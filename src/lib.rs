@@ -4163,19 +4163,6 @@ mod win_app {
                 LRESULT(0)
             }
 
-            WM_APP_TRAY_TOGGLE_WINDOW => {
-                let is_shown = IsWindowVisible(hwnd).as_bool()
-                    && !IsIconic(hwnd).as_bool()
-                    && !win_compat::is_window_cloaked(hwnd);
-                if is_shown {
-                    hide_window_to_tray(hwnd);
-                } else {
-                    restore_and_focus_window(hwnd);
-                }
-                LRESULT(0)
-            }
-
-            WM_APP_TRAY_POPUP_CLOSED => {
             // The sender waits, so the files are only noted here.
             WM_COPYDATA => {
                 let Some(files) = instance::received_files(lparam) else {
@@ -4198,6 +4185,19 @@ mod win_app {
                 LRESULT(0)
             }
 
+            WM_APP_TRAY_TOGGLE_WINDOW => {
+                let is_shown = IsWindowVisible(hwnd).as_bool()
+                    && !IsIconic(hwnd).as_bool()
+                    && !win_compat::is_window_cloaked(hwnd);
+                if is_shown {
+                    hide_window_to_tray(hwnd);
+                } else {
+                    restore_and_focus_window(hwnd);
+                }
+                LRESULT(0)
+            }
+
+            WM_APP_TRAY_POPUP_CLOSED => {
                 // It may be open again by the time this arrives.
                 let open_again = WIN_CTX.with(|cell| {
                     cell.try_borrow().is_ok_and(|b| {
@@ -4388,18 +4388,24 @@ mod win_app {
 
             WM_ENDSESSION if wparam.0 != 0 => {
                 // Windows is shutting down and ends the process right after this.
+                instance::mark_closing(hwnd);
                 WIN_CTX.with(|cell| {
                     if let Ok(mut borrow) = cell.try_borrow_mut() {
                         if let Some(ctx) = borrow.as_mut() {
+                            ctx.ui.save_queue_on_exit();
                             ctx.ui.flush_pending_disk_writes_sync();
                             ctx.ui.report_last_play();
                         }
                     }
                 });
+                // Windows would keep sending all sound to the other device after the next start.
+                binaural_dsp::shutdown_binaural_cleanly();
+                crate::plugins::mark_clean_shutdown();
                 LRESULT(0)
             }
 
             WM_DESTROY => {
+                instance::mark_closing(hwnd);
                 settings::close();
                 crate::logger::info("window", "WM_DESTROY received, shutting down");
                 watchdog::stop_ui_watchdog();
@@ -4418,7 +4424,6 @@ mod win_app {
                             ctx.tray_tooltip_gate.reset();
                             ctx.tray_retry.reset();
                             ctx.tray_icon.destroy_if_owned();
-                instance::mark_closing(hwnd);
                             ctx.tray_menu = None;
                             ll_to_stop = Some(std::mem::take(&mut ctx.hotkey_ll_fallback));
                             ctx.ui.abort_background_tasks_on_exit();
@@ -4844,6 +4849,7 @@ mod win_app {
             ui.is_window_focused = GetForegroundWindow() == hwnd;
             ui.is_window_minimized = IsIconic(hwnd).as_bool();
             ui.start_startup_tasks();
+            ui.open_files(files);
 
             let taskbar_created_msg = RegisterWindowMessageW(w!("TaskbarCreated"));
             if taskbar_created_msg != 0 {
@@ -4853,6 +4859,8 @@ mod win_app {
             // Allow single-instance activation and Explorer tray callbacks across UIPI/UAC boundaries.
             let _ = win_compat::allow_window_message_uipi(hwnd, WM_APP_TRAY_RESTORE_WINDOW);
             let _ = win_compat::allow_window_message_uipi(hwnd, WM_TRAYICON);
+            let _ = win_compat::allow_window_message_uipi(hwnd, WM_COPYDATA);
+            crate::taskbar_buttons::allow_messages(hwnd);
             WIN_CTX.with(|cell| {
                 *cell.borrow_mut() = Some(WindowContext {
                     renderer,
@@ -4862,7 +4870,6 @@ mod win_app {
                     last_cloak_check: Instant::now(),
                     concealed: false,
                     in_sizemove: false,
-            ui.open_files(files);
                     last_modal_render: Instant::now(),
                     high_surrogate: None,
                     ime_attached: true,
@@ -4872,8 +4879,6 @@ mod win_app {
                     monitor_phys_size: init_mon_phys,
                     force_mon_refresh: false,
                     mouse_leave_tracked: false,
-            let _ = win_compat::allow_window_message_uipi(hwnd, WM_COPYDATA);
-            crate::taskbar_buttons::allow_messages(hwnd);
                     nc_mouse_leave_tracked: false,
                     cursor_arrow: cursor,
                     cursor_hand,
@@ -5443,6 +5448,7 @@ mod tray_tests {
             WM_APP_SYNC_WINDOW_THEME,
             WM_APP_SYNC_GLOBAL_HOTKEYS,
             crate::app_ui::WM_APP_SETTINGS_WINDOW,
+            crate::app_ui::WM_APP_OPEN_FILES,
             crate::app_ui::WM_APP_PERF_MONITOR_CMD,
             WM_APP_GLOBAL_HOTKEY_FALLBACK,
             WM_APP_DESKTOP_LYRICS_CMD,
@@ -5461,7 +5467,6 @@ mod tray_tests {
         assert_eq!(WM_APP_SYNC_FULLSCREEN_WINDOW, 0x8020);
     }
 
-            crate::app_ui::WM_APP_OPEN_FILES,
     #[test]
     fn physical_size_from_monitor_rect_handles_standard_multi_monitor_and_fallbacks() {
         use crate::physical_size_from_monitor_rect;
