@@ -482,7 +482,7 @@ fn bili_favourites_detail_page_loads_past_the_first_batch() {
     });
 }
 
-fn synthetic_video_frame_bgra(width: u32, height: u32, palette_kind: u8) -> Vec<u8> {
+pub(super) fn synthetic_video_frame_bgra(width: u32, height: u32, palette_kind: u8) -> Vec<u8> {
     let mut out = vec![0u8; (width * height * 4) as usize];
     for y in 0..height {
         let fy = y as f32 / height.max(1) as f32;
@@ -556,7 +556,7 @@ fn encode_bgra_bmp(width: u32, height: u32, bgra: &[u8]) -> Vec<u8> {
     out
 }
 
-fn synthetic_emote_bmp(pink_style: bool) -> Vec<u8> {
+pub(super) fn synthetic_emote_bmp(pink_style: bool) -> Vec<u8> {
     let sz = 32u32;
     let mut bgra = vec![0u8; (sz * sz * 4) as usize];
     let c = sz as f32 * 0.5;
@@ -597,10 +597,10 @@ fn synthetic_emote_bmp(pink_style: bool) -> Vec<u8> {
     encode_bgra_bmp(sz, sz, &bgra)
 }
 
-const TEST_EMOTE_DOGE_URL: &str = "https://test.local/bili_emote/doge.bmp";
-const TEST_EMOTE_ZAN_URL: &str = "https://test.local/bili_emote/zan.bmp";
+pub(super) const TEST_EMOTE_DOGE_URL: &str = "https://test.local/bili_emote/doge.bmp";
+pub(super) const TEST_EMOTE_ZAN_URL: &str = "https://test.local/bili_emote/zan.bmp";
 
-fn sample_rich_bili_comments() -> Vec<crate::comments::SongCommentItem> {
+pub(super) fn sample_rich_bili_comments() -> Vec<crate::comments::SongCommentItem> {
     use crate::comments::{CommentEmote, CommentJumpLink, SongCommentItem};
     vec![
         SongCommentItem {
@@ -690,7 +690,7 @@ fn sample_rich_bili_comments() -> Vec<crate::comments::SongCommentItem> {
     ]
 }
 
-fn sample_rich_page_info(video_w: u32, video_h: u32) -> BiliVideoPageInfo {
+pub(super) fn sample_rich_page_info(video_w: u32, video_h: u32) -> BiliVideoPageInfo {
     BiliVideoPageInfo {
         bvid: BVID.to_string(),
         aid: 170001,
@@ -900,7 +900,7 @@ fn bili_av_startup_sync_gate_and_up_page_close() {
     assert!(ui.bili_video_stage.pending_release_tex, "GPU video texture must be released");
 }
 
-fn sample_dense_danmaku_48(base_sec: f64) -> Vec<crate::bili_danmaku::DanmakuItem> {
+pub(super) fn sample_dense_danmaku_48(base_sec: f64) -> Vec<crate::bili_danmaku::DanmakuItem> {
     use crate::bili_danmaku::{DanmakuItem, DanmakuMode};
     let phrases = [
         "前方高能预警！！原声母带太顶了",
