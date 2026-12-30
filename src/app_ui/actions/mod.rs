@@ -1062,6 +1062,7 @@ impl AppUi {
             }
             UiAction::OpenDownloadsFolder => {
                 let tx = self.tx.clone();
+                let hwnd = self.wake_hwnd;
                 self.rt.spawn(async move {
                     let res = tokio::task::spawn_blocking(|| {
                         let hint = am_agent::get_cached_library_url();
@@ -1070,6 +1071,7 @@ impl AppUi {
                     .await;
                     if let Ok(Err(e)) = res {
                         let _ = tx.send(AsyncMsg::BannerError(e));
+                        Self::post_ui_wake(hwnd);
                     }
                 });
             }
@@ -1464,12 +1466,14 @@ impl AppUi {
             UiAction::TogglePauseDownloads(pause) => {
                 self.downloads_paused = pause;
                 let tx = self.tx.clone();
+                let hwnd = self.wake_hwnd;
                 self.rt.spawn(async move {
                     if let Ok(Err(e)) =
                         tokio::task::spawn_blocking(move || am_agent::control_downloads_queue(pause))
                             .await
                     {
                         let _ = tx.send(AsyncMsg::BannerError(e));
+                        Self::post_ui_wake(hwnd);
                     }
                 });
             }
