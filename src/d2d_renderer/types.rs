@@ -1823,6 +1823,12 @@ pub struct CachedArtwork {
     pub last_used: Cell<u64>,
 }
 
+impl CachedArtwork {
+    pub(in crate::d2d_renderer) fn gpu_bytes(&self) -> u64 {
+        self.width as u64 * self.height as u64 * 4
+    }
+}
+
 /// A row of a text layout, from `top` to `bottom`, that is drawn `dy` lower than the layout has it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RowShift {

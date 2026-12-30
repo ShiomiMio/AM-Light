@@ -2994,31 +2994,9 @@ impl D2DRenderer {
     /// and optionally trims the Win32 process working set when「增强内存释放」is enabled.
     pub fn perform_aggressive_memory_trim(&mut self, keep_lyrics_caches: bool) {
         let max_thumbs = if self.aggressive_memory_release { 84 } else { 220 };
-        while self.thumb_cache.len() > max_thumbs {
-            if let Some(old) = self
-                .thumb_cache
-                .iter()
-                .min_by_key(|(_, v)| v.last_used.get())
-                .map(|(k, _)| k.clone())
-            {
-                self.thumb_cache.remove(&old);
-            } else {
-                break;
-            }
-        }
+        trim_artwork_cache(&mut self.thumb_cache, max_thumbs, u64::MAX);
         let max_heroes = if self.aggressive_memory_release { 8 } else { 24 };
-        while self.hero_cache.len() > max_heroes {
-            if let Some(old) = self
-                .hero_cache
-                .iter()
-                .min_by_key(|(_, v)| v.last_used.get())
-                .map(|(k, _)| k.clone())
-            {
-                self.hero_cache.remove(&old);
-            } else {
-                break;
-            }
-        }
+        trim_artwork_cache(&mut self.hero_cache, max_heroes, MAX_HERO_CACHE_BYTES);
         let max_layouts = if self.aggressive_memory_release { 220 } else { 1024 };
         self.text_layout_cache.trim_to(max_layouts);
         self.marquee_layout_cache.trim_to(16);
@@ -3107,31 +3085,9 @@ impl D2DRenderer {
     /// or `SetProcessWorkingSetSize()`.
     pub fn trim_gpu_caches_lightweight(&mut self) {
         let max_thumbs = 48usize;
-        while self.thumb_cache.len() > max_thumbs {
-            if let Some(old) = self
-                .thumb_cache
-                .iter()
-                .min_by_key(|(_, v)| v.last_used.get())
-                .map(|(k, _)| k.clone())
-            {
-                self.thumb_cache.remove(&old);
-            } else {
-                break;
-            }
-        }
+        trim_artwork_cache(&mut self.thumb_cache, max_thumbs, u64::MAX);
         let max_heroes = 4usize;
-        while self.hero_cache.len() > max_heroes {
-            if let Some(old) = self
-                .hero_cache
-                .iter()
-                .min_by_key(|(_, v)| v.last_used.get())
-                .map(|(k, _)| k.clone())
-            {
-                self.hero_cache.remove(&old);
-            } else {
-                break;
-            }
-        }
+        trim_artwork_cache(&mut self.hero_cache, max_heroes, MAX_HERO_CACHE_BYTES);
         let recent_cutoff = self.motion_lru_clock.saturating_sub(4);
         self.motion_textures
             .retain(|_, entry| entry.last_used_frame >= recent_cutoff);
