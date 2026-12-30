@@ -736,6 +736,7 @@ impl AppUi {
         let mut tx = row.x;
         for tab in [CommentSortTab::Hot, CommentSortTab::Latest] {
             let label = tab_label(tab, self.comments_modal.tab_total(tab));
+            let label = crate::i18n::translate_ui_text(&label);
             let active = tab == self.comments_modal.tab;
             let weight = if active { 650 } else { 450 };
             let tw = r.measure_single_line_text_width(&label, 14.5, weight).ceil();
