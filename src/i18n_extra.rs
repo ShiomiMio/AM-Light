@@ -18,6 +18,7 @@ type Row = (&'static str, [&'static str; 4]);
 #[rustfmt::skip]
 static ROWS: &[Row] = &[
     // Album, playlist and artist pages, round 2.
+    ("在播放列表中查找", ["在播放列表中尋找", "Find in Playlist", "プレイリスト内を検索", "플레이리스트에서 찾기"]),
     ("更多 {} 的作品", ["更多 {} 的作品", "More By {}", "{}のその他の作品", "{}의 다른 앨범"]),
     ("碟片 {n}", ["光碟 {}", "Disc {}", "ディスク{}", "디스크 {}"]),
     ("{n} 首歌曲 · {n} 分钟", ["{} 首歌曲 · {} 分鐘", "{} songs, {} min", "{}曲・{}分", "{}곡 · {}분"]),

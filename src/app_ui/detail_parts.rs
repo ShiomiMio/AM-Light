@@ -142,11 +142,15 @@ impl DetailAbout {
 pub struct DetailPageUi {
     pub about: DetailAbout,
     page: String,
-    left: Vec<(String, bool, bool)>,
+    left: Vec<(String, bool, bool, String)>,
     pub desc_open: bool,
     /// `0` = three lines, `1` = the whole description.
     pub desc_spring: lyrics::Spring1D,
     pub all_top_songs: bool,
+    /// What the songs of a playlist are narrowed down to. Empty = all of them.
+    pub filter: String,
+    pub filter_focused: bool,
+    pub filter_rect: RectF,
     /// Bottom of the title in the header, measured from the top of the page.
     pub title_end: f32,
     /// Top of the first row at scroll position 0, and the width of the list.
@@ -162,6 +166,9 @@ impl Default for DetailPageUi {
             desc_open: false,
             desc_spring: lyrics::Spring1D::paced(0.0, pace::PANEL),
             all_top_songs: false,
+            filter: String::new(),
+            filter_focused: false,
+            filter_rect: RectF::default(),
             title_end: 60.0,
             rows: (0.0, 0.0),
         }
@@ -176,14 +183,17 @@ impl DetailPageUi {
         }
         let old = std::mem::replace(&mut self.page, id.to_string());
         self.left.retain(|(p, ..)| *p != old);
-        if self.desc_open || self.all_top_songs {
-            self.left.push((old, self.desc_open, self.all_top_songs));
+        let filter = std::mem::take(&mut self.filter);
+        self.filter_focused = false;
+        if self.desc_open || self.all_top_songs || !filter.is_empty() {
+            self.left.push((old, self.desc_open, self.all_top_songs, filter));
             if self.left.len() > 8 {
                 self.left.remove(0);
             }
         }
         let kept = self.left.iter().find(|(p, ..)| p == id);
-        (self.desc_open, self.all_top_songs) = kept.map_or((false, false), |&(_, d, s)| (d, s));
+        (self.desc_open, self.all_top_songs, self.filter) =
+            kept.map_or_else(Default::default, |(_, d, s, f)| (*d, *s, f.clone()));
         self.desc_spring.snap(if self.desc_open { 1.0 } else { 0.0 });
     }
 
@@ -206,6 +216,7 @@ impl DetailPageUi {
         use std::hash::Hash;
         self.desc_spring.value.to_bits().hash(h);
         self.all_top_songs.hash(h);
+        self.filter_focused.hash(h);
     }
 }
 
@@ -825,6 +836,78 @@ impl AppUi {
             action: UiAction::ToggleDetailDescription,
         });
         rect.bottom()
+    }
+
+    pub(in crate::app_ui) fn detail_filter_focused(&self) -> bool {
+        self.detail_ui.filter_focused && matches!(self.route, PageRoute::ContainerDetail { .. })
+    }
+
+    /// Long playlists have a field to find a song in them. Bilibili folders load page by page, so it
+    /// would miss some there.
+    pub(in crate::app_ui) fn has_detail_filter(&self, detail: &ContainerDetailData) -> bool {
+        !self.detail_ui.filter.is_empty()
+            || (detail.tracks.len() > 12
+                && !detail.kind.contains("album")
+                && !is_artist_media_kind(&detail.kind)
+                && self.settings.playback_backend != PlaybackBackend::Bilibili)
+    }
+
+    pub(in crate::app_ui) fn draw_detail_filter(&mut self, r: &mut D2DRenderer, rect: RectF) {
+        self.detail_ui.filter_rect = rect;
+        let focused = self.detail_ui.filter_focused;
+        let has_text = !self.detail_ui.filter.is_empty();
+        let hov = self.mouse_pos.1 >= TOP_BAR_GUARD_H
+            && rect.contains(self.mouse_pos.0, self.mouse_pos.1);
+        let flat = self.glass_off() || !self.settings.search_bar_glass_enabled;
+        let focus_t = if focused { 1.0 } else { 0.0 };
+        r.draw_liquid_glass_input_field(
+            rect,
+            rect.h * 0.5,
+            GlassBtnVariant::Subtle,
+            hov,
+            self.mouse_pos,
+            flat,
+            focus_t,
+            1.0 + 0.35 * focus_t,
+        );
+        // White on a white page.
+        if !focused && Theme::is_light() {
+            r.stroke_rounded_rect(rect, rect.h * 0.5, Theme::separator(), 1.0);
+        }
+        let icon = RectF::new(rect.x + 12.0, rect.center_y() - 6.5, 13.0, 13.0);
+        let ink = if focused { Theme::text_primary() } else { Theme::text_secondary() };
+        r.draw_icon(SfIcon::Search, icon, ink);
+        let text_w = rect.w - if has_text { 62.0 } else { 44.0 };
+        let text_r = RectF::new(rect.x + 31.0, rect.y, text_w.max(24.0), rect.h);
+        if !has_text && !focused {
+            let ink = Theme::text_secondary();
+            r.draw_text("在播放列表中查找", text_r, 12.8, 400, ink, TextAlign::Left, true, false);
+        }
+        self.hit_regions.push(HitRegion { rect, action: UiAction::FocusDetailFilter });
+        if focused {
+            let style = FieldTextStyle {
+                size: 12.8,
+                weight: 500,
+                color: Theme::text_primary(),
+                accent: Theme::accent(),
+                mono: false,
+            };
+            self.draw_focused_text_field(r, TextFieldId::DetailFilter, text_r, style);
+        } else if has_text {
+            let ink = Theme::text_primary();
+            r.draw_text_raw(&self.detail_ui.filter, text_r, 12.8, 500, ink, TextAlign::Left, true, false);
+        }
+        if has_text {
+            let hit = RectF::new(rect.right() - 30.0, rect.y, 30.0, rect.h);
+            let over = hov && hit.contains(self.mouse_pos.0, self.mouse_pos.1);
+            let ink = if over { Theme::text_primary() } else { Theme::text_secondary() };
+            r.draw_icon(
+                SfIcon::WinClose,
+                RectF::new(hit.center_x() - 6.5, hit.center_y() - 5.0, 10.0, 10.0),
+                ink,
+            );
+            self.hit_regions.push(HitRegion { rect: hit, action: UiAction::ClearDetailFilter });
+        }
     }
 
     /// Clickable column titles above a playlist. Returns the top of the first row.

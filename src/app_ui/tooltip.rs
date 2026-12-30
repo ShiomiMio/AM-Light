@@ -379,7 +379,9 @@ impl AppUi {
             UiAction::ToggleSidebarEdit => ("编辑侧栏", ""),
             UiAction::RefreshPlaylistsManual => ("刷新播放列表", ""),
             UiAction::ReopenPlaylistTransferModal => ("查看复制进度", ""),
-            UiAction::ClearSearch | UiAction::ClearLocalFilter => ("清除", ""),
+            UiAction::ClearSearch | UiAction::ClearLocalFilter | UiAction::ClearDetailFilter => {
+                ("清除", "")
+            }
             UiAction::ToggleMinimalMode if self.minimal_mode => ("退出极简模式", "Ctrl+M"),
             UiAction::ToggleMinimalMode => ("极简模式", "Ctrl+M"),
             UiAction::ToggleFullscreen => self.tip_fullscreen(),

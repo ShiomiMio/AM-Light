@@ -687,6 +687,13 @@ impl AppUi {
             }
             return self.text_field_char(TextFieldId::LocalFilter, ch);
         }
+        if self.detail_filter_focused() {
+            if ch == '\u{1b}' || ch == '\r' || ch == '\n' {
+                self.detail_ui.filter_focused = false;
+                return true;
+            }
+            return self.text_field_char(TextFieldId::DetailFilter, ch);
+        }
         if self.bili_video_stage.open && self.bili_video_stage.confirm.is_some() {
             return true;
         }
@@ -904,6 +911,10 @@ impl AppUi {
         }
         if self.route == PageRoute::LocalMusic && self.local_filter_focused {
             self.text_field_paste(TextFieldId::LocalFilter, &clean);
+            return true;
+        }
+        if self.detail_filter_focused() {
+            self.text_field_paste(TextFieldId::DetailFilter, &clean);
             return true;
         }
         if self.handle_plugin_paste_text(&clean) {
@@ -1722,6 +1733,7 @@ impl AppUi {
         let was_tok = self.token_box_focused;
         let was_nas = self.nas_editor.focused_field;
         let was_local_filter = self.local_filter_focused;
+        let was_detail_filter = self.detail_ui.filter_focused;
         let was_cs_url = self.custom_source_ui.url_focused;
         let was_dm = self.bili_video_stage.danmaku_focused;
         let was_dm_block = self.bili_video_stage.dm_block_focused;
@@ -1731,6 +1743,9 @@ impl AppUi {
             self.route == PageRoute::Settings && self.token_box_rect.contains(x, y);
         self.local_filter_focused =
             self.route == PageRoute::LocalMusic && self.local_filter_rect.contains(x, y);
+        self.detail_ui.filter_focused = matches!(self.route, PageRoute::ContainerDetail { .. })
+            && y >= TOP_BAR_GUARD_H
+            && self.detail_ui.filter_rect.contains(x, y);
         self.custom_source_ui.url_focused = self.custom_source_url_box_shown()
             && self.custom_source_ui.url_box_rect.w > 10.0
             && self.custom_source_ui.url_box_rect.contains(x, y);
@@ -1758,6 +1773,7 @@ impl AppUi {
             || was_tok != self.token_box_focused
             || was_nas != self.nas_editor.focused_field
             || was_local_filter != self.local_filter_focused
+            || was_detail_filter != self.detail_ui.filter_focused
             || was_cs_url != self.custom_source_ui.url_focused
             || plugin_focus_changed
             || was_dm != self.bili_video_stage.danmaku_focused
@@ -3489,6 +3505,14 @@ impl AppUi {
                 return true;
             }
             self.local_filter_focused = false;
+            return true;
+        }
+        if self.detail_filter_focused() {
+            if !self.detail_ui.filter.is_empty() {
+                self.execute_action(UiAction::ClearDetailFilter);
+                return true;
+            }
+            self.detail_ui.filter_focused = false;
             return true;
         }
         if self.cancel_plugin_input() {

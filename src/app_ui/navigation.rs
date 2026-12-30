@@ -3101,6 +3101,7 @@ impl AppUi {
         } else if record_history && next == PageRoute::Settings {
             self.settings_nav.reset_to_root_instant();
         }
+        self.detail_ui.filter_focused = false;
         if next != PageRoute::LocalMusic {
             self.local_filter_focused = false;
             self.local_more_menu_open = false;

@@ -331,6 +331,7 @@ impl AppUi {
         self.search_box_rect = RectF::default();
         self.local_filter_rect = RectF::default();
         self.detail_desc_rect = RectF::default();
+        self.detail_ui.filter_rect = RectF::default();
         self.detail_desc_max_scroll_y = 0.0;
         self.alpha_index.visible = false;
         let loading = self.is_showing_loading_skeleton()
@@ -1537,6 +1538,7 @@ impl AppUi {
         self.last_detail_hb_pill_layout = None;
 
         let hybrid_arc_opt = if self.detail_sort_mode != DetailSortMode::default()
+            || !self.detail_ui.filter.is_empty()
             || (self.settings.playback_backend.is_apple_music()
                 && (am_import::is_virtual_playlist_id(&detail.id)
                     || detail.kind == "am-virtual-playlist"
@@ -1599,13 +1601,22 @@ impl AppUi {
             // An artist without top songs still has albums below.
             if is_artist {
                 y
+            } else if !self.detail_ui.filter.is_empty() && !detail.tracks.is_empty() {
+                let state = EmptyState {
+                    icon: SfIcon::Search,
+                    title: "没有匹配的歌曲",
+                    body: "请检查拼写，或换个关键词。",
+                    actions: vec![("清除筛选", UiAction::ClearDetailFilter)],
+                    accent: Theme::accent(),
+                };
+                self.draw_empty_state(r, x0, y + 20.0, w, state) + 20.0
             } else {
                 Self::draw_empty_tracks(r, detail.kind.contains("playlist"), x0, y, w)
             }
         } else if is_artist {
             self.draw_top_songs(r, hybrid_tracks, x0, y + 14.0, w, &row_style)
         } else {
-            if !is_album && hybrid_tracks.len() > 1 {
+            if !is_album && detail.tracks.len() > 1 {
                 let cols = row_style.columns(w, self.lists_quick_button(hybrid_tracks));
                 tracks_top_y = self.draw_sort_header(r, x0, y, w, &cols);
             }
@@ -2281,11 +2292,22 @@ impl AppUi {
             action: UiAction::OpenDetailContextMenu { anchor: more_btn },
         });
 
+        let has_filter = self.has_detail_filter(detail);
+        let beside = row_max_x - more_btn.right() - 24.0;
+        let filter_in_row = !col.centred && beside >= 150.0;
+        if has_filter && filter_in_row {
+            let fw = beside.min(230.0);
+            self.draw_detail_filter(r, RectF::new(row_max_x - fw, btn_y + 5.0, fw, 32.0));
+        }
         let mut hero_bottom = art_rect.bottom().max(btn_y + 42.0);
         if col.centred && !detail.description.is_empty() {
             let desc_y = hero_bottom + 16.0;
             hero_bottom =
                 self.draw_hero_description(r, &detail.description, col.x, desc_y, col.w, 62.0);
+        }
+        if has_filter && !filter_in_row {
+            self.draw_detail_filter(r, RectF::new(x0, hero_bottom + 16.0, w, 34.0));
+            hero_bottom += 50.0;
         }
         let sep_y = hero_bottom + if col.centred { 16.0 } else { 26.0 };
         r.draw_line(x0, sep_y, x0 + w, sep_y, Theme::separator(), 1.0);
@@ -2325,7 +2347,8 @@ impl AppUi {
             win_h + 560.0
         };
 
-        if matches!(source, TrackListSource::DetailTracks) {
+        // It knows only the whole list.
+        if matches!(source, TrackListSource::DetailTracks) && self.detail_ui.filter.is_empty() {
             if let Some(diff) = self.playlist_diff_anim.take() {
                 let out_y = self.draw_playlist_diff(r, x0, y, w, &diff, source, style, pre_top, pre_bot);
                 self.playlist_diff_anim = Some(diff);

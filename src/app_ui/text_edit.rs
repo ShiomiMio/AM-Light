@@ -193,6 +193,7 @@ impl<'a> TextEdit<'a> {
 pub(in crate::app_ui) enum TextFieldId {
     SettingsSearch,
     LocalFilter,
+    DetailFilter,
     Proxy(NetworkProxyTarget),
     Nas(u8),
     CustomSourceUrl,
@@ -204,7 +205,7 @@ pub(in crate::app_ui) enum TextFieldId {
 impl TextFieldId {
     fn max_len(self) -> usize {
         match self {
-            Self::SettingsSearch | Self::LocalFilter => 256,
+            Self::SettingsSearch | Self::LocalFilter | Self::DetailFilter => 256,
             Self::Proxy(_) => 512,
             Self::Nas(_) | Self::CustomSourceUrl => 1024,
             Self::Danmaku => bilibili_api::BILI_DANMAKU_MAX_CHARS,
@@ -495,6 +496,9 @@ impl AppUi {
         if self.route == PageRoute::LocalMusic && self.local_filter_focused {
             return Some(TextFieldId::LocalFilter);
         }
+        if self.detail_filter_focused() {
+            return Some(TextFieldId::DetailFilter);
+        }
         if self.bili_video_stage.open
             && self.bili_video_stage.active_popover == Some(BiliVideoPopover::DanmakuSettings)
             && self.bili_video_stage.dm_block_focused
@@ -531,6 +535,7 @@ impl AppUi {
             TextFieldId::Nas(1) => &mut self.nas_editor.username,
             TextFieldId::Nas(2) => &mut self.nas_editor.password,
             TextFieldId::LocalFilter => &mut self.local_filter_query,
+            TextFieldId::DetailFilter => &mut self.detail_ui.filter,
             TextFieldId::Danmaku => &mut self.bili_video_stage.danmaku_input,
             TextFieldId::PlaylistName => self.local_playlist_dialog.as_mut()?.name_mut(),
             TextFieldId::DanmakuBlocklistInput => &mut self.bili_video_stage.dm_block_input,
@@ -542,6 +547,9 @@ impl AppUi {
     fn after_text_field_edit(&mut self, id: TextFieldId, edited: bool) {
         if edited && id == TextFieldId::LocalFilter {
             self.local_lib_rev = self.local_lib_rev.wrapping_add(1);
+        }
+        if edited && id == TextFieldId::DetailFilter {
+            self.detail_data_rev = self.detail_data_rev.wrapping_add(1);
         }
     }
 

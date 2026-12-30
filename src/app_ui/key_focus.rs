@@ -1176,6 +1176,9 @@ impl AppUi {
         } else if self.route == PageRoute::LocalMusic && self.local_filter_focused {
             self.local_filter_focused = false;
             self.local_filter_rect
+        } else if self.detail_filter_focused() {
+            self.detail_ui.filter_focused = false;
+            self.detail_ui.filter_rect
         } else if self.bili_video_stage.open && self.bili_video_stage.danmaku_focused {
             self.bili_video_stage.danmaku_focused = false;
             self.bili_video_stage.danmaku_input_rect

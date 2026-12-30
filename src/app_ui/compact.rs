@@ -31,6 +31,7 @@ impl AppUi {
         self.local_master_rect = RectF::default();
         self.local_filter_rect = RectF::default();
         self.detail_desc_rect = RectF::default();
+        self.detail_ui.filter_rect = RectF::default();
         self.detail_desc_max_scroll_y = 0.0;
         self.last_visible_playing_row_rect = None;
         self.last_detail_hero_rect = None;

@@ -119,6 +119,22 @@ const SCENES: &[(&str, SceneFn)] = &[
         s.frames(4);
         s.hover(|a| matches!(a, UiAction::PlayTrackList { index: 2, .. }));
     }),
+    ("playlist_filter", |s| {
+        s.playlist();
+        s.frames(2);
+        s.ui.execute_action(UiAction::FocusDetailFilter);
+        "lin".chars().for_each(|c| {
+            s.ui.on_char_input(c);
+        });
+    }),
+    ("playlist_filter_none", |s| {
+        s.playlist();
+        s.frames(2);
+        s.ui.execute_action(UiAction::FocusDetailFilter);
+        "lin zz".chars().for_each(|c| {
+            s.ui.on_char_input(c);
+        });
+    }),
     ("playlist_empty", |s| {
         s.playlist();
         let data = s.ui.detail_data.as_mut().unwrap();

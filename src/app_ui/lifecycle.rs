@@ -6303,6 +6303,7 @@ pub(in crate::app_ui) fn is_text_field_action(action: &UiAction) -> bool {
     matches!(
         action,
         UiAction::FocusLocalFilter
+            | UiAction::FocusDetailFilter
             | UiAction::FocusBiliDanmakuInput
             | UiAction::FocusTokenBox
             | UiAction::FocusNasField(_)
