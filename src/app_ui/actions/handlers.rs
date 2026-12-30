@@ -255,6 +255,7 @@ impl AppUi {
             if self.is_aggressive_memory_trim_enabled() {
                 self.pending_route_mem_trim = true;
             }
+            self.failed_art.retain(|key| key.contains("local-art://"));
             self.art_epoch
                 .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
             self.abort_hover_detail_prefetch();

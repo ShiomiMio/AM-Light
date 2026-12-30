@@ -4330,6 +4330,8 @@ impl AppUi {
             else {
                 break;
             };
+            // One that is thrown away needs a frame too: only that asks for it again.
+            changed = true;
             if req_epoch != cur_art_epoch {
                 let is_pinned_hero = hero && {
                     let stem = am_api::artwork_canonical_stem_ref(&url);
@@ -4344,7 +4346,6 @@ impl AppUi {
                 }
             }
             uploads_this_frame += 1;
-            changed = true;
             // Record requested tier dim so natively smaller JPEGs never re-fetch in a loop
             if let Some(dim_str) = req_key.split(':').nth(1) {
                 if let Ok(req_dim) = dim_str.parse::<u32>() {

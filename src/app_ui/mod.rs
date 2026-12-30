@@ -6,6 +6,7 @@ use crate::am_agent::{
 };
 use crate::am_api::{self, AuthVerifyResult, EditorialShelf, EditorialShelfKind};
 use crate::am_import;
+use crate::artwork_turns;
 use crate::amp_compat::{self, AmpCompatReport};
 use crate::audio_viz::{self, AudioOutputDevice, LiveVisualizerSnapshot};
 use crate::backends::{
@@ -88,8 +89,6 @@ pub const WM_APP_TRAY_POPUP_CLOSED: u32 = 0x8039;
 pub const WM_APP_PERF_MONITOR_CMD: u32 = 0x803A;
 
 static SMTC_POLL_RESET_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-static WIC_DECODE_SEM: once_cell::sync::Lazy<tokio::sync::Semaphore> =
-    once_cell::sync::Lazy::new(|| tokio::sync::Semaphore::new(8));
 static PENDING_SYNC_SAVE_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static PENDING_SYNC_DIRTY: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
@@ -669,7 +668,8 @@ pub struct AppUi {
     pub token_box_rect: RectF,
 
     // Pending artwork downloads & catalog enrichment caches
-    pending_art: HashSet<String>,
+    pending_art: HashMap<String, std::sync::Arc<crate::artwork_turns::Ticket>>,
+    art_ranks: crate::artwork_turns::Ranks,
     failed_art: HashSet<String>,
     art_attempted_dims: HashMap<String, u32>,
     art_epoch: std::sync::Arc<std::sync::atomic::AtomicU64>,

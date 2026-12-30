@@ -48,6 +48,7 @@ impl AppUi {
         let dt = raw_dt.min(0.08);
         let anim_dt = (dt * clamp_animation_speed(self.settings.animation_speed)).min(0.16);
         self.frame_dt = dt;
+        self.art_ranks.next_frame();
         self.visited_hover_keys.clear();
         self.has_settling_hover = false;
         self.has_settling_toggle = false;

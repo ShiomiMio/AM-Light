@@ -22761,6 +22761,7 @@ mod overlays;
 mod lyrics_page;
 mod lyrics_opening;
 mod netease_ui;
+mod artwork_requests;
 mod background_work;
 mod plain_motion;
 mod perf_pages;

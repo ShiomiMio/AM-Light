@@ -579,8 +579,8 @@ impl AppUi {
         }
         if !hero {
             let hero_dim = if self.settings.aggressive_memory_release { 512u32 } else { 720u32 };
-            if self.pending_art.contains(&format!("true:{hero_dim}:{stem}"))
-                || self.pending_art.contains(&format!(
+            if self.pending_art.contains_key(&format!("true:{hero_dim}:{stem}"))
+                || self.pending_art.contains_key(&format!(
                     "true:{}:{stem}",
                     d2d_renderer::MAX_UNCOMPRESSED_HERO_DECODE_DIM
                 ))
@@ -599,45 +599,53 @@ impl AppUi {
                     !u.is_empty() && am_api::artwork_canonical_stem_ref(u) == stem
                 }));
         let epoch_cancellable = !is_pinned_hero;
-        if self.failed_art.contains(&req_key)
-            || (!hero && self.pending_art.len() > 140)
-            || !self.pending_art.insert(req_key.clone())
-        {
+        if self.failed_art.contains(&req_key) {
             return;
         }
+        let req_epoch = self.art_epoch.load(std::sync::atomic::Ordering::Acquire);
+        let rank = self.art_ranks.next(visible_priority);
+        if let Some(ticket) = self.pending_art.get(&req_key) {
+            ticket.renew(rank, req_epoch);
+            return;
+        }
+        // It is decoded already and waits for its turn to be uploaded.
+        if self.pending_art_uploads.iter().any(|(key, ..)| *key == req_key) {
+            return;
+        }
+        if !hero && self.pending_art.len() > 140 {
+            // Something that was scrolled away makes room.
+            let old = self.art_ranks.this_frame();
+            if !visible_priority
+                || !(artwork_turns::NETWORK.drop_one_below(old)
+                    || artwork_turns::DISK.drop_one_below(old)
+                    || artwork_turns::DECODE.drop_one_below(old))
+            {
+                return;
+            }
+        }
+        let ticket = artwork_turns::Ticket::new(rank, req_epoch);
+        self.pending_art.insert(req_key.clone(), std::sync::Arc::clone(&ticket));
         let target_url = upgrade_artwork_request_url_dim(url, max_dim);
         let key_url = url.to_string();
         let tx = self.tx.clone();
         let hwnd = self.wake_hwnd;
         let epoch_arc = std::sync::Arc::clone(&self.art_epoch);
-        let req_epoch = epoch_arc.load(std::sync::atomic::Ordering::Acquire);
         self.rt.spawn(async move {
+            let is_stale = || {
+                epoch_cancellable
+                    && epoch_arc.load(std::sync::atomic::Ordering::Acquire) != ticket.epoch()
+            };
             // Drop stale off-route artwork requests immediately before network/disk/WIC work!
-            if epoch_cancellable && epoch_arc.load(std::sync::atomic::Ordering::Acquire) != req_epoch
-            {
+            if is_stale() {
                 Self::report_artwork_cancelled(&tx, hwnd, req_key);
                 return;
             }
-            match am_api::fetch_artwork_bytes_if_current(
-                &target_url,
-                hero,
-                epoch_cancellable.then_some((epoch_arc.as_ref(), req_epoch)),
-            )
-            .await
-            {
+            match am_api::fetch_artwork_in_turn(&target_url, hero, &ticket, is_stale).await {
                 Ok(bytes) => {
-                    if epoch_cancellable
-                        && epoch_arc.load(std::sync::atomic::Ordering::Acquire) != req_epoch
-                    {
-                        Self::report_artwork_cancelled(&tx, hwnd, req_key);
-                        return;
-                    }
-                    // Gate WIC image decodes with a bounded semaphore so bursty scrolling never
-                    // starves playback-control `spawn_blocking` threads!
-                    let _wic_permit = WIC_DECODE_SEM.acquire().await.ok();
-                    if epoch_cancellable
-                        && epoch_arc.load(std::sync::atomic::Ordering::Acquire) != req_epoch
-                    {
+                    // Gate WIC image decodes so bursty scrolling never starves playback-control
+                    // `spawn_blocking` threads!
+                    let wic_turn = artwork_turns::DECODE.wait(&ticket).await;
+                    if wic_turn.is_none() || is_stale() {
                         Self::report_artwork_cancelled(&tx, hwnd, req_key);
                         return;
                     }
@@ -648,10 +656,8 @@ impl AppUi {
                     .await
                     .ok()
                     .flatten();
-                    drop(_wic_permit);
-                    if epoch_cancellable
-                        && epoch_arc.load(std::sync::atomic::Ordering::Acquire) != req_epoch
-                    {
+                    drop(wic_turn);
+                    if is_stale() {
                         Self::report_artwork_cancelled(&tx, hwnd, req_key);
                         return;
                     }
@@ -661,19 +667,21 @@ impl AppUi {
                             url: key_url,
                             hero,
                             priority: visible_priority,
-                            req_epoch,
+                            req_epoch: ticket.epoch(),
                             decoded,
                         });
-                        Self::post_ui_wake(hwnd);
                     } else {
                         let _ = tx.send(AsyncMsg::ArtworkFailed { req_key });
                     }
+                    Self::post_ui_wake(hwnd);
                 }
                 Err(e) if e == "CANCELLED" => {
                     Self::report_artwork_cancelled(&tx, hwnd, req_key);
                 }
                 Err(_) => {
+                    // The page may have another address to try, or a placeholder to show.
                     let _ = tx.send(AsyncMsg::ArtworkFailed { req_key });
+                    Self::post_ui_wake(hwnd);
                 }
             }
         });
