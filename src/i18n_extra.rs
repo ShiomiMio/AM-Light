@@ -126,7 +126,7 @@ static ROWS: &[Row] = &[
     ("臻品全景声 FLAC", ["臻品全景聲 FLAC", "Master Atmos FLAC", "マスターアトモス FLAC", "마스터 애트모스 FLAC"]),
     ("臻品音质 2.0 FLAC", ["臻品音質 2.0 FLAC", "Master 2.0 FLAC", "マスター 2.0 FLAC", "마스터 2.0 FLAC"]),
     ("该歌曲为网易云付费数字专辑，当前账号未购买，无法下载完整音频", ["該歌曲為網易雲付費數位專輯，目前帳號未購買，無法下載完整音訊", "This song belongs to a paid NetEase album that this account hasn't bought", "NetEase の有料アルバムの曲です。このアカウントでは購入されていません", "넷이즈 유료 앨범의 노래이며 이 계정으로 구매하지 않았습니다"]),
-    ("该歌曲需要网易云黑胶 VIP 会员，当前账号未开通会员，无法下载完整音频（请在设置中登录黑胶 VIP 账号）", ["該歌曲需要網易雲黑膠 VIP 會員，目前帳號未開通會員，無法下載完整音訊（請在設定中登入黑膠 VIP 帳號）", "This song needs NetEase Vinyl VIP. Sign in with a VIP account in Settings.", "NetEase VIP が必要です。設定で VIP アカウントにログインしてください", "넷이즈 VIP가 필요합니다. 설정에서 VIP 계정으로 로그인하세요"]),
+    ("该歌曲需要网易云黑胶 VIP 会员，当前账号未开通会员，无法下载完整音频（请在设置中登录黑胶 VIP 账号）", ["該歌曲需要網易雲黑膠 VIP 會員，目前帳號未開通會員，無法下載完整音訊（請在設定中登入黑膠 VIP 帳號）", "This song needs NetEase VIP. Sign in with a VIP account in Settings.", "NetEase VIP が必要です。設定で VIP アカウントにログインしてください", "넷이즈 VIP가 필요합니다. 설정에서 VIP 계정으로 로그인하세요"]),
     ("「{}」的评论", ["「{}」的評論", "Comments on “{}”", "「{}」のコメント", "‘{}’ 댓글"]),
     ("第 {} / {n} 页", ["第 {} / {} 頁", "Page {} of {}", "{} / {} ページ", "{} / {}페이지"]),
     ("上一页", ["上一頁", "Previous", "前へ", "이전"]),
