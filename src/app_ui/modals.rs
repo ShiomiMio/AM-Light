@@ -3933,7 +3933,16 @@ impl AppUi {
         }
     }
 
-    pub(in crate::app_ui) fn draw_banner_toast(&mut self, r: &mut D2DRenderer, area: RectF, msg: &str, is_err: bool) {
+    /// A short message that goes away by itself. It rises above the player where `bottom` says
+    /// how far down it may reach, and otherwise comes down from the top of the window.
+    pub(in crate::app_ui) fn draw_banner_toast(
+        &mut self,
+        r: &mut D2DRenderer,
+        area: RectF,
+        bottom: Option<f32>,
+        msg: &str,
+        is_err: bool,
+    ) {
         let is_closing = self.banner_text.is_none();
         let open_t = if self.settings.reduce_motion {
             if is_closing { 0.0 } else { 1.0 }
@@ -3985,7 +3994,10 @@ impl AppUi {
         let bh = 36.0 + (exp_h - 36.0) * expand_t;
         let cur_w = (bw * (0.78 + 0.22 * u)).max(84.0);
         let cur_h = (bh * (0.82 + 0.18 * u)).max(24.0);
-        let cur_y = -24.0 + (16.0 - (-24.0)) * u;
+        let cur_y = match bottom {
+            Some(bottom) => bottom - cur_h + (1.0 - u) * 40.0,
+            None => -24.0 + (16.0 - (-24.0)) * u,
+        };
         let toast = RectF::new(area.center_x() - cur_w * 0.5, cur_y, cur_w, cur_h);
         let rad = (cur_h * 0.5).min(18.0 - 4.0 * ((cur_h - 36.0) / 24.0).clamp(0.0, 1.0));
         self.banner_toast_rect = if is_closing { RectF::default() } else { toast };

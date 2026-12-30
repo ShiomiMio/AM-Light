@@ -38,6 +38,50 @@ pub(crate) fn should_refetch_lyrics_on_duration_update(
     !is_id_verified_ttml && !is_local_syllable
 }
 
+/// What a failed request means for the person at the window. The words of the network library,
+/// with addresses and codes, go to the log. `None` if the message says it well already.
+fn readable_error(msg: &str) -> Option<String> {
+    const TIMED_OUT: [&str; 3] = ["operation timed out", "deadline has elapsed", "timed out"];
+    const NO_NETWORK: [&str; 7] = [
+        "error sending request",
+        "error trying to connect",
+        "dns error",
+        "tcp connect error",
+        "connection closed before",
+        "connection reset",
+        "connection error",
+    ];
+    const BAD_ANSWER: [&str; 4] =
+        ["error decoding response body", "expected value at line", "EOF while parsing", "missing field `"];
+    let first = |words: &[&str]| words.iter().filter_map(|w| msg.find(w)).min();
+    let starts = [first(&NO_NETWORK), first(&TIMED_OUT), first(&BAD_ANSWER)];
+    let at = starts.into_iter().flatten().min()?;
+    let reason = if starts[1].is_some() {
+        "连接超时，请稍后重试。"
+    } else if starts[0].is_some() {
+        "无法连接，请检查网络后重试。"
+    } else {
+        "服务暂时没有正确响应，请稍后重试。"
+    };
+    crate::logger::warn("Banner", msg);
+    // What was being done stays: "创建歌单失败：…".
+    let doing = msg[..at].rfind('：').map(|i| &msg[..i + '：'.len_utf8()]).unwrap_or_default();
+    Some(format!("{doing}{reason}"))
+}
+
+#[cfg(test)]
+#[test]
+fn network_errors_are_told_in_plain_words() {
+    let raw = "error sending request for url (https://music.163.com/api): operation timed out";
+    assert_eq!(readable_error(raw).as_deref(), Some("连接超时，请稍后重试。"));
+    let raw = "创建歌单失败：error trying to connect: tcp connect error: os error 10061";
+    assert_eq!(
+        readable_error(raw).as_deref(),
+        Some("创建歌单失败：无法连接，请检查网络后重试。")
+    );
+    assert_eq!(readable_error("当前平台暂不支持从资料库移除此项目"), None);
+}
+
 impl AppUi {
     fn apply_sidebar_playlists_loaded(
         &mut self,
@@ -4424,11 +4468,15 @@ impl AppUi {
     }
 
     pub fn set_banner(&mut self, msg: String, is_err: bool) {
-        self.set_banner_with_duration(msg, is_err, BANNER_DEFAULT_DURATION_MS);
+        // A long message stays longer, as long as it takes to read.
+        let long = msg.chars().count().saturating_sub(24) as u64 * 60;
+        self.set_banner_with_duration(msg, is_err, BANNER_DEFAULT_DURATION_MS + long.min(5_500));
     }
 
     pub(in crate::app_ui) fn set_banner_with_duration(&mut self, msg: String, is_err: bool, duration_ms: u64) {
         self.banner_duration_ms = duration_ms.max(1500);
+        let readable = if is_err { readable_error(&msg) } else { None };
+        let msg = readable.unwrap_or(msg);
         let replaces = self
             .banner_text
             .as_ref()

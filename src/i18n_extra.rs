@@ -2875,6 +2875,10 @@ static LABEL_ROWS: &[Row] = &[
     ("切换到浅色外观", ["切換到淺色外觀", "Switch to Light Appearance", "ライト外観に切り替え", "라이트 모드로 전환"]),
     ("切换到深色外观", ["切換到深色外觀", "Switch to Dark Appearance", "ダーク外観に切り替え", "다크 모드로 전환"]),
     ("跟随系统外观", ["跟隨系統外觀", "Match System Appearance", "システムの外観に合わせる", "시스템 모드 따르기"]),
+    // dialogs: what a failed request means
+    ("连接超时，请稍后重试。", ["連線逾時，請稍後重試。", "The connection timed out. Try again later.", "接続がタイムアウトしました。しばらくしてからもう一度お試しください。", "연결 시간이 초과되었습니다. 나중에 다시 시도하세요."]),
+    ("无法连接，请检查网络后重试。", ["無法連線，請檢查網路後重試。", "Couldn’t connect. Check your network and try again.", "接続できませんでした。ネットワークを確認して、もう一度お試しください。", "연결할 수 없습니다. 네트워크를 확인하고 다시 시도하세요."]),
+    ("服务暂时没有正确响应，请稍后重试。", ["服務暫時沒有正確回應，請稍後重試。", "The service isn’t responding properly right now. Try again later.", "サービスが正しく応答していません。しばらくしてからもう一度お試しください。", "서비스가 제대로 응답하지 않습니다. 나중에 다시 시도하세요."]),
     ("取消下载", ["取消下載", "Cancel Download", "ダウンロードをキャンセル", "다운로드 취소"]),
     ("删除下载", ["刪除下載", "Delete Download", "ダウンロードを削除", "다운로드 삭제"]),
     ("封面浏览", ["封面瀏覽", "Cover Flow", "Cover Flow", "커버 플로우"]),
