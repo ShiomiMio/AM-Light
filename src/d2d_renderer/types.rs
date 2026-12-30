@@ -1534,6 +1534,8 @@ pub enum SfIcon {
     BiliTv,
     /// Circled "i" (About).
     Info,
+    /// One sheet in front of another (copy to the clipboard).
+    Copy,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1611,6 +1613,7 @@ pub(in crate::d2d_renderer) enum IconGeomKind {
     MoonCrescent,
     SparklesOutlineStar,
     LayersStrokes,
+    CopyBackSheet,
     SpotifyWaves,
     QqMusicNote,
     KuGouEmblem,

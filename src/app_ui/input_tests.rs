@@ -739,6 +739,38 @@ fn a_menu_opens_and_closes_when_the_button_goes_down() {
 }
 
 #[test]
+fn a_right_click_on_the_lyrics_page_opens_the_menu_at_the_pointer() {
+    let _sandbox = crate::paths::ScopedTestDataDir::temp_unique("lyrics_right_click");
+    let mut ui = local_ui();
+    ui.show_lyrics_overlay = true;
+    let song = AgentTrackInput { name: "Next".into(), ..Default::default() };
+    ui.lyrics_view.set_queue_tracks(vec![song]);
+    ui.current_lyrics = crate::lyrics::parse_lrc_lyrics("[00:10.00]One\n[00:12.00]Two", None, "t");
+    let zone = |x: f32, action: LyricsHitAction| crate::lyrics_view::LyricsHitZone {
+        rect: RectF::new(x, 100.0, 80.0, 40.0),
+        line_idx: matches!(action, LyricsHitAction::SeekToSec(_)).then_some(1),
+        action,
+    };
+    ui.lyrics_view.hit_zones = vec![
+        zone(100.0, LyricsHitAction::SeekToSec(12.0)),
+        zone(300.0, LyricsHitAction::NextTrack),
+        zone(500.0, LyricsHitAction::JumpLyricsQueueIndex(0)),
+    ];
+    assert!(!ui.on_right_click(310.0, 110.0), "a button has no menu");
+    for (x, of_a_row) in [(110.0, false), (900.0, false), (510.0, true)] {
+        assert!(ui.on_right_click(x, 110.0));
+        let menu = ui.context_menu.take().expect("a menu");
+        assert!(menu.is_at_pointer() && menu.from_lyrics);
+        assert_eq!((menu.anchor.x, menu.anchor.y), (x, 110.0));
+        assert_eq!(menu.lyrics_line.as_deref(), (x < 200.0).then_some("Two"));
+        match menu.target {
+            ContextMenuTarget::Track(t) => assert!(of_a_row && t.name == "Next"),
+            other => assert!(!of_a_row && matches!(other, ContextMenuTarget::NowPlaying)),
+        }
+    }
+}
+
+#[test]
 fn app_shortcuts_lead_around_the_app() {
     let _sandbox = crate::paths::ScopedTestDataDir::temp_unique("app_shortcuts");
     let mut ui = local_ui();

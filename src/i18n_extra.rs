@@ -2842,6 +2842,10 @@ static ROWS: &[Row] = &[
     ("锁词", ["鎖詞", "Lock", "固定", "잠금"]),
     ("迷你", ["迷你", "Mini", "ミニ", "미니"]),
     ("全屏词", ["全螢幕詞", "Lyrics", "全画面", "전체가사"]),
+    // Lyrics page
+    ("复制这句歌词", ["複製這句歌詞", "Copy Line", "この行をコピー", "이 가사 복사"]),
+    ("关闭评论", ["關閉評論", "Close Comments", "コメントを閉じる", "댓글 닫기"]),
+    ("已复制歌词", ["已複製歌詞", "Lyrics copied", "歌詞をコピーしました", "가사를 복사했습니다"]),
 ];
 
 /// Everyday words that are also real song, album or creator names. `draw_text` translates every
