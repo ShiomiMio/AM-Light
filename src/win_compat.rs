@@ -1341,6 +1341,25 @@ mod win32_impl {
         load_system_fallback_icon()
     }
 
+    /// The tray icon in the size the taskbar shows now. The first one was made for the scale Windows
+    /// had when the program started, and Explorer would stretch it on another.
+    pub unsafe fn tray_icon_for_taskbar(current: LoadedTrayIcon) -> LoadedTrayIcon {
+        let Ok(taskbar) = FindWindowW(w!("Shell_TrayWnd"), None) else {
+            return current;
+        };
+        let size = (16 * get_dpi_for_window(taskbar) as i32 + 48) / 96;
+        let own = GetModuleHandleW(None).ok().map(HINSTANCE::from);
+        // Not LR_SHARED, which hands out the size that was loaded first.
+        match LoadImageW(own, PCWSTR(1 as *const u16), IMAGE_ICON, size, size, LR_DEFAULTCOLOR) {
+            Ok(icon) => LoadedTrayIcon {
+                handle: HICON(icon.0),
+                owned: true,
+                source: "res_for_taskbar",
+            },
+            Err(_) => current,
+        }
+    }
+
     #[cfg(feature = "full-app")]
     fn build_nid_base(
         mode: TrayStructMode,

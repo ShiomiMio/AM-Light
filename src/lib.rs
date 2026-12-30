@@ -4503,6 +4503,8 @@ mod win_app {
                             "tray",
                             "TaskbarCreated received; verifying/re-adding tray icon",
                         );
+                        // Also sent when the scale of the main display changes.
+                        let hicon = win_compat::tray_icon_for_taskbar(hicon);
                         let (outcome, active_icon, active_profile) =
                             ensure_tray_icon_registered(hwnd, hicon, &tip, current_profile);
                         let ok = outcome.is_ready();
