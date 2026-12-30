@@ -412,6 +412,11 @@ impl AppUi {
                         c.new_msg_count = 0;
                     }
                 }
+                // What was typed stays with the person it was meant for.
+                if self.ne_inbox.composer_peer != peer_uid {
+                    self.ne_inbox.composer_peer = peer_uid;
+                    self.ne_inbox.composer_text.clear();
+                }
                 self.ne_inbox.active_thread = Some((peer_uid, nickname, avatar_url));
                 self.ne_inbox.thread_messages.clear();
                 self.ne_inbox.scroll_y = 0.0;

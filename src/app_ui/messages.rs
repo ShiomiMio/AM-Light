@@ -3242,7 +3242,7 @@ impl AppUi {
                         match res {
                             Ok(msgs) => {
                                 self.ne_inbox.thread_messages = msgs;
-                                self.ne_inbox.scroll_y = self.ne_inbox.max_scroll_y;
+                                self.ne_inbox.stick_to_end = true;
                             }
                             Err(e) => {
                                 self.set_banner(format!("加载私信失败：{e}"), true);
@@ -3266,6 +3266,7 @@ impl AppUi {
                                     is_self: true,
                                     invite_room_id: listen_together::parse_invite_input(&text).map(|i| i.room_id),
                                 });
+                                self.ne_inbox.stick_to_end = true;
                             }
                             if let Some(conv) = self.ne_inbox.conversations.iter_mut().find(|c| c.user_id == peer_uid) {
                                 conv.last_msg_preview = text;
@@ -3278,20 +3279,14 @@ impl AppUi {
                     }
                 }
                 AsyncMsg::NetEaseInboxNoticesLoaded { tab, res } => {
-                    self.ne_inbox.loading = false;
-                    match res {
-                        Ok(list) => {
-                            match tab {
-                                1 => self.ne_inbox.comments = list,
-                                2 => self.ne_inbox.mentions = list,
-                                _ => self.ne_inbox.notices = list,
-                            }
-                            self.ne_inbox.error = None;
-                        }
-                        Err(e) => {
-                            self.ne_inbox.error = Some(e);
-                        }
-                    }
+                    let err = res
+                        .map(|list| match tab {
+                            1 => self.ne_inbox.comments = list,
+                            2 => self.ne_inbox.mentions = list,
+                            _ => self.ne_inbox.notices = list,
+                        })
+                        .err();
+                    self.ne_inbox.finish_tab_fetch(tab, err);
                 }
                 AsyncMsg::NetEasePlaylistCreated(res) => {
                     self.ne_inbox.create_playlist_busy = false;

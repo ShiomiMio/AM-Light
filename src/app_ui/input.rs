@@ -65,7 +65,7 @@ impl AppUi {
         }
         if self.ne_inbox.open {
             if self.ne_inbox.modal_rect.contains(self.mouse_pos.0, self.mouse_pos.1) {
-                self.ne_inbox.scroll_by(px);
+                self.glide_wheel(GlideList::NetEaseInbox, px);
             }
             return;
         }
@@ -600,24 +600,20 @@ impl AppUi {
         if self.ne_inbox.create_playlist_open {
             if ch == '\u{1b}' {
                 self.execute_action(UiAction::CloseNetEaseCreatePlaylist);
-            } else if ch == '\u{8}' {
-                self.ne_inbox.create_playlist_name.pop();
             } else if ch == '\r' || ch == '\n' {
                 self.execute_action(UiAction::SubmitNetEaseCreatePlaylist);
-            } else if !ch.is_control() && self.ne_inbox.create_playlist_name.chars().count() < 40 {
-                self.ne_inbox.create_playlist_name.push(ch);
+            } else {
+                self.text_field_char(TextFieldId::NetEasePlaylistName, ch);
             }
             return true;
         }
         if self.ne_inbox.open && self.ne_inbox.active_thread.is_some() && self.ne_inbox.composer_focused {
             if ch == '\u{1b}' {
                 self.execute_action(UiAction::CloseNetEaseInbox);
-            } else if ch == '\u{8}' {
-                self.ne_inbox.pop_composer_char();
             } else if ch == '\r' || ch == '\n' {
                 self.execute_action(UiAction::NetEaseInboxSend);
             } else {
-                self.ne_inbox.push_composer_char(ch);
+                self.text_field_char(TextFieldId::NetEaseMessage, ch);
             }
             return true;
         }
@@ -839,14 +835,11 @@ impl AppUi {
             return true;
         }
         if self.ne_inbox.create_playlist_open {
-            let clean: String = pasted.trim().chars().filter(|c| !c.is_control()).take(40).collect();
-            self.ne_inbox.create_playlist_name.push_str(&clean);
+            self.text_field_paste(TextFieldId::NetEasePlaylistName, pasted);
             return true;
         }
         if self.ne_inbox.open && self.ne_inbox.active_thread.is_some() && self.ne_inbox.composer_focused {
-            for ch in pasted.chars() {
-                self.ne_inbox.push_composer_char(ch);
-            }
+            self.text_field_paste(TextFieldId::NetEaseMessage, pasted);
             return true;
         }
         if self.listen_together.modal_open && !self.listen_together.in_room {
@@ -1664,6 +1657,14 @@ impl AppUi {
             && self.field_edit.begin_select(TextFieldId::PlaylistName, x, y)
         {
             self.active_drag = Some(ActiveDrag::FieldTextSelect);
+            return true;
+        }
+        if self.ne_inbox.open || self.ne_inbox.create_playlist_open {
+            if let Some(id) = self.ne_inbox.focused_text_field() {
+                if self.field_edit.begin_select(id, x, y) {
+                    self.active_drag = Some(ActiveDrag::FieldTextSelect);
+                }
+            }
             return true;
         }
         if self.center_prompt_open()

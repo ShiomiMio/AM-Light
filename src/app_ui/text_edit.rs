@@ -199,6 +199,8 @@ pub(in crate::app_ui) enum TextFieldId {
     Danmaku,
     PlaylistName,
     DanmakuBlocklistInput,
+    NetEaseMessage,
+    NetEasePlaylistName,
 }
 
 impl TextFieldId {
@@ -210,11 +212,16 @@ impl TextFieldId {
             Self::Danmaku => bilibili_api::BILI_DANMAKU_MAX_CHARS,
             Self::PlaylistName => local_playlists::MAX_NAME_CHARS,
             Self::DanmakuBlocklistInput => 128,
+            Self::NetEaseMessage => 280,
+            Self::NetEasePlaylistName => 40,
         }
     }
 
     fn counts_chars(self) -> bool {
-        matches!(self, Self::Danmaku | Self::PlaylistName)
+        matches!(
+            self,
+            Self::Danmaku | Self::PlaylistName | Self::NetEaseMessage | Self::NetEasePlaylistName
+        )
     }
 
     /// What counts towards `max_len`: characters for danmaku (as the site does) and playlist
@@ -480,6 +487,9 @@ impl AppUi {
         if let Some(dialog) = &self.local_playlist_dialog {
             return dialog.edits_name().then_some(TextFieldId::PlaylistName);
         }
+        if let Some(id) = self.ne_inbox.focused_text_field() {
+            return Some(id);
+        }
         if self.language_picker_focused() || self.plugins_ui.focused_input.is_some() {
             return None;
         }
@@ -534,6 +544,8 @@ impl AppUi {
             TextFieldId::Danmaku => &mut self.bili_video_stage.danmaku_input,
             TextFieldId::PlaylistName => self.local_playlist_dialog.as_mut()?.name_mut(),
             TextFieldId::DanmakuBlocklistInput => &mut self.bili_video_stage.dm_block_input,
+            TextFieldId::NetEaseMessage => &mut self.ne_inbox.composer_text,
+            TextFieldId::NetEasePlaylistName => &mut self.ne_inbox.create_playlist_name,
             TextFieldId::Nas(_) | TextFieldId::SettingsSearch => return None,
         };
         Some(run(&mut self.field_edit, text))
