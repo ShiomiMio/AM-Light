@@ -3095,7 +3095,7 @@ impl AppUi {
             self.pending_route_mem_trim = true;
         }
         // Covers that failed while the network was down get another chance on the next page.
-        self.failed_art.retain(|key| key.contains("local-art://"));
+        self.failed_art.retain(|key, _| key.contains("local-art://"));
         let new_art_epoch = self
             .art_epoch
             .fetch_add(1, std::sync::atomic::Ordering::AcqRel)
@@ -3119,12 +3119,6 @@ impl AppUi {
             } else {
                 false
             }
-        });
-        self.pending_art_bytes.retain(|(u, hero, _)| {
-            *hero
-                || keep_stem
-                    .as_deref()
-                    .is_some_and(|ks| am_api::artwork_canonical_stem_ref(u) == ks)
         });
         self.last_visible_playing_row_rect = None;
         self.last_detail_hero_rect = None;

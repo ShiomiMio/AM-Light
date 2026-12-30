@@ -38,6 +38,9 @@ pub(crate) fn should_refetch_lyrics_on_duration_update(
     !is_id_verified_ttml && !is_local_syllable
 }
 
+/// A page that stays open asks again for covers the network did not deliver.
+const ARTWORK_RETRY_AFTER: std::time::Duration = std::time::Duration::from_secs(10);
+
 impl AppUi {
     fn apply_sidebar_playlists_loaded(
         &mut self,
@@ -912,6 +915,12 @@ impl AppUi {
                     let playlists_raw: Vec<MediaCardItem> =
                         bundle.playlists.into_iter().map(local_card_to_media_card).collect();
 
+                    // Freeing the lists of a big library takes a while too.
+                    let old = (
+                        std::mem::take(&mut self.local_songs),
+                        self.cached_local_search.take(),
+                    );
+                    self.rt.spawn_blocking(move || drop(old));
                     // Always update decoupled standalone Local Music collections regardless of active streaming backend!
                     self.local_songs = bundle.songs.clone();
                     self.local_track_file_sizes = bundle.track_file_sizes;
@@ -940,8 +949,14 @@ impl AppUi {
                         self.browse_shelves = bundle.browse_shelves;
                         self.home_albums = albums.clone();
                         self.home_playlists = playlists_raw.clone();
-                        self.home_songs = bundle.songs.clone();
-                        self.lib_songs = bundle.songs;
+                        // The page only lists all songs when there is nothing else to show.
+                        self.home_songs = if self.home_shelves.is_empty() {
+                            bundle.songs.clone()
+                        } else {
+                            Vec::new()
+                        };
+                        let old = std::mem::replace(&mut self.lib_songs, bundle.songs);
+                        self.rt.spawn_blocking(move || drop(old));
                         let local_sidebar: Vec<MediaCardItem> = playlists_raw
                             .iter()
                             .filter(|c| {
@@ -995,7 +1010,12 @@ impl AppUi {
                     if self.wake_hwnd != 0
                         && self.local_songs.iter().any(|t| t.artwork_url.is_none())
                     {
-                        let tracks_for_match = self.local_songs.clone();
+                        let tracks_for_match: Vec<AgentTrackInput> = self
+                            .local_songs
+                            .iter()
+                            .filter(|t| t.artwork_url.is_none())
+                            .cloned()
+                            .collect();
                         let tx = self.tx.clone();
                         let hwnd = self.wake_hwnd;
                         self.rt.spawn(async move {
@@ -2261,17 +2281,6 @@ impl AppUi {
                     self.auth_result = Some(res);
                     self.set_banner(msg, is_err);
                 }
-                AsyncMsg::ArtworkBytes { url, hero, bytes } => {
-                    let stem = am_api::artwork_canonical_stem(&url);
-                    self.pending_art.remove(&format!("{hero}:{stem}"));
-                    // Defer synchronous WIC decoding into a bounded queue (max 4/frame) so startup
-                    // or album-grid bursts never stall `UiStage::Drain`.
-                    if hero {
-                        self.pending_art_bytes.push_front((url, hero, bytes));
-                    } else {
-                        self.pending_art_bytes.push_back((url, hero, bytes));
-                    }
-                }
                 AsyncMsg::ArtworkDecoded {
                     req_key,
                     url,
@@ -2281,6 +2290,7 @@ impl AppUi {
                     decoded,
                 } => {
                     self.pending_art.remove(&req_key);
+                    self.failed_art.remove(&req_key);
                     let cur_epoch = self.art_epoch.load(std::sync::atomic::Ordering::Acquire);
                     let keep_clicked_stem = !hero
                         && req_epoch != cur_epoch
@@ -2372,12 +2382,13 @@ impl AppUi {
                         }
                     }
                 }
-                AsyncMsg::ArtworkFailed { req_key } => {
+                AsyncMsg::ArtworkFailed { req_key, for_now } => {
                     self.pending_art.remove(&req_key);
                     if self.failed_art.len() >= 256 {
                         self.failed_art.clear();
                     }
-                    self.failed_art.insert(req_key);
+                    let again = for_now.then(|| Instant::now() + ARTWORK_RETRY_AFTER);
+                    self.failed_art.insert(req_key, again);
                 }
                 AsyncMsg::ArtworkCancelled { req_key } => {
                     self.pending_art.remove(&req_key);
@@ -4271,28 +4282,6 @@ impl AppUi {
             Self::post_ui_wake(self.wake_hwnd);
         }
 
-        // Budget synchronous WIC decoding for `ArtworkBytes` to max 4 decodes/frame (hero prioritized)
-        let mut sync_art_decodes = 0usize;
-        while sync_art_decodes < 4 {
-            if sync_art_decodes > 0
-                && drain_start.elapsed() >= std::time::Duration::from_millis(10)
-            {
-                break;
-            }
-            let Some((url, hero, bytes)) = self.pending_art_bytes.pop_front() else {
-                break;
-            };
-            sync_art_decodes += 1;
-            changed = true;
-            if renderer.insert_artwork_bytes(url, &bytes, hero) && renderer.has_fading_artwork() {
-                self.art_fading_until =
-                    Some(Instant::now() + std::time::Duration::from_millis(210));
-            }
-        }
-        if !self.pending_art_bytes.is_empty() && self.wake_hwnd != 0 {
-            Self::post_ui_wake(self.wake_hwnd);
-        }
-
         // Poll active QQ / WeChat QR login session every ~2s while awaiting confirmation
         if self.wake_hwnd != 0 && !self.qq_qr_poll_in_flight {
             if let Some(ref sess) = self.qq_qr_session {
@@ -4330,6 +4319,8 @@ impl AppUi {
             else {
                 break;
             };
+            // One that is thrown away needs a frame too: only that asks for it again.
+            changed = true;
             if req_epoch != cur_art_epoch {
                 let is_pinned_hero = hero && {
                     let stem = am_api::artwork_canonical_stem_ref(&url);
@@ -4344,7 +4335,6 @@ impl AppUi {
                 }
             }
             uploads_this_frame += 1;
-            changed = true;
             // Record requested tier dim so natively smaller JPEGs never re-fetch in a loop
             if let Some(dim_str) = req_key.split(':').nth(1) {
                 if let Ok(req_dim) = dim_str.parse::<u32>() {

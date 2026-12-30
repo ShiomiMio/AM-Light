@@ -1,5 +1,8 @@
 use super::*;
 
+/// Between two groups of online lookups for local songs without a cover.
+pub(in crate::app_ui) const VIEWPORT_COVER_PAUSE: std::time::Duration = std::time::Duration::from_millis(600);
+
 impl AppUi {
     pub(in crate::app_ui) fn post_win_msg(hwnd_val: usize, msg: u32) {
         if hwnd_val != 0 {
@@ -345,12 +348,12 @@ impl AppUi {
         }
     }
 
-    /// Shows lyrics the user imported for the current track. Returns the key they belong to.
     /// Local covers can be written again by a scan, so a failed load does not count any more.
     pub(in crate::app_ui) fn retry_failed_local_covers(&mut self) {
-        self.failed_art.retain(|key| !key.contains("local-art://"));
+        self.failed_art.retain(|key, _| !key.contains("local-art://"));
     }
 
+    /// Shows lyrics the user imported for the current track. Returns the key they belong to.
     pub(in crate::app_ui) fn attach_manual_lyrics(&mut self, parsed: ParsedLyrics) -> String {
         let key = if self.current_lyrics_key.is_empty() {
             "manual:imported".to_string()
@@ -495,7 +498,7 @@ impl AppUi {
     /// Whether loading this picture was given up, in any of its sizes.
     pub(in crate::app_ui) fn artwork_failed(&self, url: &str) -> bool {
         let stem = am_api::artwork_canonical_stem_ref(url);
-        self.failed_art.iter().any(|key| key.ends_with(stem))
+        self.failed_art.keys().any(|key| key.ends_with(stem))
     }
 
     pub fn should_disable_lyrics_cover_compression(
@@ -529,7 +532,7 @@ impl AppUi {
         fetch_url != art_url
             && !has_base_artwork
             && !self.failed_art.is_empty()
-            && self.failed_art.contains(&format!(
+            && self.failed_art.contains_key(&format!(
                 "true:{}:{}",
                 d2d_renderer::MAX_UNCOMPRESSED_HERO_DECODE_DIM,
                 am_api::artwork_canonical_stem_ref(fetch_url)
@@ -610,8 +613,8 @@ impl AppUi {
         }
         if !hero {
             let hero_dim = if self.settings.aggressive_memory_release { 512u32 } else { 720u32 };
-            if self.pending_art.contains(&format!("true:{hero_dim}:{stem}"))
-                || self.pending_art.contains(&format!(
+            if self.pending_art.contains_key(&format!("true:{hero_dim}:{stem}"))
+                || self.pending_art.contains_key(&format!(
                     "true:{}:{stem}",
                     d2d_renderer::MAX_UNCOMPRESSED_HERO_DECODE_DIM
                 ))
@@ -630,45 +633,53 @@ impl AppUi {
                     !u.is_empty() && am_api::artwork_canonical_stem_ref(u) == stem
                 }));
         let epoch_cancellable = !is_pinned_hero;
-        if self.failed_art.contains(&req_key)
-            || (!hero && self.pending_art.len() > 140)
-            || !self.pending_art.insert(req_key.clone())
-        {
+        if self.failed_art.get(&req_key).is_some_and(|again| again.is_none_or(|t| Instant::now() < t)) {
             return;
         }
+        let req_epoch = self.art_epoch.load(std::sync::atomic::Ordering::Acquire);
+        let rank = self.art_ranks.next(visible_priority);
+        if let Some(ticket) = self.pending_art.get(&req_key) {
+            ticket.renew(rank, req_epoch);
+            return;
+        }
+        // It is decoded already and waits for its turn to be uploaded.
+        if self.pending_art_uploads.iter().any(|(key, ..)| *key == req_key) {
+            return;
+        }
+        if !hero && self.pending_art.len() > 140 {
+            // Something that was scrolled away makes room.
+            let old = self.art_ranks.this_frame();
+            if !visible_priority
+                || !(artwork_turns::NETWORK.drop_one_below(old)
+                    || artwork_turns::DISK.drop_one_below(old)
+                    || artwork_turns::DECODE.drop_one_below(old))
+            {
+                return;
+            }
+        }
+        let ticket = artwork_turns::Ticket::new(rank, req_epoch);
+        self.pending_art.insert(req_key.clone(), std::sync::Arc::clone(&ticket));
         let target_url = upgrade_artwork_request_url_dim(url, max_dim);
         let key_url = url.to_string();
         let tx = self.tx.clone();
         let hwnd = self.wake_hwnd;
         let epoch_arc = std::sync::Arc::clone(&self.art_epoch);
-        let req_epoch = epoch_arc.load(std::sync::atomic::Ordering::Acquire);
         self.rt.spawn(async move {
+            let is_stale = || {
+                epoch_cancellable
+                    && epoch_arc.load(std::sync::atomic::Ordering::Acquire) != ticket.epoch()
+            };
             // Drop stale off-route artwork requests immediately before network/disk/WIC work!
-            if epoch_cancellable && epoch_arc.load(std::sync::atomic::Ordering::Acquire) != req_epoch
-            {
+            if is_stale() {
                 Self::report_artwork_cancelled(&tx, hwnd, req_key);
                 return;
             }
-            match am_api::fetch_artwork_bytes_if_current(
-                &target_url,
-                hero,
-                epoch_cancellable.then_some((epoch_arc.as_ref(), req_epoch)),
-            )
-            .await
-            {
+            match am_api::fetch_artwork_in_turn(&target_url, hero, &ticket, is_stale).await {
                 Ok(bytes) => {
-                    if epoch_cancellable
-                        && epoch_arc.load(std::sync::atomic::Ordering::Acquire) != req_epoch
-                    {
-                        Self::report_artwork_cancelled(&tx, hwnd, req_key);
-                        return;
-                    }
-                    // Gate WIC image decodes with a bounded semaphore so bursty scrolling never
-                    // starves playback-control `spawn_blocking` threads!
-                    let _wic_permit = WIC_DECODE_SEM.acquire().await.ok();
-                    if epoch_cancellable
-                        && epoch_arc.load(std::sync::atomic::Ordering::Acquire) != req_epoch
-                    {
+                    // Gate WIC image decodes so bursty scrolling never starves playback-control
+                    // `spawn_blocking` threads!
+                    let wic_turn = artwork_turns::DECODE.wait(&ticket).await;
+                    if wic_turn.is_none() || is_stale() {
                         Self::report_artwork_cancelled(&tx, hwnd, req_key);
                         return;
                     }
@@ -679,10 +690,8 @@ impl AppUi {
                     .await
                     .ok()
                     .flatten();
-                    drop(_wic_permit);
-                    if epoch_cancellable
-                        && epoch_arc.load(std::sync::atomic::Ordering::Acquire) != req_epoch
-                    {
+                    drop(wic_turn);
+                    if is_stale() {
                         Self::report_artwork_cancelled(&tx, hwnd, req_key);
                         return;
                     }
@@ -692,19 +701,22 @@ impl AppUi {
                             url: key_url,
                             hero,
                             priority: visible_priority,
-                            req_epoch,
+                            req_epoch: ticket.epoch(),
                             decoded,
                         });
-                        Self::post_ui_wake(hwnd);
                     } else {
-                        let _ = tx.send(AsyncMsg::ArtworkFailed { req_key });
+                        let _ = tx.send(AsyncMsg::ArtworkFailed { req_key, for_now: false });
                     }
+                    Self::post_ui_wake(hwnd);
                 }
                 Err(e) if e == "CANCELLED" => {
                     Self::report_artwork_cancelled(&tx, hwnd, req_key);
                 }
-                Err(_) => {
-                    let _ = tx.send(AsyncMsg::ArtworkFailed { req_key });
+                Err(e) => {
+                    // The page may have another address to try, or a placeholder to show.
+                    let for_now = e == am_api::ARTWORK_UNREACHABLE;
+                    let _ = tx.send(AsyncMsg::ArtworkFailed { req_key, for_now });
+                    Self::post_ui_wake(hwnd);
                 }
             }
         });
@@ -1328,7 +1340,6 @@ impl AppUi {
         self.failed_art.clear();
         self.art_attempted_dims.clear();
         self.pending_art_uploads.clear();
-        self.pending_art_bytes.clear();
         if next != PlaybackBackend::Bilibili && self.bili_video_stage.open {
             self.close_bili_video_stage_ex(false);
         }
@@ -2017,7 +2028,16 @@ impl AppUi {
         }
 
         if updated > 0 {
+            let was = track_slice_o1_sig(&self.local_songs, self.local_lib_rev);
             self.local_lib_rev = self.local_lib_rev.wrapping_add(1);
+            let now = track_slice_o1_sig(&self.local_songs, self.local_lib_rev);
+            self.cached_local_search.borrow_mut().put_covers(was, now, &|t| {
+                if force_overwrite || t.artwork_url.is_none() {
+                    if let Some(url) = matched.get(&t.id) {
+                        t.artwork_url = Some(url.clone());
+                    }
+                }
+            });
         }
         if lib_songs_touched {
             self.lib_songs_rev = self.lib_songs_rev.wrapping_add(1);
@@ -2038,14 +2058,46 @@ impl AppUi {
         if !is_local {
             return;
         }
-        if self.local_viewport_cover_enqueued.len() >= 4096
-            || self.local_viewport_cover_pending.len() >= 96
-        {
-            return;
+        if !self.local_viewport_cover_enqueued.contains(&tr.id) {
+            self.queue_viewport_cover_lookup(tr.id.clone(), tr.clone());
         }
-        if self.local_viewport_cover_enqueued.insert(tr.id.clone()) {
-            self.local_viewport_cover_pending.push_back(tr.clone());
+    }
+
+    /// `asked` names the row or card that shows the song. It is not looked up twice, unless it
+    /// was scrolled away and gave its place to newer ones.
+    pub(in crate::app_ui) fn queue_viewport_cover_lookup(&mut self, asked: String, tr: AgentTrackInput) {
+        if self.local_viewport_cover_enqueued.len() >= 4096 {
+            self.local_viewport_cover_enqueued.clear();
         }
+        self.local_viewport_cover_enqueued.insert(asked.clone());
+        self.local_viewport_cover_pending.push_back((asked, tr));
+        if self.local_viewport_cover_pending.len() > 96 {
+            if let Some((gone, _)) = self.local_viewport_cover_pending.pop_front() {
+                self.local_viewport_cover_enqueued.remove(&gone);
+            }
+        }
+    }
+
+    /// The songs asked for last are the ones on screen, so they are looked up first.
+    pub(in crate::app_ui) fn next_viewport_cover_lookups(&mut self) -> Vec<AgentTrackInput> {
+        let missing: HashSet<&str> = {
+            let mut asked: HashSet<&str> =
+                self.local_viewport_cover_pending.iter().map(|(_, t)| t.id.as_str()).collect();
+            for song in self.local_songs.iter().filter(|s| s.artwork_url.is_some()) {
+                asked.remove(song.id.as_str());
+            }
+            asked
+        };
+        // Some were filled in by covers found for other songs.
+        let mut left: Vec<(String, AgentTrackInput)> = self
+            .local_viewport_cover_pending
+            .iter()
+            .filter(|(_, t)| missing.contains(t.id.as_str()))
+            .cloned()
+            .collect();
+        let batch = left.split_off(left.len().saturating_sub(12));
+        self.local_viewport_cover_pending = left.into();
+        batch.into_iter().map(|(_, t)| t).collect()
     }
 
     pub(in crate::app_ui) fn enqueue_viewport_coverless_local_card(&mut self, item: &MediaCardItem) {
@@ -2055,33 +2107,41 @@ impl AppUi {
         let is_local_card = item.kind.starts_with("local-")
             || item.kind.starts_with("webdav-")
             || item.kind.starts_with("subsonic-");
-        if !is_local_card || self.local_viewport_cover_enqueued.len() >= 4096 {
+        if !is_local_card {
             return;
         }
-        let sentinel = format!("card:{}", item.id);
-        if !self.local_viewport_cover_enqueued.insert(sentinel) {
+        let asked = format!("card:{}", item.id);
+        if self.local_viewport_cover_enqueued.contains(&asked) {
             return;
         }
-        let title_low = item.title.trim().to_lowercase();
-        if title_low.is_empty() {
+        let title = item.title.trim();
+        if title.is_empty() {
             return;
         }
+        // Goes through the whole library for every card, so it must not allocate.
+        let is_title = |text: &str| {
+            let text = text.trim().chars().flat_map(char::to_lowercase);
+            text.eq(title.chars().flat_map(char::to_lowercase))
+        };
         let found = self.local_songs.iter().find(|t| {
             t.artwork_url.is_none()
                 && if item.kind.contains("artist") {
-                    t.artist_name.trim().to_lowercase() == title_low
+                    is_title(&t.artist_name)
                 } else if item.kind.contains("folder") {
                     t.id.strip_prefix("local:")
                         .and_then(|p| std::path::Path::new(p).parent())
                         .and_then(|p| p.file_name())
                         .and_then(|n| n.to_str())
-                        .is_some_and(|n| n.trim().to_lowercase() == title_low)
+                        .is_some_and(is_title)
                 } else {
-                    t.album_name.trim().to_lowercase() == title_low
+                    is_title(&t.album_name)
                 }
         });
-        if let Some(tr) = found.cloned() {
-            self.enqueue_viewport_coverless_local_track(&tr);
+        match found.cloned() {
+            Some(tr) => self.queue_viewport_cover_lookup(asked, tr),
+            None => {
+                self.local_viewport_cover_enqueued.insert(asked);
+            }
         }
     }
 
@@ -2093,24 +2153,10 @@ impl AppUi {
         {
             return;
         }
-        if self.local_viewport_cover_last_flush.elapsed() < std::time::Duration::from_millis(600) {
+        if self.local_viewport_cover_last_flush.elapsed() < VIEWPORT_COVER_PAUSE {
             return;
         }
-        let mut batch_tracks: Vec<AgentTrackInput> = Vec::with_capacity(12);
-        while batch_tracks.len() < 12 {
-            let Some(tr) = self.local_viewport_cover_pending.pop_front() else {
-                break;
-            };
-            // Skip tracks whose cover was already filled by an earlier streaming batch
-            let already_filled = self
-                .local_songs
-                .iter()
-                .find(|s| s.id == tr.id)
-                .is_some_and(|s| s.artwork_url.is_some());
-            if !already_filled {
-                batch_tracks.push(tr);
-            }
-        }
+        let batch_tracks = self.next_viewport_cover_lookups();
         if batch_tracks.is_empty() {
             return;
         }

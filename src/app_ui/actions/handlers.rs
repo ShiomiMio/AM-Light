@@ -255,12 +255,12 @@ impl AppUi {
             if self.is_aggressive_memory_trim_enabled() {
                 self.pending_route_mem_trim = true;
             }
+            self.failed_art.retain(|key, _| key.contains("local-art://"));
             self.art_epoch
                 .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
             self.abort_hover_detail_prefetch();
             self.pending_art_uploads
                 .retain(|(_, _, hero, _, _)| *hero);
-            self.pending_art_bytes.retain(|(_, hero, _)| *hero);
             self.last_visible_playing_row_rect = None;
             self.last_detail_hero_rect = None;
             let restored_scroll = entry.scroll_y.max(0.0);

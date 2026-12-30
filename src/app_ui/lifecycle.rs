@@ -530,12 +530,12 @@ impl AppUi {
             spotify_token_box_focused: false,
             token_box_focused: false,
             token_box_rect: RectF::default(),
-            pending_art: HashSet::new(),
-            failed_art: HashSet::new(),
+            pending_art: HashMap::new(),
+            art_ranks: Default::default(),
+            failed_art: HashMap::new(),
             art_attempted_dims: HashMap::with_capacity(64),
             art_epoch: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(1)),
             pending_art_uploads: std::collections::VecDeque::with_capacity(16),
-            pending_art_bytes: std::collections::VecDeque::with_capacity(8),
             enriched_adam_ids: HashSet::new(),
             smtc_catalog_cache: HashMap::new(),
             settings_save_gen: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
@@ -2122,7 +2122,14 @@ impl AppUi {
                 let left = self.banner_duration_ms.max(1500) as u128;
                 left.saturating_sub(shown_at.elapsed().as_millis()) as u32 + 1
             });
-        [self.marquee_next_wake_ms(), self.tooltip.wake_ms(), banner_ends]
+        let covers_wait = (!self.local_viewport_cover_pending.is_empty()
+            && !self.local_viewport_cover_inflight
+            && !self.is_window_minimized)
+            .then(|| {
+                let rest = fetch::VIEWPORT_COVER_PAUSE.saturating_sub(self.local_viewport_cover_last_flush.elapsed());
+                rest.as_millis() as u32 + 1
+            });
+        [self.marquee_next_wake_ms(), self.tooltip.wake_ms(), banner_ends, covers_wait]
             .into_iter()
             .flatten()
             .min()
@@ -3359,7 +3366,6 @@ impl AppUi {
 
         let dynamic_dirty = r.has_active_artwork_fade()
             || !self.pending_art_uploads.is_empty()
-            || !self.pending_art_bytes.is_empty()
             || self.art_fading_until.is_some_and(|t| Instant::now() < t)
             || (!self.settings.reduce_motion && self.is_showing_loading_skeleton())
             || self.shelves.is_revealing()
@@ -4477,11 +4483,12 @@ impl AppUi {
     }
 
     pub(in crate::app_ui) fn has_any_visible_overlay_or_closing(&self) -> bool {
+        self.queue_popover_visible() || self.has_visible_overlay_besides_queue()
+    }
+
+    pub(in crate::app_ui) fn has_visible_overlay_besides_queue(&self) -> bool {
         self.show_settings_overlay
             || self.settings_overlay_open_t > 0.012
-            || self.show_queue_popover
-            || self.queue_popover_open_spring.value > 0.012
-            || self.queue_popover_anim_t > 0.008
             || self.show_more_popover
             || self.more_popover_open_spring.value > 0.012
             || self.more_popover_anim_t > 0.008
@@ -5569,11 +5576,7 @@ impl AppUi {
                             && !self.bili_video_stage.danmaku_items.is_empty())),
                 self.settings.reduce_motion,
             )
-            || (self.settings.playback_backend == PlaybackBackend::Bilibili
-                && (self.bili_home.feed_loading
-                    || self.bili_social.msg_loading
-                    || self.bili_social.dyn_loading
-                    || self.bili_social.fav_loading))
+            || self.bili_page_is_loading()
         {
             return true;
         }
@@ -5593,7 +5596,6 @@ impl AppUi {
             .art_fading_until
             .is_some_and(|t| Instant::now() < t)
             || !self.pending_art_uploads.is_empty()
-            || !self.pending_art_bytes.is_empty()
         {
             return true;
         }
@@ -5710,7 +5712,8 @@ impl AppUi {
             if self.smtc.status == "Playing" {
                 let sidebar_eq =
                     self.settings.live_eq_icon_spectrum && self.last_sidebar_eq_rect.is_some();
-                if (sidebar_eq || !self.shelves.bars.is_empty()) && !self.settings.reduce_motion {
+                let page_eq = !self.shelves.bars.is_empty() || self.show_queue_popover;
+                if (sidebar_eq || page_eq) && !self.settings.reduce_motion {
                     let cad_ms = self.motion_art.active_cadence_ms().clamp(33, 60);
                     let hz = ((1000.0 / (cad_ms as f32)).round() as u32).clamp(15, 60);
                     return (0, hz, Some(cad_ms * 1_000_000));
@@ -5723,6 +5726,7 @@ impl AppUi {
         // animated EQ icon is active!
         if !self.show_lyrics_overlay && self.route != PageRoute::Home {
             let needs_spinner_or_fx = self.playback_loading
+                || self.background_job_moves()
                 || self.playlist_diff_anim.is_some()
                 || self.cover_launch_anim.is_some()
                 || self.cover_return_anim.is_some()
@@ -5748,7 +5752,8 @@ impl AppUi {
                     && !self.settings.reduce_motion
                     && ((self.settings.live_eq_icon_spectrum
                         && self.last_sidebar_eq_rect.is_some())
-                        || self.last_visible_playing_row_rect.is_some());
+                        || self.last_visible_playing_row_rect.is_some()
+                        || self.show_queue_popover);
                 if eq_visible {
                     return (0, 24, Some(42_000_000));
                 }
@@ -5796,6 +5801,35 @@ impl AppUi {
                 && (self.smtc.status == "Playing" || self.eq_bars_smooth.iter().any(|&v| v > 0.015)))
     }
 
+    /// Whether a spinner of a job that goes on in the background is on screen. Its progress comes
+    /// with messages, and each of those draws a frame.
+    pub(in crate::app_ui) fn background_job_moves(&self) -> bool {
+        if self.show_lyrics_overlay && self.lyrics_open_spring.value >= 0.996 {
+            return false;
+        }
+        let syncing = self.am_sync_running
+            && matches!(
+                self.route,
+                PageRoute::LibSongs | PageRoute::LibDownloads | PageRoute::ContainerDetail { .. }
+            );
+        // The ring in the sidebar turns until the first songs are done.
+        let ring_turns = !self.settings.reduce_motion
+            && self.sidebar_open_spring.value > 0.003
+            && self.active_playlist_transfer_progress().is_some_and(|(done, _)| done <= 0.02);
+        syncing || ring_turns
+    }
+
+    fn bili_page_is_loading(&self) -> bool {
+        self.settings.playback_backend == PlaybackBackend::Bilibili
+            && match self.route {
+                PageRoute::Home => self.bili_home.feed_loading,
+                PageRoute::BiliMessages => self.bili_social.msg_loading,
+                PageRoute::BiliDynamic => self.bili_social.dyn_loading,
+                PageRoute::BiliFavorites => self.bili_social.fav_loading,
+                _ => false,
+            }
+    }
+
     /// Anything that needs further frames, apart from the spectrum icons and playback progress.
     pub(in crate::app_ui) fn moves_besides_playback(&self) -> bool {
         if self.is_window_minimized {
@@ -5821,10 +5855,7 @@ impl AppUi {
             || self
                 .alpha_index
                 .is_animating(matches!(self.active_drag, Some(ActiveDrag::AlphaIndexScrub(_))))
-            || self.am_sync_running
-            || self.is_playlist_transfer_in_flight()
-            || self.active_playlist_transfer_progress().is_some()
-            || self.update_modal.as_ref().is_some_and(|m| m.downloading)
+            || self.background_job_moves()
         {
             return true;
         }
@@ -5903,11 +5934,7 @@ impl AppUi {
                             && !self.bili_video_stage.danmaku_items.is_empty())),
                 self.settings.reduce_motion,
             )
-            || (self.settings.playback_backend == PlaybackBackend::Bilibili
-                && (self.bili_home.feed_loading
-                    || self.bili_social.msg_loading
-                    || self.bili_social.dyn_loading
-                    || self.bili_social.fav_loading))
+            || self.bili_page_is_loading()
         {
             return true;
         }
@@ -5942,7 +5969,6 @@ impl AppUi {
             .art_fading_until
             .is_some_and(|t| Instant::now() < t)
             || !self.pending_art_uploads.is_empty()
-            || !self.pending_art_bytes.is_empty()
         {
             return true;
         }

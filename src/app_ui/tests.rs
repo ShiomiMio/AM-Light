@@ -1156,7 +1156,7 @@ fn lyrics_cover_clarity_policy_and_track_change_latching() {
         "true:{}:{}",
         d2d_renderer::MAX_UNCOMPRESSED_HERO_DECODE_DIM,
         am_api::artwork_canonical_stem_ref(&fetch_url)
-    ));
+    ), None);
     assert!(ui.lyrics_uncompressed_fallback_needed(am_url, &fetch_url, false));
     assert!(!ui.lyrics_uncompressed_fallback_needed(am_url, &fetch_url, true));
     assert!(!ui.lyrics_uncompressed_fallback_needed(ne_url, ne_url, false));
@@ -22785,6 +22785,9 @@ mod overlays;
 mod lyrics_page;
 mod lyrics_opening;
 mod netease_ui;
+mod artwork_requests;
+mod background_work;
+mod large_library;
 mod plain_motion;
 mod perf_pages;
 mod ui_gallery;
