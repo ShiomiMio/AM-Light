@@ -33,6 +33,9 @@ fn a_library_sync_only_animates_the_pages_with_its_button() {
         ui.show_lyrics_overlay = true;
         ui.lyrics_open_spring.snap(1.0);
         assert!(!ui.background_job_moves());
+        ui.show_lyrics_overlay = false;
+        ui.minimal_mode = true;
+        assert!(!ui.background_job_moves());
     }
 }
 

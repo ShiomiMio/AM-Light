@@ -96,7 +96,10 @@ fn songs_on_screen_get_their_covers_looked_up_before_those_scrolled_away() {
     let want: Vec<String> = (187..200).filter(|i| *i != 195).map(|i| format!("local:{i}")).collect();
     assert_eq!(ids, want);
     assert_eq!(ui.local_viewport_cover_pending.len(), 83);
-    assert!(ui.next_idle_wake_ms().is_some_and(|ms| ms <= 601), "the rest does not wait for the mouse");
+    assert_eq!(ui.next_idle_wake_ms(), Some(600), "the rest does not wait for the mouse");
+    ui.minimal_mode = true;
+    assert_eq!(ui.next_idle_wake_ms(), None, "the page that looks them up is not drawn");
+    ui.minimal_mode = false;
     // However many songs go by, new ones are still looked up.
     (200..9000).for_each(|i| ask(&mut ui, i));
     assert_eq!(ui.next_viewport_cover_lookups().last().map(|t| t.id.as_str()), Some("local:8999"));
