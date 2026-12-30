@@ -2458,6 +2458,7 @@ impl AppUi {
         }
 
         if compact && !on_visualizer_page {
+            self.forget_moving_page_icons();
             self.draw_compact_content(r, win_rect);
         } else {
             self.draw_main_content_layer(r, content_area, win_rect, pre_drew_custom_bg);
@@ -3093,6 +3094,13 @@ impl AppUi {
         if self.playlist_diff_anim.take().is_some() {
             r.release_row_fx_surfaces();
         }
+        self.forget_moving_page_icons();
+    }
+
+    /// The page with the spectrum icons is not drawn, so they no longer set the frame rate.
+    pub(in crate::app_ui) fn forget_moving_page_icons(&mut self) {
+        self.last_visible_playing_row_rect = None;
+        self.shelves.bars.clear();
     }
 
     #[inline]

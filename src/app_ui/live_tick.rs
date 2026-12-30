@@ -334,6 +334,15 @@ mod tests {
         expect(&mut ui, &mut r, true, 1, "the pointer moved");
         ui.show_queue_popover = true;
         expect(&mut ui, &mut r, true, 1, "the queue opens");
+        drop(ui);
+        let mut ui = playing_ui(PageRoute::LocalMusic, UiSurfaceStyle::FrostedGlass);
+        for _ in 0..120 {
+            ui.scroll_y = 620.0;
+            ui.scroll_target_y = 620.0;
+            frame(&mut ui, &mut r, None);
+        }
+        frame(&mut ui, &mut r, Some(true));
+        assert!(ui.scroll_y > 500.0 && r.live_ready(), "the row of the song is scrolled out");
         ui.set_banner("x".to_string(), false);
         expect(&mut ui, &mut r, true, 1, "a banner is open");
         drop(ui);

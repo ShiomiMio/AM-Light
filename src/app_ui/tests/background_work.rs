@@ -83,3 +83,19 @@ fn the_icon_in_the_queue_and_a_sync_never_stutter() {
         assert!(ui.effective_frame_pacing().1 >= 15, "{:?}", ui.route);
     }
 }
+
+#[test]
+fn the_small_window_does_not_keep_the_rate_of_the_page_before() {
+    let (hwnd, com_init, mut r) =
+        create_offscreen_test_renderer(windows::core::w!("AMLightSmallWindowRate"));
+    let _data = crate::paths::ScopedTestDataDir::temp_unique("small-window-rate");
+    let mut ui = at_rest(PageRoute::LibSongs);
+    ui.is_window_focused = true;
+    ui.smtc.status = "Playing".into();
+    ui.last_visible_playing_row_rect = Some(RectF::new(300.0, 300.0, 400.0, 48.0));
+    ui.minimal_mode = true;
+    ui.step_and_render_ex(&mut r, 0.05, true);
+    assert_eq!(ui.last_visible_playing_row_rect, None);
+    drop(r);
+    destroy_offscreen_test_window(hwnd, com_init);
+}
