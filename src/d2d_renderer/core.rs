@@ -1399,6 +1399,7 @@ impl D2DRenderer {
                 device_lost: Cell::new(false),
                 device_watch,
                 last_device_recovery: Cell::new(None),
+                short_recoveries: 0,
                 warp_recoveries: 0,
                 glass_refraction_blend: 1.0,
                 lyrics_latin_letter_spacing: LyricsLatinLetterSpacing::Compact,
@@ -3404,7 +3405,6 @@ impl D2DRenderer {
     /// Whether [`Self::recover_lost_device`] should run now: the device is lost, or a recovery had
     /// to settle for software rendering while the driver was away and a real adapter is back.
     pub fn wants_device_recovery(&self) -> bool {
-        const RETRY_LOST: std::time::Duration = std::time::Duration::from_millis(500);
         const RETRY_HARDWARE: std::time::Duration = std::time::Duration::from_secs(3);
         const MAX_WARP_RECOVERIES: u8 = 8;
         if self.device_watch.as_ref().is_some_and(|w| w.fired()) {
@@ -3412,7 +3412,7 @@ impl D2DRenderer {
         }
         let since = self.last_device_recovery.get().map(|t| t.elapsed());
         if self.device_lost.get() {
-            return since.is_none_or(|t| t >= RETRY_LOST);
+            return since.is_none_or(|t| t >= lost_device_retry_delay(self.short_recoveries));
         }
         if !(1..MAX_WARP_RECOVERIES).contains(&self.warp_recoveries)
             || since.is_some_and(|t| t < RETRY_HARDWARE * (1 << self.warp_recoveries))
@@ -3427,7 +3427,8 @@ impl D2DRenderer {
     /// reset or switch). Settings pushed per frame come back with the next frame, cached pictures
     /// when they are next drawn.
     pub fn recover_lost_device(&mut self) -> bool {
-        self.last_device_recovery.set(Some(std::time::Instant::now()));
+        const LASTING: std::time::Duration = std::time::Duration::from_secs(60);
+        let previous = self.last_device_recovery.replace(Some(std::time::Instant::now()));
         unsafe {
             // A window takes one composition target at a time.
             if let Some(vis) = self.dcomp_visual.take() {
@@ -3450,6 +3451,9 @@ impl D2DRenderer {
                 fresh.lyrics_font_rev = self.lyrics_font_rev.wrapping_add(1);
                 fresh.pending_capture_path = self.pending_capture_path.take();
                 fresh.last_device_recovery.set(self.last_device_recovery.get());
+                if previous.is_some_and(|t| t.elapsed() < LASTING) {
+                    fresh.short_recoveries = self.short_recoveries.saturating_add(1);
+                }
                 if fresh.d3d_is_warp && (self.warp_recoveries > 0 || !self.d3d_is_warp) {
                     fresh.warp_recoveries = self.warp_recoveries.saturating_add(1);
                 }
@@ -6203,6 +6207,12 @@ impl D2DRenderer {
     }
 }
 
+/// Wait before a lost device is replaced again. A picture that itself resets the driver would lose
+/// the new device at once, and Windows gives up on a driver after five resets in a minute.
+fn lost_device_retry_delay(short_recoveries: u8) -> std::time::Duration {
+    std::time::Duration::from_millis(500 << (2 * short_recoveries.min(3)))
+}
+
 /// Whether Windows lists a graphics adapter other than its software renderer.
 fn has_hardware_adapter() -> bool {
     use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1};
@@ -6238,5 +6248,11 @@ mod hairline_tests {
         assert_eq!(px, [1.0, 1.0, 1.0, 2.0, 2.0, 2.0, 3.0]);
         assert_eq!(hairline_px(0.75, 1.0), 1.0);
         assert_eq!(hairline_px(0.5, 1.0), 1.0);
+    }
+
+    #[test]
+    fn a_device_lost_again_and_again_is_replaced_less_often() {
+        let waits: Vec<u128> = (0..6).map(|n| lost_device_retry_delay(n).as_millis()).collect();
+        assert_eq!(waits, [500, 2_000, 8_000, 32_000, 32_000, 32_000]);
     }
 }

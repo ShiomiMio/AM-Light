@@ -583,6 +583,8 @@ pub struct D2DRenderer {
     device_lost: Cell<bool>,
     device_watch: Option<device_watch::DeviceRemovedWatch>,
     last_device_recovery: Cell<Option<std::time::Instant>>,
+    /// Recoveries that did not last a minute, in a row.
+    short_recoveries: u8,
     /// Recoveries in a row that found no usable adapter and ended in software rendering.
     warp_recoveries: u8,
     glass_refraction_blend: f32,
