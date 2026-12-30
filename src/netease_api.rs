@@ -7902,8 +7902,31 @@ pub struct NeNoticeItem {
     pub time_ms: i64,
 }
 
-/// Formats a millisecond unix timestamp relative to `now_unix_sec` (`4分钟前`, `昨天 22:26`, `12-26`).
+/// Seconds that the clock of this PC is ahead of UTC.
+#[cfg(target_os = "windows")]
+fn local_utc_offset_sec() -> i64 {
+    use windows::Win32::System::SystemInformation::{GetLocalTime, GetSystemTime};
+    let (l, u) = unsafe { (GetLocalTime(), GetSystemTime()) };
+    let day = |t: &windows::Win32::Foundation::SYSTEMTIME| (t.wYear, t.wMonth, t.wDay);
+    let days = day(&l).cmp(&day(&u)) as i64;
+    let minute = |h: u16, m: u16| i64::from(h) * 60 + i64::from(m);
+    let minutes = days * 1440 + minute(l.wHour, l.wMinute) - minute(u.wHour, u.wMinute);
+    // Whole quarters of an hour, in case a minute passed between the two readings.
+    (minutes as f64 / 15.0).round() as i64 * 900
+}
+
+#[cfg(not(target_os = "windows"))]
+fn local_utc_offset_sec() -> i64 {
+    8 * 3600
+}
+
+/// Formats a millisecond unix timestamp relative to `now_unix_sec` (`4 分钟前`, `昨天 22:26`, `12-26`)
+/// in the time zone of this PC.
 pub fn format_relative_msg_time(now_unix_sec: u64, ts_ms: i64) -> String {
+    relative_msg_time(now_unix_sec, ts_ms, local_utc_offset_sec())
+}
+
+fn relative_msg_time(now_unix_sec: u64, ts_ms: i64, utc_off_sec: i64) -> String {
     if ts_ms <= 0 {
         return String::new();
     }
@@ -7916,9 +7939,8 @@ pub fn format_relative_msg_time(now_unix_sec: u64, ts_ms: i64) -> String {
         return "刚刚".to_string();
     }
     if diff < 3600 {
-        return format!("{}分钟前", diff / 60);
+        return format!("{} 分钟前", diff / 60);
     }
-    let utc_off_sec: i64 = 8 * 3600;
     let day_now = (now_unix_sec as i64 + utc_off_sec).div_euclid(86400);
     let local_ts = ts_sec as i64 + utc_off_sec;
     let day_ts = local_ts.div_euclid(86400);
@@ -7929,7 +7951,7 @@ pub fn format_relative_msg_time(now_unix_sec: u64, ts_ms: i64) -> String {
         return format!("{hh:02}:{mm:02}");
     }
     if day_now - day_ts == 1 {
-        return format!("昨天{hh:02}:{mm:02}");
+        return format!("昨天 {hh:02}:{mm:02}");
     }
     // Convert civil date from days since 1970-01-01 (Howard Hinnant algorithm).
     let z = day_ts + 719_468;
@@ -9668,8 +9690,13 @@ mod tests {
         assert_eq!(format_compact_play_count(180_000_000), "1.8亿");
 
         let now = 1_766_900_000u64;
-        assert_eq!(format_relative_msg_time(now, (now as i64 - 240) * 1000), "4分钟前");
+        assert_eq!(format_relative_msg_time(now, (now as i64 - 240) * 1000), "4 分钟前");
         assert_eq!(format_relative_msg_time(now, (now as i64 - 20) * 1000), "刚刚");
+        // 05:33:20 UTC on 28 December 2025.
+        let day_ago = (now as i64 - 86_400) * 1000;
+        assert_eq!(relative_msg_time(now, day_ago, 8 * 3600), "昨天 13:33");
+        assert_eq!(relative_msg_time(now, day_ago, 9 * 3600), "昨天 14:33");
+        assert_eq!(relative_msg_time(now, day_ago - 86_400_000, -8 * 3600), "12-25");
 
         let cnt = parse_msg_unread_counts(&json!({"msg": 3, "comment": 1, "forward": 2, "notice": 4}));
         assert_eq!(cnt.private_msg, 3);

@@ -3,7 +3,7 @@
 
 use super::*;
 
-const ALL_ICONS: [SfIcon; 65] = {
+const ALL_ICONS: [SfIcon; 71] = {
     use SfIcon::*;
     [
         House, Grid, Radio, Visualizer, Clock, Mic, Albums, MusicNote, PersonSquare,
@@ -13,7 +13,8 @@ const ALL_ICONS: [SfIcon; 65] = {
         Sparkles, WinMinimize, WinMaximize, WinRestore, WinClose, FullscreenEnter, FullscreenExit,
         MinimalMode, ExpandWindow, NetEaseCloud, UploadCloud, ListenTogetherPeople, Heartbeat,
         Comment, ThumbUp, ThumbUpFilled, Sun, Moon, SparklesOutline, Monitor, Layers, SquareBox,
-        Bell, Flame, BiliTv, PlaylistNote, Share, Phonetic, Ruby,
+        Bell, Flame, BiliTv, PlaylistNote, Share, Phonetic, Ruby, Headphones, AlignLeft,
+        AlignCenter, AlignRight, Mail, Info,
     ]
 };
 
@@ -42,7 +43,7 @@ fn every_icon_draws_at_every_scale() {
         for (row, side) in [16.0f32, 20.0, 24.0].into_iter().enumerate() {
             for (i, icon) in ALL_ICONS.into_iter().enumerate() {
                 let x = (i % COLS) as f32 * CELL + (CELL - side) * 0.5;
-                let y = (row * 4 + i / COLS) as f32 * CELL + (CELL - side) * 0.5;
+                let y = (row * 5 + i / COLS) as f32 * CELL + (CELL - side) * 0.5;
                 let rect = RectF::new(x, y, side, side);
                 r.draw_icon(icon, rect, ink);
                 boxes.push((icon, side, rect));

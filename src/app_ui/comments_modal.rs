@@ -736,6 +736,7 @@ impl AppUi {
         let mut tx = row.x;
         for tab in [CommentSortTab::Hot, CommentSortTab::Latest] {
             let label = tab_label(tab, self.comments_modal.tab_total(tab));
+            let label = crate::i18n::translate_ui_text(&label);
             let active = tab == self.comments_modal.tab;
             let weight = if active { 650 } else { 450 };
             let tw = r.measure_single_line_text_width(&label, 14.5, weight).ceil();
@@ -803,7 +804,7 @@ impl AppUi {
             );
         }
         r.draw_text(
-            self.comments_modal.platform.short_label(),
+            &crate::i18n::ui_label(self.comments_modal.platform.short_label()),
             RectF::new(pill.x + 14.0, pill.y, pill.w - 44.0, pill.h),
             14.0,
             500,
@@ -917,7 +918,7 @@ impl AppUi {
                 r.fill_menu_row(row, pill_col);
             }
             r.draw_text(
-                p.short_label(),
+                &crate::i18n::ui_label(p.short_label()),
                 RectF::new(row.x + 30.0, row.y, row.w - 40.0, row.h),
                 14.0,
                 500,

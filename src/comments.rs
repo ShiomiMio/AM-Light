@@ -31,10 +31,10 @@ impl CommentPlatform {
 
     pub fn short_label(&self) -> &str {
         match self {
-            Self::Ncm => "NCM",
-            Self::Qm => "QM",
-            Self::Kg => "KG",
-            Self::Bili => "BILI",
+            Self::Ncm => "网易云",
+            Self::Qm => "QQ 音乐",
+            Self::Kg => "酷狗",
+            Self::Bili => "B 站",
             Self::Plugin { id, label } => {
                 let t = label.trim();
                 if t.is_empty() { id.as_str() } else { t }
@@ -1715,7 +1715,7 @@ mod tests {
     #[test]
     fn bili_comments_parse_wbi_main_and_legacy_with_top_dedupe_and_ip_location() {
         assert_eq!(CommentPlatform::ALL.len(), 4);
-        assert_eq!(CommentPlatform::Bili.short_label(), "BILI");
+        assert_eq!(CommentPlatform::Bili.short_label(), "B 站");
         assert_eq!(CommentPlatform::Bili.display_name(), "哔哩哔哩");
 
         let wbi_json = json!({

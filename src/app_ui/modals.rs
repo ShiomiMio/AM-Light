@@ -3106,7 +3106,7 @@ impl AppUi {
         // Header row + signed-in user VIP level pill
         r.draw_text(
             "网易云 · 一起听",
-            RectF::new(px, modal.y + 18.0, 200.0, 28.0),
+            RectF::new(px, modal.y + 18.0, (modal.w - 246.0).clamp(120.0, 300.0), 28.0),
             19.0,
             700,
             Theme::text_primary(),
@@ -3948,7 +3948,11 @@ impl AppUi {
         }
         let u = open_t.max(0.0);
         let tc = open_t.clamp(0.0, 1.0);
-        let translated = i18n::translate_ui_text(msg);
+        let translated = if is_err {
+            i18n::error_text_for(msg, i18n::active_resolved_language())
+        } else {
+            i18n::translate_ui_text(msg)
+        };
         let tr = translated.as_ref();
         let single_w = r.measure_single_line_text_width(tr, 12.8, 500).ceil();
         let icon = Self::banner_icon(msg, is_err);

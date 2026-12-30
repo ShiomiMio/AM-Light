@@ -446,8 +446,8 @@ impl AppUi {
 
         r.draw_text(
             "消息中心",
-            RectF::new(x0, y, (w - 110.0).max(140.0), 34.0),
-            26.0,
+            RectF::new(x0, y - 2.0, (w - 110.0).max(140.0), 38.0),
+            28.0,
             700,
             bili_text_primary(is_light),
             TextAlign::Left,
@@ -1073,11 +1073,11 @@ impl AppUi {
         };
         let x0 = x0 + ((w - col_w) * 0.5).max(0.0);
         let w = col_w;
-        let title_w = r.measure_single_line_text_width(&ui_label("动态"), 26.0, 700).ceil() + 4.0;
+        let title_w = r.measure_single_line_text_width(&ui_label("动态"), 28.0, 700).ceil() + 4.0;
         r.draw_text(
             &ui_label("动态"),
-            RectF::new(x0, y, title_w, 34.0),
-            26.0,
+            RectF::new(x0, y - 2.0, title_w, 38.0),
+            28.0,
             700,
             bili_text_primary(is_light),
             TextAlign::Left,
@@ -1308,8 +1308,8 @@ impl AppUi {
         let is_light = Theme::is_light();
         r.draw_text(
             "我的收藏",
-            RectF::new(x0, y, (w - 200.0).max(120.0), 34.0),
-            26.0,
+            RectF::new(x0, y - 2.0, (w - 200.0).max(120.0), 38.0),
+            28.0,
             700,
             bili_text_primary(is_light),
             TextAlign::Left,

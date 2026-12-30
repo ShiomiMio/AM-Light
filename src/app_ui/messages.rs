@@ -4429,6 +4429,9 @@ impl AppUi {
 
     pub(in crate::app_ui) fn set_banner_with_duration(&mut self, msg: String, is_err: bool, duration_ms: u64) {
         self.banner_duration_ms = duration_ms.max(1500);
+        if is_err {
+            crate::logger::warn("ui", &msg);
+        }
         let replaces = self
             .banner_text
             .as_ref()
