@@ -1430,6 +1430,32 @@ mod win_app {
         }
     }
 
+    unsafe fn register_tray_icon_at_startup(hwnd: HWND, icon: LoadedTrayIcon) {
+        let tip = crate::format_tray_tooltip("");
+        let profile = if win_compat::is_shell_tray_window_present() {
+            add_tray_icon(hwnd, icon, &tip)
+        } else {
+            crate::logger::info(
+                "tray",
+                "Shell_TrayWnd not present at startup; deferring tray registration",
+            );
+            None
+        };
+        let Some(profile) = profile else {
+            schedule_tray_register_retry(hwnd);
+            return;
+        };
+        WIN_CTX.with(|cell| {
+            if let Ok(mut borrow) = cell.try_borrow_mut() {
+                if let Some(ctx) = borrow.as_mut() {
+                    ctx.tray_added = true;
+                    ctx.tray_profile = profile;
+                    ctx.tray_tooltip_gate = crate::TrayTooltipGate::with_applied_unthrottled(tip);
+                }
+            }
+        });
+    }
+
     unsafe fn refresh_tray_icon(
         hwnd: HWND,
         hicon: HICON,
@@ -4568,6 +4594,7 @@ mod win_app {
     }
 
     pub fn run_native_app() {
+        let started_at = Instant::now();
         crate::logger::init();
         if !am_agent::ensure_single_ui_instance_or_focus() {
             crate::logger::info("boot", "Another AM-Light instance is active; focused existing window");
@@ -4576,6 +4603,7 @@ mod win_app {
         if crate::updater::try_launch_pending_silent_update_on_startup(env!("CARGO_PKG_VERSION")) {
             return;
         }
+        crate::app_ui::PlaylistDiskCache::read_ahead();
         if !crate::paths::is_test_sandbox() {
             let cli_safe_mode = crate::plugins::BootCrashGuard::parse_safe_mode_flag(
                 std::env::args().skip(1),
@@ -4708,6 +4736,8 @@ mod win_app {
                 }
             };
 
+            let renderer_ready_ms = started_at.elapsed().as_millis();
+
             // Safety fallback: if DirectComposition wasn't available and we fell back to CreateSwapChainForHwnd,
             // strip WS_EX_NOREDIRECTIONBITMAP so the HWND flip swapchain renders visibly!
             if !renderer.premultiplied_swapchain {
@@ -4742,6 +4772,7 @@ mod win_app {
             crate::am_exclusive::register_wake_hwnd(hwnd_usize);
             let smtc_ok = crate::smtc::init_publisher(hwnd_usize);
             let mut ui = AppUi::new(hwnd_usize);
+            let ui_ready_ms = started_at.elapsed().as_millis();
             let _ = ui.refresh_windows_motion_settings();
             let saved_placement = ui.settings.window_placement.filter(|p| p.is_sane());
             apply_dwm_window_theme(hwnd, ui.effective_light_theme());
@@ -4780,27 +4811,6 @@ mod win_app {
             // Allow single-instance activation and Explorer tray callbacks across UIPI/UAC boundaries.
             let _ = win_compat::allow_window_message_uipi(hwnd, WM_APP_TRAY_RESTORE_WINDOW);
             let _ = win_compat::allow_window_message_uipi(hwnd, WM_TRAYICON);
-            let init_tray_tip = crate::format_tray_tooltip("");
-            let init_tray_profile = if win_compat::is_shell_tray_window_present() {
-                add_tray_icon(hwnd, tray_icon, &init_tray_tip)
-            } else {
-                crate::logger::info(
-                    "tray",
-                    "Shell_TrayWnd not present at startup; deferring tray registration",
-                );
-                None
-            };
-            let tray_added = init_tray_profile.is_some();
-            let tray_profile = init_tray_profile.unwrap_or(TrayActiveProfile {
-                struct_mode: TrayStructMode::StandardNoGuid,
-                protocol: TrayProtocolMode::LegacyV3,
-            });
-            let tray_tooltip_gate = if tray_added {
-                crate::TrayTooltipGate::with_applied_unthrottled(init_tray_tip)
-            } else {
-                crate::TrayTooltipGate::new()
-            };
-
             WIN_CTX.with(|cell| {
                 *cell.borrow_mut() = Some(WindowContext {
                     renderer,
@@ -4829,13 +4839,16 @@ mod win_app {
                     bypass_minimize_intercept: false,
                     suppress_maximize_transition: false,
                     force_exit: false,
-                    tray_added,
-                    tray_profile,
+                    tray_added: false,
+                    tray_profile: TrayActiveProfile {
+                        struct_mode: TrayStructMode::StandardNoGuid,
+                        protocol: TrayProtocolMode::LegacyV3,
+                    },
                     tray_icon,
                     tray_retry: TrayRetryScheduler::new(),
                     tray_menu_guard: TrayContextMenuGuard::new(),
                     taskbar_created_msg,
-                    tray_tooltip_gate,
+                    tray_tooltip_gate: crate::TrayTooltipGate::new(),
                     tray_tooltip_timer_armed: false,
                     tray_hint_shown: false,
                     tray_menu: None,
@@ -4844,10 +4857,6 @@ mod win_app {
                     hotkey_ll_fallback: LowLevelHotkeyFallback::new(),
                 });
             });
-
-            if !tray_added {
-                schedule_tray_register_retry(hwnd);
-            }
 
             let show_maximized = saved_placement.is_some_and(|p| p.maximized);
             if let Some(saved) = saved_placement {
@@ -4858,6 +4867,17 @@ mod win_app {
             let _ = ShowWindow(hwnd, if show_maximized { SW_MAXIMIZE } else { SW_SHOWNORMAL });
             set_maximize_transition_suppressed(false);
             let _ = InvalidateRect(Some(hwnd), None, false);
+            crate::logger::info(
+                "boot",
+                &format!(
+                    "Window shown after {} ms (renderer ready at {} ms, interface at {} ms)",
+                    started_at.elapsed().as_millis(),
+                    renderer_ready_ms,
+                    ui_ready_ms
+                ),
+            );
+            // Explorer answers this, which takes its time while Windows is still starting up.
+            register_tray_icon_at_startup(hwnd, tray_icon);
             sync_global_hotkeys_for_hwnd(hwnd);
             sync_ime(hwnd);
 
