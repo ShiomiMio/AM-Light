@@ -62,6 +62,8 @@ struct AccountQr {
     status_color: Color,
     note: &'static str,
     code: QrImage,
+    /// Scanning it does nothing any more: a click gets a new one.
+    expired: bool,
     refresh: UiAction,
     close: UiAction,
 }
@@ -1054,6 +1056,18 @@ impl AppUi {
         }
     }
 
+    /// Covers an expired code with the button that gets a new one.
+    fn draw_expired_qr(&mut self, r: &mut D2DRenderer, qr_box: RectF, radius: f32) {
+        r.fill_rounded_rect(qr_box, radius, Color::rgba(255, 255, 255, 0.90));
+        let d = (qr_box.w * 0.24).clamp(40.0, 64.0);
+        let btn = RectF::new(qr_box.center_x() - d * 0.5, qr_box.center_y() - d * 0.5, d, d);
+        let hov = qr_box.contains(self.mouse_pos.0, self.mouse_pos.1);
+        let accent = Theme::accent();
+        let fill = if hov { accent.lerp(Color::rgb(0, 0, 0), 0.10) } else { accent };
+        r.fill_rounded_rect(btn, d * 0.5, fill);
+        r.draw_icon(SfIcon::Refresh, btn.inset(d * 0.29, d * 0.29), Theme::on_accent(accent));
+    }
+
     pub(in crate::app_ui) fn draw_qr_zoom_modal(&mut self, r: &mut D2DRenderer, win_rect: RectF) {
         let Some(qr) = self.settings_account_card().and_then(|c| c.qr) else {
             self.qr_zoom_open = false;
@@ -1112,9 +1126,12 @@ impl AppUi {
             qr_side,
         );
         Self::draw_qr_plate(r, qr_box, 16.0, &qr.code, 0.04);
+        if qr.expired {
+            self.draw_expired_qr(r, qr_box, 16.0);
+        }
         self.hit_regions.push(HitRegion {
             rect: qr_box,
-            action: UiAction::CloseQrZoomModal,
+            action: if qr.expired { qr.refresh.clone() } else { UiAction::CloseQrZoomModal },
         });
 
         let status_y = qr_box.bottom() + 16.0;
@@ -1141,7 +1158,7 @@ impl AppUi {
 
         let btn_y = (status_y + 56.0).min(modal.bottom() - 50.0);
         let refresh_w = Self::settings_button_width(r, "刷新二维码");
-        let close_w = Self::settings_button_width(r, "关闭");
+        let close_w = Self::settings_button_width(r, "完成");
         let total_w = refresh_w + 10.0 + close_w;
         let bx = modal.center_x() - total_w * 0.5;
         self.draw_ipad_pill_btn(
@@ -1155,7 +1172,7 @@ impl AppUi {
         self.draw_ipad_pill_btn(
             r,
             RectF::new(bx + refresh_w + 10.0, btn_y, close_w, 30.0),
-            "关闭",
+            "完成",
             None,
             false,
             Some(UiAction::CloseQrZoomModal),
@@ -1274,8 +1291,11 @@ impl AppUi {
             );
         }
         Self::draw_qr_plate(r, qr_box, 12.0, &qr.code, 0.05);
+        if qr.expired {
+            self.draw_expired_qr(r, qr_box, 12.0);
+        }
         r.draw_text(
-            &i18n::ui_label("点击二维码查看大图"),
+            &i18n::ui_label(if qr.expired { "刷新二维码" } else { "点击二维码查看大图" }),
             RectF::new(qr_box.x, qr_box.bottom() + 6.0, qr_box.w, 18.0),
             11.2,
             if qr_hov { 600 } else { 400 },
@@ -1290,7 +1310,7 @@ impl AppUi {
         );
         self.hit_regions.push(HitRegion {
             rect: qr_hit,
-            action: UiAction::OpenQrZoomModal,
+            action: if qr.expired { qr.refresh.clone() } else { UiAction::OpenQrZoomModal },
         });
         let ix = qr_box.right() + 18.0;
         let iw = (cx + cw - 18.0 - ix).max(160.0);
@@ -1424,7 +1444,13 @@ impl AppUi {
                     buttons,
                     qr: self.netease_qr.as_ref().map(|qr| AccountQr {
                         title: "使用网易云音乐 App 扫码",
-                        status: qr.status_text.clone(),
+                        // The server answers in terse Chinese only.
+                        status: match qr.status_code {
+                            800 => "二维码已过期，请点击刷新".to_string(),
+                            801 => "等待网易云 App 扫码...".to_string(),
+                            802 => "已扫码，请在手机端确认登录".to_string(),
+                            _ => qr.status_text.clone(),
+                        },
                         status_color: match qr.status_code {
                             802 => Theme::signal_green(),
                             800 => Theme::accent(),
@@ -1432,6 +1458,7 @@ impl AppUi {
                         },
                         note: "",
                         code: QrImage::Modules(qr.qr_width, qr.qr_modules.clone()),
+                        expired: qr.status_code == 800,
                         refresh: UiAction::StartNetEaseQrLogin,
                         close: UiAction::CancelNetEaseQrLogin,
                     }),
@@ -1479,6 +1506,7 @@ impl AppUi {
                         },
                         note: "",
                         code: QrImage::Artwork(self.qq_qr_art_key.clone()),
+                        expired: sess.status == qq_api::QQQrStatus::Expired,
                         refresh: UiAction::StartQQQrLogin(sess.mode),
                         close: UiAction::CancelQQQrLogin,
                     }),
@@ -1527,6 +1555,7 @@ impl AppUi {
                         },
                         note: "",
                         code: QrImage::Modules(qr.qr_width, qr.qr_modules.clone()),
+                        expired: qr.status_code == 0,
                         refresh: UiAction::StartKuGouQrLogin(self.kugou_qr_mode),
                         close: UiAction::CancelKuGouQrLogin,
                     }),
@@ -1560,6 +1589,7 @@ impl AppUi {
                         },
                         note: "大会员可播放无损和杜比音频。",
                         code: QrImage::Modules(qr.qr_width, qr.qr_modules.clone()),
+                        expired: qr.status_code == 86038,
                         refresh: UiAction::StartBiliQrLogin,
                         close: UiAction::CancelBiliQrLogin,
                     }),

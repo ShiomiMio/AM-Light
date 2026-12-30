@@ -888,3 +888,95 @@ fn settings_overlay_transition_keeps_one_to_one_scale_and_smooth_text_params() {
     drop(r);
     destroy_offscreen_test_window(hwnd, com_init);
 }
+
+/// A conversation opens at its newest message, the keyboard belongs to the message field, and what
+/// was typed for one person is not there for the next.
+#[test]
+fn netease_conversation_opens_at_the_newest_message_and_keeps_drafts_apart() {
+    let (hwnd, com_init, mut renderer) =
+        create_offscreen_test_renderer(windows::core::w!("AMLightNeConversation"));
+    renderer.resize(1000, 640, 1.0);
+    let mut ui = AppUi::new(0);
+    ui.settings.reduce_motion = true;
+    seed_netease_ui(&mut ui);
+    ui.route = PageRoute::Home;
+    ui.ne_inbox.open = true;
+    let open_thread = |ui: &mut AppUi, peer_uid: u64| {
+        ui.execute_action(UiAction::NetEaseInboxOpenThread {
+            peer_uid,
+            nickname: "A".to_string(),
+            avatar_url: None,
+        });
+    };
+    open_thread(&mut ui, 7);
+    assert!(ui.text_input_active(), "the space bar must not pause the music while typing");
+    let now_ms = current_unix_sec() as i64 * 1000;
+    let messages: Vec<NePrivateMessageItem> = (0..40)
+        .map(|i| NePrivateMessageItem {
+            id: i,
+            from_uid: 7,
+            to_uid: 42,
+            text: format!("line {i}"),
+            time_ms: now_ms - (40 - i as i64) * 1000,
+            is_self: i % 2 == 0,
+            invite_room_id: None,
+        })
+        .collect();
+    let _ = ui.tx.send(AsyncMsg::NetEaseInboxThreadLoaded { peer_uid: 7, res: Ok(messages) });
+    let _ = ui.drain_messages(&mut renderer);
+    ui.step_and_render_ex(&mut renderer, 0.016, false);
+    assert!(ui.ne_inbox.max_scroll_y > 100.0);
+    assert_eq!(ui.ne_inbox.scroll_y, ui.ne_inbox.max_scroll_y);
+
+    for ch in "ab".chars() {
+        ui.on_char_input(ch);
+    }
+    ui.on_text_key_down(0x25, false, false); // Left arrow
+    ui.on_char_input('c');
+    assert_eq!(ui.ne_inbox.composer_text, "acb");
+    ui.execute_action(UiAction::NetEaseInboxBackToList);
+    open_thread(&mut ui, 7);
+    assert_eq!(ui.ne_inbox.composer_text, "acb");
+    ui.execute_action(UiAction::NetEaseInboxBackToList);
+    open_thread(&mut ui, 8);
+    assert_eq!(ui.ne_inbox.composer_text, "");
+
+    drop(ui);
+    drop(renderer);
+    destroy_offscreen_test_window(hwnd, com_init);
+}
+
+/// Every category can be reached in a narrow window, and one that failed to load can be tried again.
+#[test]
+fn netease_browse_tabs_wrap_and_a_failed_category_can_be_retried() {
+    let (hwnd, com_init, mut renderer) =
+        create_offscreen_test_renderer(windows::core::w!("AMLightNeBrowseTabs"));
+    renderer.resize(760, 700, 1.0);
+    let mut ui = AppUi::new(0);
+    ui.settings.reduce_motion = true;
+    seed_netease_ui(&mut ui);
+    ui.route = PageRoute::Browse;
+    ui.browse_category_filter = 5;
+    ui.ne_browse_cat_cards.insert("欧美".to_string(), Vec::new());
+    let hits = |ui: &AppUi, want: u8| {
+        ui.hit_regions
+            .iter()
+            .filter(|h| matches!(h.action, UiAction::SetBrowseCategoryFilter(i) if i == want))
+            .count()
+    };
+    ui.step_and_render_ex(&mut renderer, 0.016, false);
+    for tab in 0..page_netease::NE_BROWSE_TABS.len() as u8 {
+        assert_eq!(hits(&ui, tab), 1, "tab {tab}");
+    }
+    let _ = ui.tx.send(AsyncMsg::NetEaseBrowseCategoryLoaded {
+        category: "欧美".to_string(),
+        cards: Vec::new(),
+    });
+    let _ = ui.drain_messages(&mut renderer);
+    ui.step_and_render_ex(&mut renderer, 0.016, false);
+    assert_eq!(hits(&ui, 5), 2, "the tab and the button that tries again");
+
+    drop(ui);
+    drop(renderer);
+    destroy_offscreen_test_window(hwnd, com_init);
+}

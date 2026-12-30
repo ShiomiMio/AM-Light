@@ -31,6 +31,12 @@ pub struct NetEaseInboxUiState {
     pub sending: bool,
     pub scroll_y: f32,
     pub max_scroll_y: f32,
+    /// Shows the newest message once the conversation is laid out.
+    pub stick_to_end: bool,
+    /// Whom `composer_text` was typed for.
+    pub composer_peer: u64,
+    pub open_spring: lyrics::Spring1D,
+    pub create_spring: lyrics::Spring1D,
     pub last_unread_poll: Option<Instant>,
     pub create_playlist_open: bool,
     pub create_playlist_name: String,
@@ -58,6 +64,10 @@ impl Default for NetEaseInboxUiState {
             sending: false,
             scroll_y: 0.0,
             max_scroll_y: 0.0,
+            stick_to_end: false,
+            composer_peer: 0,
+            open_spring: lyrics::Spring1D::paced(0.0, pace::DIALOG_IN),
+            create_spring: lyrics::Spring1D::paced(0.0, pace::DIALOG_IN),
             last_unread_poll: None,
             create_playlist_open: false,
             create_playlist_name: String::new(),
@@ -67,20 +77,60 @@ impl Default for NetEaseInboxUiState {
 }
 
 impl NetEaseInboxUiState {
-    pub fn scroll_by(&mut self, delta_px: f32) {
-        self.scroll_y = (self.scroll_y - delta_px).clamp(0.0, self.max_scroll_y);
+    /// The field of this window that takes the keyboard.
+    pub(in crate::app_ui) fn focused_text_field(&self) -> Option<TextFieldId> {
+        if self.create_playlist_open {
+            return Some(TextFieldId::NetEasePlaylistName);
+        }
+        (self.open && self.active_thread.is_some() && self.composer_focused)
+            .then_some(TextFieldId::NetEaseMessage)
     }
 
-    pub fn push_composer_char(&mut self, ch: char) {
-        if self.composer_text.chars().count() < 280 && !ch.is_control() {
-            self.composer_text.push(ch);
+    /// Open, or still on its way out.
+    pub(in crate::app_ui) fn is_visible(&self) -> bool {
+        self.open
+            || self.create_playlist_open
+            || self.open_spring.value > 0.012
+            || self.create_spring.value > 0.012
+    }
+
+    fn tab_is_empty(&self) -> bool {
+        match self.active_tab {
+            0 => self.conversations.is_empty(),
+            1 => self.comments.is_empty(),
+            2 => self.mentions.is_empty(),
+            _ => self.notices.is_empty(),
         }
     }
 
-    pub fn pop_composer_char(&mut self) {
-        self.composer_text.pop();
+    pub(in crate::app_ui) fn shows_spinner(&self) -> bool {
+        (self.create_playlist_open && self.create_playlist_busy)
+            || (self.open
+                && if self.active_thread.is_some() {
+                    self.sending || (self.thread_loading && self.thread_messages.is_empty())
+                } else {
+                    self.loading && self.tab_is_empty()
+                })
+    }
+
+    /// The answer for a list. One for a list that is no longer in view leaves its state alone, and
+    /// a failed refresh keeps the rows that are there.
+    pub(in crate::app_ui) fn finish_tab_fetch(&mut self, tab: u8, err: Option<String>) {
+        if tab != self.active_tab {
+            return;
+        }
+        self.loading = false;
+        self.error = err.filter(|_| self.tab_is_empty());
     }
 }
+
+/// When a message came, on the local clock and in the language of the app.
+fn msg_time_label(now_sec: u64, time_ms: i64) -> String {
+    i18n::ui_label(&netease_api::format_relative_msg_time(now_sec, time_ms)).into_owned()
+}
+
+/// Messages this far apart get a time above them; closer ones of one person stand together.
+const TIME_GAP_MS: i64 = 5 * 60 * 1000;
 
 fn push_clipped(hits: &mut Vec<HitRegion>, clip: RectF, rect: RectF, action: UiAction) {
     if let Some(r) = intersect_rect(clip, rect) {
@@ -214,10 +264,18 @@ impl AppUi {
     }
 
     pub(in crate::app_ui) fn draw_netease_inbox_modal(&mut self, r: &mut D2DRenderer, win_rect: RectF) {
-        if !self.ne_inbox.open {
+        let is_closing = !self.ne_inbox.open;
+        let open_t = if self.settings.reduce_motion {
+            if is_closing { 0.0 } else { 1.0 }
+        } else {
+            self.ne_inbox.open_spring.value.clamp(0.0, 1.0)
+        };
+        if open_t <= 0.012 {
             self.ne_inbox.modal_rect = RectF::default();
             return;
         }
+        let ease = smoothstep(0.0, 0.7, open_t);
+        let hit_mark = self.hit_regions.len();
         let is_light = Theme::is_light();
         let accent = PlaybackBackend::NetEase.accent_color();
         let name_blue = if is_light {
@@ -232,7 +290,7 @@ impl AppUi {
         };
 
         // Light scrim so clicking outside cleanly closes the popover
-        r.fill_rect(win_rect, Theme::scrim(if is_light { 0.14 } else { 0.34 }));
+        r.fill_rect(win_rect, Theme::scrim(if is_light { 0.14 } else { 0.34 } * ease));
         self.hit_regions.push(HitRegion {
             rect: win_rect,
             action: UiAction::CloseNetEaseInbox,
@@ -250,7 +308,8 @@ impl AppUi {
         } else {
             (win_rect.center_x() - pw * 0.5, win_rect.center_y() - ph * 0.5)
         };
-        let modal = RectF::new(mx, my, pw, ph);
+        // Comes down from the button that opened it.
+        let modal = RectF::new(mx, my - (1.0 - open_t) * 12.0, pw, ph);
         self.ne_inbox.modal_rect = modal;
         self.hit_regions.push(HitRegion {
             rect: modal,
@@ -258,13 +317,9 @@ impl AppUi {
         });
 
         let radius = 16.0f32;
-        if !is_light {
-            r.fill_rounded_rect(
-                RectF::new(modal.x, modal.y + 8.0, modal.w, modal.h),
-                radius,
-                Color::rgba(0, 0, 0, 0.42),
-            );
-        }
+        let fades = ease < 0.995 && r.push_opacity_layer(modal.inset(-40.0, -40.0), ease);
+        let black = Color::rgb(0, 0, 0);
+        r.draw_ambient_shadow(modal, radius, black, if is_light { 0.12 } else { 0.40 }, 4.0, 9.0);
         let pushed_clip = r.push_rounded_clip(modal, radius);
         r.fill_rect(modal, panel_bg);
 
@@ -313,129 +368,126 @@ impl AppUi {
             let composer_h = 56.0f32;
             let body_r = RectF::new(modal.x, modal.y + header_h, modal.w, modal.h - header_h - composer_h);
             let now_sec = current_unix_sec();
-            let mut cy = body_r.y + 12.0 - inbox.scroll_y;
-            let start_y = cy;
-
-            r.push_clip(body_r);
-            if inbox.thread_loading && inbox.thread_messages.is_empty() {
-                r.draw_text(
-                    "正在加载聊天记录...",
-                    body_r,
-                    12.5,
-                    400,
-                    Theme::text_muted(),
-                    TextAlign::Center,
-                    true,
-                    false,
-                );
-            } else if inbox.thread_messages.is_empty() {
-                r.draw_text(
-                    "暂无私信记录，发条消息打个招呼吧",
-                    body_r,
-                    12.5,
-                    400,
-                    Theme::text_muted(),
-                    TextAlign::Center,
-                    true,
-                    false,
-                );
-            } else {
-                for msg in &inbox.thread_messages {
-                    let bubble_max_w = (inner_w * 0.74).max(160.0);
-                    let txt_h = r
-                        .measure_wrapped_text_height(&msg.text, bubble_max_w - 22.0, 12.6, 400)
+            let bubble_max_w = (inner_w * 0.74).max(160.0);
+            // (gap above, height of the text) of every message.
+            let mut last: Option<(bool, i64)> = None;
+            let mut content_h = 24.0f32;
+            let layout: Vec<(f32, f32)> = inbox
+                .thread_messages
+                .iter()
+                .map(|msg| {
+                    let timed = last.is_none_or(|(_, at)| msg.time_ms - at >= TIME_GAP_MS);
+                    let gap = match last {
+                        _ if timed => 30.0,
+                        Some((is_self, _)) if is_self == msg.is_self => 3.0,
+                        _ => 10.0,
+                    };
+                    last = Some((msg.is_self, msg.time_ms));
+                    let text_h = r
+                        .measure_wrapped_text_height(&msg.text, bubble_max_w - 24.0, 13.0, 400)
                         .ceil()
                         .max(18.0);
-                    let has_invite = msg.invite_room_id.is_some();
-                    let extra_h = if has_invite { 36.0 } else { 0.0 };
-                    let bh = txt_h + 16.0 + extra_h;
-                    let bw = (r.measure_single_line_text_width(&msg.text, 12.6, 400).ceil() + 24.0)
-                        .clamp(if has_invite { 164.0 } else { 48.0 }, bubble_max_w);
-                    let bx = if msg.is_self {
-                        inner_x + inner_w - bw
-                    } else {
-                        inner_x
-                    };
-                    let time_s = netease_api::format_relative_msg_time(now_sec, msg.time_ms);
-                    if !time_s.is_empty() {
-                        r.draw_text_raw(
-                            &time_s,
-                            RectF::new(inner_x, cy, inner_w, 14.0),
-                            10.2,
-                            400,
-                            Theme::text_muted(),
-                            if msg.is_self { TextAlign::Right } else { TextAlign::Left },
-                            true,
-                            false,
-                        );
-                        cy += 16.0;
-                    }
-                    let bubble = RectF::new(bx, cy, bw, bh);
-                    if bubble.bottom() >= body_r.y && bubble.y <= body_r.bottom() {
-                        let fill = if msg.is_self {
-                            accent
-                        } else if is_light {
-                            Color::rgb(240, 242, 246)
+                    let invite_h = if msg.invite_room_id.is_some() { 38.0 } else { 0.0 };
+                    content_h += gap + text_h + 16.0 + invite_h;
+                    (gap, text_h)
+                })
+                .collect();
+            inbox.max_scroll_y = (content_h - body_r.h).max(0.0);
+            if std::mem::take(&mut inbox.stick_to_end) {
+                inbox.scroll_y = inbox.max_scroll_y;
+            }
+            inbox.scroll_y = inbox.scroll_y.clamp(0.0, inbox.max_scroll_y);
+            let mut cy = body_r.y + 4.0 - inbox.scroll_y;
+
+            r.push_clip(body_r);
+            if inbox.thread_messages.is_empty() {
+                self.draw_inbox_placeholder(
+                    r,
+                    body_r,
+                    inbox.thread_loading,
+                    SfIcon::Comment,
+                    "暂无私信记录，发条消息打个招呼吧",
+                );
+            }
+            for (msg, &(gap, text_h)) in inbox.thread_messages.iter().zip(&layout) {
+                if gap >= 30.0 && cy + gap >= body_r.y && cy <= body_r.bottom() {
+                    r.draw_text_raw(
+                        &msg_time_label(now_sec, msg.time_ms),
+                        RectF::new(inner_x, cy + 9.0, inner_w, 16.0),
+                        11.0,
+                        500,
+                        Theme::text_secondary(),
+                        TextAlign::Center,
+                        true,
+                        false,
+                    );
+                }
+                cy += gap;
+                let has_invite = msg.invite_room_id.is_some();
+                let bh = text_h + 16.0 + if has_invite { 38.0 } else { 0.0 };
+                let bubble_y = cy;
+                cy += bh;
+                if cy < body_r.y || bubble_y > body_r.bottom() {
+                    continue;
+                }
+                let bw = (r.measure_single_line_text_width(&msg.text, 13.0, 400).ceil() + 26.0)
+                    .clamp(if has_invite { 164.0 } else { 40.0 }, bubble_max_w);
+                let bx = if msg.is_self { inner_x + inner_w - bw } else { inner_x };
+                let bubble = RectF::new(bx, bubble_y, bw, bh);
+                let (fill, fg) = if msg.is_self {
+                    (accent, Theme::on_accent(accent))
+                } else if is_light {
+                    (Color::rgb(236, 238, 242), Theme::text_primary())
+                } else {
+                    (Color::rgba(255, 255, 255, 0.12), Theme::text_primary())
+                };
+                r.fill_rounded_rect(bubble, 16.0, fill);
+                r.draw_text_raw(
+                    &msg.text,
+                    RectF::new(bubble.x + 12.0, bubble.y + 8.0, bubble.w - 24.0, text_h + 2.0),
+                    13.0,
+                    400,
+                    fg,
+                    TextAlign::Left,
+                    false,
+                    true,
+                );
+                if let Some(ref room_id) = msg.invite_room_id {
+                    let jbtn = RectF::new(bubble.x + 10.0, bubble.bottom() - 38.0, bubble.w - 20.0, 28.0);
+                    let jhov = body_r.contains(self.mouse_pos.0, self.mouse_pos.1)
+                        && jbtn.contains(self.mouse_pos.0, self.mouse_pos.1);
+                    let press = if jhov && self.mouse_down { 0.10 } else { 0.0 };
+                    r.fill_rounded_rect(
+                        jbtn,
+                        10.0,
+                        if msg.is_self {
+                            Color::rgba(255, 255, 255, if jhov { 0.30 } else { 0.22 } + press)
                         } else {
-                            Color::rgba(255, 255, 255, 0.10)
-                        };
-                        let fg = if msg.is_self {
-                            Theme::on_accent(accent)
-                        } else {
-                            Theme::text_primary()
-                        };
-                        r.fill_rounded_rect(bubble, 12.0, fill);
-                        r.draw_text_raw(
-                            &msg.text,
-                            RectF::new(bubble.x + 11.0, bubble.y + 8.0, bubble.w - 22.0, txt_h + 2.0),
-                            12.6,
-                            400,
-                            fg,
-                            TextAlign::Left,
-                            false,
-                            true,
-                        );
-                        if let Some(ref room_id) = msg.invite_room_id {
-                            let jbtn = RectF::new(bubble.x + 11.0, bubble.bottom() - 32.0, 96.0, 24.0);
-                            let jhov = body_r.contains(self.mouse_pos.0, self.mouse_pos.1)
-                                && jbtn.contains(self.mouse_pos.0, self.mouse_pos.1);
-                            r.fill_rounded_rect(
-                                jbtn,
-                                7.0,
-                                if msg.is_self {
-                                    Color::rgba(255, 255, 255, if jhov { 0.30 } else { 0.22 })
-                                } else {
-                                    accent.with_alpha(if jhov { 0.92 } else { 1.0 })
-                                },
-                            );
-                            r.draw_text(
-                                "加入一起听",
-                                jbtn,
-                                11.2,
-                                600,
-                                Color::rgb(255, 255, 255),
-                                TextAlign::Center,
-                                true,
-                                false,
-                            );
-                            push_clipped(
-                                &mut self.hit_regions,
-                                body_r,
-                                jbtn,
-                                UiAction::LtJoinInvite {
-                                    room_id: room_id.clone(),
-                                    inviter_id: (!msg.is_self).then_some(peer_uid),
-                                },
-                            );
-                        }
-                    }
-                    cy += bh + 12.0;
+                            accent.lerp(Color::rgb(0, 0, 0), if jhov { 0.08 } else { 0.0 } + press)
+                        },
+                    );
+                    r.draw_text(
+                        "加入一起听",
+                        jbtn,
+                        12.0,
+                        600,
+                        Color::rgb(255, 255, 255),
+                        TextAlign::Center,
+                        true,
+                        false,
+                    );
+                    push_clipped(
+                        &mut self.hit_regions,
+                        body_r,
+                        jbtn,
+                        UiAction::LtJoinInvite {
+                            room_id: room_id.clone(),
+                            inviter_id: (!msg.is_self).then_some(peer_uid),
+                        },
+                    );
                 }
             }
             r.pop_clip();
-            let total_h = (cy - start_y + 12.0).max(0.0);
-            inbox.max_scroll_y = (total_h - body_r.h).max(0.0);
-            inbox.scroll_y = inbox.scroll_y.clamp(0.0, inbox.max_scroll_y);
 
             // Bottom composer bar
             let comp_y = modal.bottom() - composer_h;
@@ -454,27 +506,33 @@ impl AppUi {
             if inbox.composer_focused {
                 r.stroke_rounded_rect_inset(input_r, 9.0, accent.with_alpha(0.65), 1.0);
             }
-            let display = if inbox.composer_text.is_empty() {
-                "输入私信内容，Enter 发送"
-            } else {
-                inbox.composer_text.as_str()
-            };
+            let field = input_r.inset(12.0, 0.0);
             if inbox.composer_text.is_empty() {
                 r.draw_text(
-                    display,
-                    input_r.inset(10.0, 0.0),
-                    12.4,
+                    "输入私信内容，Enter 发送",
+                    field,
+                    13.0,
                     400,
                     Theme::text_muted(),
                     TextAlign::Left,
                     true,
                     false,
                 );
-            } else {
+            }
+            if inbox.composer_focused && !is_closing {
+                let style = FieldTextStyle {
+                    size: 13.0,
+                    weight: 400,
+                    color: Theme::text_primary(),
+                    accent,
+                    mono: false,
+                };
+                self.field_edit.draw(r, TextFieldId::NetEaseMessage, &inbox.composer_text, field, style);
+            } else if !inbox.composer_text.is_empty() {
                 r.draw_text_raw(
-                    display,
-                    input_r.inset(10.0, 0.0),
-                    12.4,
+                    &inbox.composer_text,
+                    field,
+                    13.0,
                     400,
                     Theme::text_primary(),
                     TextAlign::Left,
@@ -488,31 +546,16 @@ impl AppUi {
             });
             let send_r = RectF::new(input_r.right() + 8.0, comp_y + 11.0, send_w, 34.0);
             let can_send = !inbox.sending && !inbox.composer_text.trim().is_empty();
-            let shov = can_send && send_r.contains(self.mouse_pos.0, self.mouse_pos.1);
-            r.fill_rounded_rect(
-                send_r,
-                9.0,
-                if can_send {
-                    if shov { accent.lerp(Color::rgb(0, 0, 0), 0.10) } else { accent }
-                } else {
-                    Theme::control_fill()
-                },
-            );
-            r.draw_text(
-                "发送",
-                send_r,
-                12.6,
-                600,
-                if can_send { Theme::on_accent(accent) } else { Theme::text_muted() },
-                TextAlign::Center,
-                true,
-                false,
-            );
-            if can_send {
-                self.hit_regions.push(HitRegion {
-                    rect: send_r,
-                    action: UiAction::NetEaseInboxSend,
-                });
+            let (fill, label) = if can_send {
+                (accent, Theme::on_accent(accent))
+            } else {
+                (Theme::control_fill(), Theme::text_muted())
+            };
+            let text = if inbox.sending { "".into() } else { i18n::ui_label("发送") };
+            let action = can_send.then_some(UiAction::NetEaseInboxSend);
+            self.draw_modal_rect_button(r, send_r, 9.0, Some(fill), &text, 12.6, 600, label, action);
+            if inbox.sending {
+                r.draw_loading_spinner(send_r.center_x(), send_r.center_y(), 7.0, self.spinner_phase, label);
             }
         } else {
             // ================= 4-TAB LIST VIEW (`私信` | `评论` | `@我` | `通知` + `一键全读`) =================
@@ -522,31 +565,47 @@ impl AppUi {
                 (2u8, "@我", inbox.unread.forward),
                 (3u8, "通知", inbox.unread.notice),
             ];
-            let mut tx = inner_x;
+            // Long names get smaller tabs, and "mark all read" turns into a tick where it does not fit.
+            let read_all_w = r
+                .measure_single_line_text_width(&i18n::ui_label("一键全读"), 12.0, 500)
+                .ceil()
+                + 16.0;
+            let mut tabs_w = |size: f32, pad: f32| -> f32 {
+                tabs.iter()
+                    .map(|(_, lbl, _)| {
+                        r.measure_single_line_text_width(&i18n::ui_label(lbl), size, 700).ceil() + pad
+                    })
+                    .sum()
+            };
+            let room = modal.right() - 12.0 - inner_x;
+            let (size, pad, read_all_text) = if tabs_w(15.0, 24.0) + read_all_w <= room {
+                (15.0, 14.0, true)
+            } else if tabs_w(13.5, 16.0) + read_all_w <= room {
+                (13.5, 10.0, true)
+            } else {
+                (13.5, 10.0, false)
+            };
+            let tab_gap = if size > 14.0 { 10.0 } else { 6.0 };
+            let mut tx = inner_x - pad * 0.5;
             for (ti, lbl, badge_n) in tabs {
                 let sel = inbox.active_tab == ti;
-                let tr_lbl = i18n::translate_ui_text(lbl);
-                let tw = r.measure_single_line_text_width(&tr_lbl, 15.0, if sel { 700 } else { 500 }).ceil() + 14.0;
-                let tab_r = RectF::new(tx, modal.y + 12.0, tw, 32.0);
+                let tw = r.measure_single_line_text_width(&i18n::ui_label(lbl), size, 700).ceil() + pad;
+                let tab_r = RectF::new(tx, modal.y + 10.0, tw, 34.0);
                 let thov = tab_r.contains(self.mouse_pos.0, self.mouse_pos.1);
                 r.draw_text(
                     lbl,
                     tab_r,
-                    15.0,
+                    size,
                     if sel { 700 } else { 500 },
-                    if sel {
-                        Theme::text_primary()
-                    } else {
-                        Theme::text_secondary().lerp(Theme::text_primary(), if thov { 0.6 } else { 0.0 })
-                    },
+                    if sel || thov { Theme::text_primary() } else { Theme::text_secondary() },
                     TextAlign::Center,
                     true,
                     false,
                 );
                 if ti == 0 && badge_n > 0 {
-                    draw_unread_pill(r, tab_r.right() - 2.0, tab_r.y + 4.0, badge_n);
+                    draw_unread_pill(r, tab_r.right() - 1.0, tab_r.y + 6.0, badge_n);
                 } else if badge_n > 0 {
-                    r.fill_circle(tab_r.right() - 2.0, tab_r.y + 6.0, 3.6, Color::rgb(236, 65, 65));
+                    r.fill_circle(tab_r.right() - 2.0, tab_r.y + 8.0, 3.6, Color::rgb(236, 65, 65));
                 }
                 if sel {
                     r.fill_rounded_rect(
@@ -559,28 +618,33 @@ impl AppUi {
                     rect: tab_r,
                     action: UiAction::NetEaseInboxSetTab(ti),
                 });
-                tx += tw + 10.0;
+                tx += tw + tab_gap;
             }
-            // Right-aligned `一键全读` button
-            let read_all_r = RectF::new(modal.right() - 88.0, modal.y + 14.0, 74.0, 26.0);
-            let rhov = read_all_r.contains(self.mouse_pos.0, self.mouse_pos.1);
+            // Right-aligned `一键全读`, dimmed while there is nothing unread.
+            let any_unread = inbox.unread.total() > 0
+                || inbox.conversations.iter().any(|c| c.new_msg_count > 0);
+            let read_all_w = if read_all_text { read_all_w } else { 32.0 };
+            let read_all_r = RectF::new(modal.right() - 12.0 - read_all_w, modal.y + 12.0, read_all_w, 30.0);
+            let rhov = any_unread && read_all_r.contains(self.mouse_pos.0, self.mouse_pos.1);
             if rhov {
-                r.fill_rounded_rect(read_all_r, 7.0, Theme::row_hover());
+                r.fill_rounded_rect(read_all_r, 8.0, Theme::row_hover());
             }
-            r.draw_text(
-                "一键全读",
-                read_all_r,
-                11.8,
-                500,
-                Theme::text_secondary().lerp(Theme::text_primary(), if rhov { 0.8 } else { 0.0 }),
-                TextAlign::Center,
-                true,
-                false,
-            );
-            self.hit_regions.push(HitRegion {
-                rect: read_all_r,
-                action: UiAction::NetEaseInboxMarkAllRead,
-            });
+            let color = match (any_unread, rhov) {
+                (false, _) => Theme::text_muted(),
+                (_, true) => Theme::text_primary(),
+                _ => Theme::text_secondary(),
+            };
+            if read_all_text {
+                r.draw_text("一键全读", read_all_r, 12.0, 500, color, TextAlign::Center, true, false);
+            } else {
+                r.draw_icon(SfIcon::Check, read_all_r.inset(8.5, 7.5), color);
+            }
+            if any_unread {
+                self.hit_regions.push(HitRegion {
+                    rect: read_all_r,
+                    action: UiAction::NetEaseInboxMarkAllRead,
+                });
+            }
             r.draw_line(modal.x, modal.y + header_h, modal.right(), modal.y + header_h, Theme::separator(), 1.0);
 
             let body_r = RectF::new(modal.x, modal.y + header_h, modal.w, modal.h - header_h);
@@ -590,16 +654,23 @@ impl AppUi {
 
             r.push_clip(body_r);
             if let Some(ref err) = inbox.error {
-                r.draw_text(err, RectF::new(inner_x, body_r.y + 80.0, inner_w, 40.0), 13.0, 500, Theme::text_secondary(), TextAlign::Center, false, true);
-                let retry_r = RectF::new(modal.center_x() - 48.0, body_r.y + 128.0, 96.0, 32.0);
-                r.fill_rounded_rect(retry_r, 8.0, accent);
-                r.draw_text("重试", retry_r, 12.6, 600, Theme::on_accent(accent), TextAlign::Center, true, false);
-                push_clipped(&mut self.hit_regions, body_r, retry_r, UiAction::NetEaseInboxRefresh);
+                let signed_out = err.starts_with("请先登录");
+                let (title, detail) = if signed_out {
+                    (err.as_str(), "")
+                } else {
+                    ("无法载入内容", "请检查网络连接，然后重试。")
+                };
+                let y = body_r.y + body_r.h * 0.42 - 64.0;
+                r.draw_text(title, RectF::new(inner_x, y, inner_w, 24.0), 16.0, 600, Theme::text_primary(), TextAlign::Center, true, false);
+                r.draw_text(detail, RectF::new(inner_x, y + 26.0, inner_w, 36.0), 13.0, 400, Theme::text_secondary(), TextAlign::Center, false, true);
+                if !signed_out {
+                    let bw = (r.measure_single_line_text_width(&i18n::ui_label("重试"), 13.0, 600).ceil() + 36.0).max(96.0);
+                    let retry_r = RectF::new(modal.center_x() - bw * 0.5, y + 72.0, bw, 34.0);
+                    self.draw_modal_rect_button(r, retry_r, 9.0, Some(accent), "重试", 13.0, 600, Theme::on_accent(accent), Some(UiAction::NetEaseInboxRefresh));
+                }
             } else if inbox.active_tab == 0 {
-                if inbox.loading && inbox.conversations.is_empty() {
-                    r.draw_text("正在加载私信...", body_r, 12.8, 400, Theme::text_muted(), TextAlign::Center, true, false);
-                } else if inbox.conversations.is_empty() {
-                    r.draw_text("暂无私信", body_r, 13.0, 400, Theme::text_muted(), TextAlign::Center, true, false);
+                if inbox.conversations.is_empty() {
+                    self.draw_inbox_placeholder(r, body_r, inbox.loading, SfIcon::Mail, "暂无私信");
                 } else {
                     const ROW_H: f32 = 68.0;
                     for conv in &inbox.conversations {
@@ -608,7 +679,9 @@ impl AppUi {
                             let hov = body_r.contains(self.mouse_pos.0, self.mouse_pos.1)
                                 && row.contains(self.mouse_pos.0, self.mouse_pos.1);
                             if hov {
-                                r.fill_rect(row, Theme::row_hover());
+                                let hover = Theme::row_hover();
+                                let a = if self.mouse_down { 1.6 } else { 1.0 };
+                                r.fill_rect(row, hover.with_alpha((hover.a * a).min(1.0)));
                             }
                             let av_r = RectF::new(inner_x, row.y + 12.0, 44.0, 44.0);
                             let drew_av = conv
@@ -626,8 +699,8 @@ impl AppUi {
                             if conv.is_verified {
                                 draw_verified_v_badge(r, av_r, panel_bg);
                             }
-                            let time_s = netease_api::format_relative_msg_time(now_sec, conv.last_msg_time_ms);
-                            let time_w = 72.0f32;
+                            let time_s = msg_time_label(now_sec, conv.last_msg_time_ms);
+                            let time_w = r.measure_single_line_text_width(&time_s, 11.2, 400).ceil() + 2.0;
                             let tx = av_r.right() + 12.0;
                             let name_w = (modal.right() - 18.0 - tx - time_w - 6.0).max(80.0);
                             r.draw_text_raw(
@@ -685,15 +758,13 @@ impl AppUi {
                     2 => &inbox.mentions,
                     _ => &inbox.notices,
                 };
-                if inbox.loading && items.is_empty() {
-                    r.draw_text("正在加载...", body_r, 12.8, 400, Theme::text_muted(), TextAlign::Center, true, false);
-                } else if items.is_empty() {
-                    let empty_lbl = match inbox.active_tab {
-                        1 => "暂无评论消息",
-                        2 => "暂无 @我 消息",
-                        _ => "暂无通知",
+                if items.is_empty() {
+                    let (icon, empty_lbl) = match inbox.active_tab {
+                        1 => (SfIcon::Comment, "暂无评论消息"),
+                        2 => (SfIcon::Comment, "暂无 @我 消息"),
+                        _ => (SfIcon::Bell, "暂无通知"),
                     };
-                    r.draw_text(empty_lbl, body_r, 13.0, 400, Theme::text_muted(), TextAlign::Center, true, false);
+                    self.draw_inbox_placeholder(r, body_r, inbox.loading, icon, empty_lbl);
                 } else {
                     for it in items {
                         let ctx_h = if it.context.is_empty() { 0.0 } else { 20.0 };
@@ -716,10 +787,11 @@ impl AppUi {
                                 draw_verified_v_badge(r, av_r, panel_bg);
                             }
                             let tx = av_r.right() + 12.0;
-                            let time_s = netease_api::format_relative_msg_time(now_sec, it.time_ms);
+                            let time_s = msg_time_label(now_sec, it.time_ms);
+                            let time_w = r.measure_single_line_text_width(&time_s, 11.0, 400).ceil() + 2.0;
                             r.draw_text_raw(
                                 &it.user_name,
-                                RectF::new(tx, row.y + 11.0, (modal.right() - 96.0 - tx).max(70.0), 19.0),
+                                RectF::new(tx, row.y + 11.0, (modal.right() - 26.0 - time_w - tx).max(70.0), 19.0),
                                 13.4,
                                 600,
                                 name_blue,
@@ -729,7 +801,7 @@ impl AppUi {
                             );
                             r.draw_text_raw(
                                 &time_s,
-                                RectF::new(modal.right() - 88.0, row.y + 12.0, 70.0, 17.0),
+                                RectF::new(modal.right() - 18.0 - time_w, row.y + 12.0, time_w, 17.0),
                                 11.0,
                                 400,
                                 Theme::text_muted(),
@@ -775,7 +847,33 @@ impl AppUi {
             r.pop_layer();
         }
         r.stroke_rounded_rect_inset(modal, radius, Theme::separator(), 1.0);
+        if fades {
+            r.pop_layer();
+        }
+        if is_closing {
+            self.hit_regions.truncate(hit_mark);
+        }
         self.ne_inbox = inbox;
+    }
+
+    /// The middle of an empty list: a spinner while it loads, else what is missing.
+    fn draw_inbox_placeholder(&self, r: &mut D2DRenderer, body: RectF, loading: bool, icon: SfIcon, text: &str) {
+        let (cx, cy) = (body.center_x(), body.y + body.h * 0.42);
+        if loading {
+            r.draw_loading_spinner(cx, cy, 11.0, self.spinner_phase, Theme::text_secondary());
+            return;
+        }
+        r.draw_icon(icon, RectF::new(cx - 18.0, cy - 40.0, 36.0, 36.0), Theme::text_muted());
+        r.draw_text(
+            text,
+            RectF::new(body.x + 24.0, cy + 8.0, body.w - 48.0, 40.0),
+            13.5,
+            500,
+            Theme::text_secondary(),
+            TextAlign::Center,
+            false,
+            true,
+        );
     }
 
     fn draw_inbox_close_btn(&mut self, r: &mut D2DRenderer, btn: RectF) {
@@ -792,30 +890,30 @@ impl AppUi {
 
     /// Compact solid dialog to create a new NetEase playlist from the sidebar `+` button.
     pub(in crate::app_ui) fn draw_ne_create_playlist_modal(&mut self, r: &mut D2DRenderer, win_rect: RectF) {
-        if !self.ne_inbox.create_playlist_open {
-            return;
-        }
+        let is_closing = !self.ne_inbox.create_playlist_open;
+        let open_t = if self.settings.reduce_motion {
+            if is_closing { 0.0 } else { 1.0 }
+        } else {
+            self.ne_inbox.create_spring.value
+        };
         let is_light = Theme::is_light();
         let accent = PlaybackBackend::NetEase.accent_color();
-        r.fill_rect(win_rect, Theme::scrim(0.36));
-        self.hit_regions.push(HitRegion {
-            rect: win_rect,
-            action: UiAction::CloseNetEaseCreatePlaylist,
-        });
-        let mw = 360.0f32.min(win_rect.w - 32.0);
+        let mw = 380.0f32.min(win_rect.w - 32.0);
         let mh = 176.0f32;
         let modal = RectF::new(win_rect.center_x() - mw * 0.5, win_rect.center_y() - mh * 0.5, mw, mh);
-        self.hit_regions.push(HitRegion {
-            rect: modal,
-            action: UiAction::SwallowClick,
-        });
-        let bg = if is_light {
-            Color::rgb(255, 255, 255)
-        } else {
-            Theme::settings_canvas_bg().with_alpha(1.0)
+        let hit_mark = self.hit_regions.len();
+        let Some((modal, ease, fades, clips)) = self.begin_settings_style_modal_shell(
+            r,
+            win_rect,
+            modal,
+            open_t,
+            is_closing,
+            UiAction::CloseNetEaseCreatePlaylist,
+            false,
+            16.0,
+        ) else {
+            return;
         };
-        r.fill_rounded_rect(modal, 16.0, bg);
-        r.stroke_rounded_rect_inset(modal, 16.0, Theme::separator(), 1.0);
         r.draw_text(
             "新建网易云歌单",
             RectF::new(modal.x + 22.0, modal.y + 18.0, modal.w - 44.0, 26.0),
@@ -833,36 +931,51 @@ impl AppUi {
             if is_light { Color::rgb(244, 245, 248) } else { Color::rgba(255, 255, 255, 0.08) },
         );
         r.stroke_rounded_rect_inset(input_r, 9.0, accent.with_alpha(0.65), 1.0);
-        if self.ne_inbox.create_playlist_name.is_empty() {
-            r.draw_text("输入歌单名称", input_r.inset(12.0, 0.0), 13.0, 400, Theme::text_muted(), TextAlign::Left, true, false);
-        } else {
-            r.draw_text_raw(&self.ne_inbox.create_playlist_name, input_r.inset(12.0, 0.0), 13.0, 400, Theme::text_primary(), TextAlign::Left, true, false);
+        let field = input_r.inset(12.0, 0.0);
+        if self.ne_inbox.create_playlist_name.is_empty() && !is_closing {
+            r.draw_text("输入歌单名称", field, 14.0, 400, Theme::text_muted(), TextAlign::Left, true, false);
         }
-        let cancel_r = RectF::new(modal.right() - 184.0, modal.bottom() - 52.0, 74.0, 32.0);
-        let ok_r = RectF::new(modal.right() - 98.0, modal.bottom() - 52.0, 76.0, 32.0);
-        r.fill_rounded_rect(cancel_r, 8.0, Theme::control_fill());
-        r.draw_text("取消", cancel_r, 12.8, 500, Theme::text_primary(), TextAlign::Center, true, false);
-        self.hit_regions.push(HitRegion {
-            rect: cancel_r,
-            action: UiAction::CloseNetEaseCreatePlaylist,
-        });
-        let can_ok = !self.ne_inbox.create_playlist_busy && !self.ne_inbox.create_playlist_name.trim().is_empty();
-        r.fill_rounded_rect(ok_r, 8.0, if can_ok { accent } else { Theme::control_fill() });
-        r.draw_text(
-            "创建",
-            ok_r,
-            12.8,
-            600,
-            if can_ok { Theme::on_accent(accent) } else { Theme::text_muted() },
-            TextAlign::Center,
-            true,
-            false,
+        if !is_closing {
+            let style = FieldTextStyle {
+                size: 14.0,
+                weight: 400,
+                color: Theme::text_primary(),
+                accent,
+                mono: false,
+            };
+            self.draw_focused_text_field(r, TextFieldId::NetEasePlaylistName, field, style);
+        }
+        let busy = self.ne_inbox.create_playlist_busy;
+        let can_ok = !busy && !self.ne_inbox.create_playlist_name.trim().is_empty();
+        let ok_w = dialog_button_width(r, "创建", 13.0, 600, 84.0);
+        let cancel_w = dialog_button_width(r, "取消", 13.0, 500, 84.0);
+        let ok_r = RectF::new(modal.right() - 22.0 - ok_w, modal.bottom() - 54.0, ok_w, 34.0);
+        let cancel_r = RectF::new(ok_r.x - 10.0 - cancel_w, ok_r.y, cancel_w, 34.0);
+        self.draw_modal_rect_button(
+            r,
+            cancel_r,
+            9.0,
+            None,
+            "取消",
+            13.0,
+            500,
+            Theme::text_primary(),
+            Some(UiAction::CloseNetEaseCreatePlaylist),
         );
-        if can_ok {
-            self.hit_regions.push(HitRegion {
-                rect: ok_r,
-                action: UiAction::SubmitNetEaseCreatePlaylist,
-            });
+        let (fill, label) = if can_ok {
+            (accent, Theme::on_accent(accent))
+        } else {
+            (Theme::control_fill(), Theme::text_muted())
+        };
+        let text = if busy { "" } else { "创建" };
+        let action = can_ok.then_some(UiAction::SubmitNetEaseCreatePlaylist);
+        self.draw_modal_rect_button(r, ok_r, 9.0, Some(fill), text, 13.0, 600, label, action);
+        if busy {
+            r.draw_loading_spinner(ok_r.center_x(), ok_r.center_y(), 7.0, self.spinner_phase, label);
+        }
+        Self::finish_settings_style_modal_shell(r, modal, ease, fades, clips, 16.0);
+        if is_closing {
+            self.hit_regions.truncate(hit_mark);
         }
     }
 }

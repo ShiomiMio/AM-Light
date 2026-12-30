@@ -12,7 +12,7 @@ impl AppUi {
     /// and rounded `corner_radius` DIP clip.
     /// Returns `Some((panel_rect, ease, pushed_fade, pushed_clip))` when content should render.
     #[allow(clippy::too_many_arguments)]
-    fn begin_settings_style_modal_shell(
+    pub(in crate::app_ui) fn begin_settings_style_modal_shell(
         &mut self,
         r: &mut D2DRenderer,
         win_rect: RectF,
@@ -70,7 +70,7 @@ impl AppUi {
         Some((panel, ease, pushed_fade, pushed_clip))
     }
 
-    fn finish_settings_style_modal_shell(
+    pub(in crate::app_ui) fn finish_settings_style_modal_shell(
         r: &D2DRenderer,
         panel: RectF,
         ease: f32,
@@ -96,7 +96,7 @@ impl AppUi {
 
     /// Clean macOS-style solid rounded-rectangle modal button (zero Liquid Glass).
     #[allow(clippy::too_many_arguments)]
-    fn draw_modal_rect_button(
+    pub(in crate::app_ui) fn draw_modal_rect_button(
         &mut self,
         r: &mut D2DRenderer,
         rect: RectF,
@@ -177,7 +177,7 @@ impl AppUi {
     }
 
     /// Clean macOS-style solid rounded-rectangle close button (zero Liquid Glass).
-    fn draw_modal_close_rect_button(
+    pub(in crate::app_ui) fn draw_modal_close_rect_button(
         &mut self,
         r: &mut D2DRenderer,
         btn: RectF,

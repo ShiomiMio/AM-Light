@@ -369,6 +369,85 @@ const SCENES: &[(&str, SceneFn)] = &[
         s.frames(3);
         s.ui.open_settings_overlay(None);
     }),
+    ("ne_home", |s| s.netease(PageRoute::Home)),
+    ("ne_home_scrolled", |s| {
+        s.netease(PageRoute::Home);
+        s.scroll(700.0);
+    }),
+    ("ne_home_hover", |s| {
+        s.netease(PageRoute::Home);
+        s.frames(4);
+        s.hover(|a| matches!(a, UiAction::OpenContainerFromCard { kind, .. } if kind == "ne-playlist"));
+    }),
+    ("ne_home_loading", |s| {
+        s.netease(PageRoute::Home);
+        s.ui.home_sections.clear();
+    }),
+    ("ne_home_signed_out", |s| {
+        s.netease(PageRoute::Home);
+        s.ui.settings.netease_cookie.clear();
+        s.ui.netease_account = Default::default();
+        s.ui.sidebar_playlists.clear();
+    }),
+    ("ne_browse", |s| s.netease(PageRoute::Browse)),
+    ("ne_browse_scrolled", |s| {
+        s.netease(PageRoute::Browse);
+        s.scroll(620.0);
+    }),
+    ("ne_browse_playlists", |s| s.netease_tab(1)),
+    ("ne_browse_charts", |s| s.netease_tab(2)),
+    ("ne_browse_artists", |s| s.netease_tab(3)),
+    ("ne_browse_category", |s| s.netease_tab(5)),
+    ("ne_browse_category_loading", |s| {
+        s.netease_tab(5);
+        s.ui.ne_browse_cat_cards.values_mut().for_each(Vec::clear);
+    }),
+    ("ne_radio", |s| s.netease(PageRoute::Radio)),
+    ("ne_inbox", |s| s.netease_inbox(0)),
+    ("ne_inbox_comments", |s| s.netease_inbox(1)),
+    ("ne_inbox_empty", |s| s.netease_inbox(2)),
+    ("ne_inbox_loading", |s| {
+        s.netease_inbox(0);
+        s.ui.ne_inbox.conversations.clear();
+        s.ui.ne_inbox.loading = true;
+    }),
+    ("ne_inbox_error", |s| {
+        s.netease_inbox(3);
+        s.ui.ne_inbox.error = Some("error sending request for url: operation timed out".into());
+    }),
+    ("ne_inbox_thread", |s| s.netease_thread()),
+    ("ne_new_playlist", |s| {
+        s.netease(PageRoute::Home);
+        s.frames(3);
+        s.act(UiAction::OpenNetEaseCreatePlaylist);
+        for ch in "深夜自习室 Late Night".chars() {
+            s.ui.on_char_input(ch);
+        }
+    }),
+    ("ne_qr", |s| s.netease_qr(801)),
+    ("ne_qr_zoom", |s| {
+        s.netease_qr(801);
+        s.act(UiAction::OpenQrZoomModal);
+    }),
+    ("ne_qr_zoom_scanned", |s| {
+        s.netease_qr(802);
+        s.act(UiAction::OpenQrZoomModal);
+    }),
+    ("ne_qr_zoom_expired", |s| {
+        s.netease_qr(800);
+        s.act(UiAction::OpenQrZoomModal);
+    }),
+    ("kugou_qr_zoom", |s| {
+        s.netease_qr(801);
+        s.ui.settings.playback_backend = PlaybackBackend::KuGou;
+        s.ui.kugou_qr_mode = crate::kugou_api::KuGouQrLoginMode::Concept;
+        s.ui.kugou_qr = s.ui.netease_qr.take().map(|qr| NetEaseQrState {
+            status_code: 1,
+            status_text: "等待使用手机「酷狗概念版」扫描二维码…".into(),
+            ..qr
+        });
+        s.act(UiAction::OpenQrZoomModal);
+    }),
     ("settings_window_appearance", |s| {
         s.home();
         s.frames(3);
@@ -463,6 +542,10 @@ const STRIPS: &[(&str, SceneFn, SceneFn)] = &[
         let action = s.ui.hit_regions.iter().find(|h| next(&h.action)).map(|h| h.action.clone());
         s.act(action.expect("the first shelf scrolls"));
     }),
+    ("move_ne_inbox", |s| {
+        s.netease(PageRoute::Home);
+        s.netease_messages();
+    }, |s| s.act(UiAction::OpenNetEaseInbox)),
     ("move_wheel", |s| s.home(), |s| {
         s.at(700.0, 400.0);
         s.ui.on_wheel(-3.0);
@@ -781,6 +864,235 @@ impl Stage {
         self.route(route);
     }
 
+    /// NetEase pages with the sections `netease_api` builds for a signed-in account.
+    fn netease(&mut self, route: PageRoute) {
+        self.ui.settings.playback_backend = PlaybackBackend::NetEase;
+        self.ui.settings.netease_cookie = "MUSIC_U=gallery;".into();
+        self.ui.settings.netease_uid = 42;
+        self.ui.netease_account.logged_in = true;
+        self.ui.netease_account.uid = 42;
+        self.ui.netease_account.nickname = "晚风知我意".into();
+        self.ui.ne_inbox.unread.private_msg = 3;
+        self.ui.ne_inbox.unread.comment = 1;
+        for (i, card) in self.ui.sidebar_playlists.iter_mut().enumerate() {
+            card.kind = "ne-playlist".into();
+            card.badge = Some(["我喜欢", "自建歌单", "自建歌单", "收藏歌单"][i.min(3)].into());
+        }
+        use HomeSectionLayout as L;
+        let playlists = |id: &str, title: &str, from| HomeSection {
+            id: id.into(),
+            title: title.into(),
+            subtitle: String::new(),
+            layout: L::SquareShelf,
+            items: (from..from + 12).map(ne_playlist).collect(),
+            tracks: Vec::new(),
+            more: ShelfMoreTarget::ExpandInline,
+        };
+        let named = |id: &str, mut sec: HomeSection| {
+            sec.id = id.into();
+            sec
+        };
+        let feature = |i: usize, id: &str, kind: &str, title: &str, sub: &str, badge: &str| PlatformCard {
+            id: id.into(),
+            kind: kind.into(),
+            title: title.into(),
+            subtitle: sub.into(),
+            artwork_url: Some(art(i)),
+            badge: Some(badge.into()),
+            ..Default::default()
+        };
+        let mut features = playlists("ne-feature-cards", "", 0);
+        features.layout = L::HomeTopPicks;
+        features.items = vec![
+            feature(6, "daily", "ne-daily", "每日推荐", "每日推荐 | 从「Aurora Highway」听起", "daily"),
+            feature(1, "3136952023", "ne-playlist", "私人雷达", "今天从《晚风里的站台》听起", "radar"),
+            feature(4, "heartbeat", "ne-station", "心动模式", "你的红心歌曲和更多相似推荐", "heartbeat"),
+            feature(14, "fm", "ne-station", "私人漫游", "从「Night Swimming in the Neon Rain, Pt. II (Extended Version)」开始", "fm"),
+            feature(3, "simi", "ne-station", "相似歌曲", "从你喜欢的歌听起", "simi"),
+        ];
+        let charts = |id: &str, title: &str, n: usize| HomeSection {
+            items: (0..n).map(ne_chart).collect(),
+            ..playlists(id, title, 0)
+        };
+        self.ui.home_sections = vec![
+            features,
+            playlists("ne-personalized-playlists", "推荐歌单", 2),
+            HomeSection {
+                subtitle: "同步自网易云各端最近播放".into(),
+                ..named("ne-recent-songs", section("", "最近听过", L::TrackGrid, 5, 12))
+            },
+            HomeSection {
+                subtitle: "近 7 天你单曲循环最多的歌".into(),
+                ..named("ne-week-ranking", section("", "本周听歌排行", L::RankedTracks, 8, 8))
+            },
+            charts("ne-official-charts", "榜单精选", 12),
+            named("ne-popular-artists", section("", "热门歌手", L::CircularArtists, 6, 12)),
+        ];
+        let mut official = playlists("ne-browse-official-playlists", "官方歌单", 6);
+        official.layout = L::HomeTopPicks;
+        let mut programs = playlists("ne-browse-djprograms", "精选播客节目", 3);
+        programs.items = (3..13).map(|i| platform_card(i, "songs")).collect();
+        self.ui.browse_sections = vec![
+            official,
+            named("ne-browse-new-songs", section("", "最新音乐", L::TrackGrid, 0, 12)),
+            playlists("ne-browse-hq-playlists", "精品歌单", 9),
+            playlists("ne-browse-podcasts", "热门播客", 4),
+            programs,
+            playlists("ne-browse-hot-playlists", "网友精选碟 · 歌单广场", 1),
+            charts("ne-browse-all-charts", "全部排行榜", 32),
+            named("ne-browse-artists", section("", "热门歌手榜", L::CircularArtists, 2, 12)),
+        ];
+        let stations = [
+            ("私人 FM", "实时随机推送符合口味的单曲流"),
+            ("云音乐飙升电台", "全网实时飙升热曲连播"),
+            ("热歌连播电台", "网易云热门单曲不间断"),
+            ("独立原创电台", "发掘宝藏独立音乐人作品"),
+            ("新歌速递电台", "第一时间听见华语与全球新声"),
+        ];
+        let station = |i: usize, kind: &str, title: &str, sub: &str| am_api::EditorialItem {
+            id: format!("st-{i}"),
+            kind: kind.into(),
+            play_kind: kind.into(),
+            title: title.into(),
+            subtitle: sub.into(),
+            badge: "电台".into(),
+            artwork_url: art(i + 7),
+            storefront: "ne".into(),
+            ..Default::default()
+        };
+        self.ui.radio_shelves = vec![
+            am_api::EditorialShelf {
+                title: "私人 FM 与主题电台".into(),
+                subtitle: "点击立即播放连续电台曲目流".into(),
+                kind: am_api::EditorialShelfKind::RadioStationRow,
+                items: (0..5).map(|i| station(i, "ne-station", stations[i].0, stations[i].1)).collect(),
+            },
+            am_api::EditorialShelf {
+                title: "推荐播客节目".into(),
+                subtitle: "网易云精选声音电台".into(),
+                kind: am_api::EditorialShelfKind::SquareShelf,
+                items: (0..6)
+                    .map(|i| station(i + 5, "ne-song", NE_PROGRAMS[i], "深夜电台・小林说故事"))
+                    .collect(),
+            },
+        ];
+        self.route(route);
+    }
+
+    fn netease_tab(&mut self, tab: u8) {
+        self.netease(PageRoute::Browse);
+        self.ui.ne_browse_cat_cards.insert("欧美".into(), (3..27).map(ne_playlist).collect());
+        self.act(UiAction::SetBrowseCategoryFilter(tab));
+    }
+
+    fn netease_messages(&mut self) {
+        let ago = |sec: i64| (current_unix_sec() as i64 - sec) * 1000;
+        let rows = [
+            ("云音乐VIP", "您发给好友的黑胶会员已被领取，点击查看", 240, 1, true),
+            ("maggie_c", "我的耳机分你一半，和我一起听歌吧", 5_400, 2, false),
+            ("静かな機械", "この曲、すごくいいですね！よかったらプレイリストを教えてください、最近ずっと夜に聴いています。", 90_000, 0, false),
+            ("The International Philharmonic Lumen Orchestra", "Thanks for following!", 700_000, 0, true),
+            ("大老虎呦呦呦", "[图片]", 2_000_000, 0, false),
+        ];
+        self.ui.ne_inbox.conversations = (0..10)
+            .map(|i| {
+                let (name, text, sec, new, verified) = rows[i % rows.len()];
+                crate::netease_api::NePrivateConversation {
+                    user_id: 1000 + i as u64,
+                    nickname: name.into(),
+                    avatar_url: (i % 3 != 2).then(|| art(i + 3)),
+                    is_verified: verified,
+                    is_vip: false,
+                    last_msg_preview: text.into(),
+                    last_msg_time_ms: ago(sec + i as i64 * 86_400),
+                    new_msg_count: if i < 2 { new } else { 0 },
+                    invite_room_id: None,
+                }
+            })
+            .collect();
+        self.ui.ne_inbox.comments = (0..7)
+            .map(|i| crate::netease_api::NeNoticeItem {
+                id: i as u64,
+                kind: 1,
+                user_name: rows[(i + 1) % rows.len()].0.into(),
+                avatar_url: (i % 3 != 1).then(|| art(i + 6)),
+                is_verified: false,
+                content: rows[(i + 2) % rows.len()].1.into(),
+                context: if i % 2 == 0 { format!("来自《{}》", SONGS[i]) } else { String::new() },
+                time_ms: ago(600 + i as i64 * 50_000),
+            })
+            .collect();
+    }
+
+    fn netease_inbox(&mut self, tab: u8) {
+        self.netease(PageRoute::Home);
+        self.netease_messages();
+        self.frames(3);
+        self.act(UiAction::OpenNetEaseInbox);
+        self.act(UiAction::NetEaseInboxSetTab(tab));
+        self.ui.ne_inbox.loading = false;
+        self.ui.ne_inbox.error = None;
+    }
+
+    fn netease_thread(&mut self) {
+        self.netease_inbox(0);
+        self.act(UiAction::NetEaseInboxOpenThread {
+            peer_uid: 1001,
+            nickname: "maggie_c".into(),
+            avatar_url: Some(art(4)),
+        });
+        let lines = [
+            (false, "在听什么呀？", None),
+            (true, "Aurora Highway，第二段的弦乐太绝了，每次开夜车都会放这张。希望下一张也能保持这个水准。", None),
+            (false, "The strings in the second verse are unreal.", None),
+            (true, "对！", None),
+            (false, "我的耳机分你一半，和我一起听歌吧 https://163cn.tv/abc", Some("ROOM123")),
+            (true, "来啦！", None),
+        ];
+        let base = (current_unix_sec() as i64 - 5_400) * 1000;
+        self.ui.ne_inbox.thread_loading = false;
+        self.ui.ne_inbox.thread_messages = (0..12)
+            .map(|i| {
+                let (is_self, text, room) = lines[i % lines.len()];
+                crate::netease_api::NePrivateMessageItem {
+                    id: i as u64,
+                    from_uid: if is_self { 42 } else { 1001 },
+                    to_uid: if is_self { 1001 } else { 42 },
+                    text: text.into(),
+                    time_ms: base + i as i64 * 40_000 + if i > 5 { 3_600_000 } else { 0 },
+                    is_self,
+                    invite_room_id: room.map(str::to_string),
+                }
+            })
+            .collect();
+        self.ui.ne_inbox.stick_to_end = true;
+        for ch in "等我一下".chars() {
+            self.ui.on_char_input(ch);
+        }
+    }
+
+    /// The sign-in code of a source in Settings, in the state the server reports.
+    fn netease_qr(&mut self, status_code: i64) {
+        self.netease(PageRoute::Home);
+        self.ui.netease_account = Default::default();
+        self.ui.settings.netease_cookie.clear();
+        self.settings(SettingsSectionId::Sources);
+        let code = qrcode::QrCode::new(b"https://music.163.com/login?codekey=00000000-0000-4000-8000-000000000000")
+            .expect("encode");
+        self.ui.netease_qr = Some(NetEaseQrState {
+            qr_width: code.width(),
+            qr_modules: code.to_colors().into_iter().map(|c| c == qrcode::Color::Dark).collect(),
+            status_code,
+            status_text: match status_code {
+                800 => "二维码不存在或已过期",
+                802 => "授权中",
+                _ => "等待扫码",
+            }
+            .into(),
+            ..Default::default()
+        });
+    }
+
     fn skip_segments(&mut self) {
         let duration = self.ui.smtc.duration_sec;
         self.ui.bili_video_stage.sponsor_segments = [
@@ -919,6 +1231,59 @@ fn platform_card(i: usize, kind: &str) -> PlatformCard {
         item_count: Some(12),
         motion_video_url: None,
         motion_tall_video_url: None,
+    }
+}
+
+const NE_PROGRAMS: [&str; 6] = [
+    "Vol.128 城市里的最后一班地铁：我们为什么总在深夜想起旧事",
+    "睡前故事｜海边的录音机",
+    "Jazz for a Rainy Night",
+    "被误解的 80 年代：合成器简史",
+    "一个人吃饭的时候听",
+    "第 41 期",
+];
+
+fn ne_playlist(i: usize) -> PlatformCard {
+    const TITLES: [&str; 8] = [
+        "Synthwave 合成器浪潮：深夜公路与霓虹灯下的旧时光",
+        "[华语R&B] 慵懒的周末从一杯咖啡开始",
+        "Pure Piano",
+        "跑步 170 BPM｜一口气跑完五公里",
+        "雨の日に聴きたい曲",
+        "学习专注：没有歌词，不会走神",
+        "灰夜颤音 | Phonk & Funk",
+        "80s City Pop - Tokyo Drive (Deluxe Night Edition)",
+    ];
+    PlatformCard {
+        id: format!("pl-{i}"),
+        kind: "ne-playlist".into(),
+        title: TITLES[i % TITLES.len()].into(),
+        subtitle: "根据你收藏的单曲推荐".into(),
+        artwork_url: Some(art(i)),
+        badge: Some("推荐歌单".into()),
+        play_count: Some([558_000, 33_153, 8_600, 1_204_467, 217_120_000, 940][i % 6]),
+        item_count: Some(60),
+        ..Default::default()
+    }
+}
+
+fn ne_chart(i: usize) -> PlatformCard {
+    const NAMES: [&str; 8] = ["飙升榜", "新歌榜", "热歌榜", "原创榜", "黑胶VIP热歌榜", "云音乐日语榜", "UK排行榜周榜", "Beatport全球电子舞曲榜"];
+    let line = |n: usize| {
+        let k = i * 3 + n;
+        format!("{}. {} - {}", n + 1, SONGS[k % SONGS.len()], ALBUMS[k % COVERS].1)
+    };
+    let freq = ["刚刚更新", "更新14首", "每天更新", "每周四更新"][i % 4];
+    PlatformCard {
+        id: format!("top-{i}"),
+        kind: "ne-playlist".into(),
+        title: NAMES[i % NAMES.len()].into(),
+        subtitle: format!("{freq} · {}", line(0)),
+        description: format!("{} · {} · {}", line(0), line(1), line(2)),
+        artwork_url: Some(art(i + 1)),
+        badge: Some("官方榜单".into()),
+        play_count: Some(5_620_000_000 / (i as u64 + 1)),
+        ..Default::default()
     }
 }
 
