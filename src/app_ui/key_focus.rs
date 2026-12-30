@@ -942,6 +942,9 @@ impl AppUi {
     }
 
     fn reveal_key_focus(&mut self, scope: &FocusScope, rect: RectF) {
+        if scope.kind == ScopeKind::Page && self.key_focus.zone == Zone::Content {
+            self.shelves.bring_into_view(rect);
+        }
         let Some(s) = self.scroller_at(scope, self.key_focus.zone, rect) else {
             self.key_focus.reveal = false;
             return;

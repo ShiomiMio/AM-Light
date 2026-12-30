@@ -984,7 +984,7 @@ impl AppUi {
         let height = grid.height();
         let band = RectF::new(page.area.x, y, page.area.w, height);
         let key = self.shelves.key(shelf.id, shelf.index);
-        let offset = self.shelves.place(key, band, grid);
+        let offset = self.shelves.place(key, band, page.x0, grid);
         if band.bottom() < -0.75 * page.win_h || band.y > 2.5 * page.win_h {
             return height;
         }
