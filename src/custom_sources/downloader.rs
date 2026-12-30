@@ -502,7 +502,7 @@ async fn resolve_download_stream(
                 });
             }
             if id.starts_with("cs:") {
-                return super::resolve_track_stream_for_playback(track, quality).await;
+                return super::resolve_track_stream_for_download(track, quality).await;
             }
             if id.starts_with("ne:") || track.kind.as_deref() == Some("ne-song") {
                 match crate::netease_api::resolve_song_stream(
@@ -515,7 +515,7 @@ async fn resolve_download_stream(
                     Ok(s) if !s.is_trial => return Ok(s),
                     Ok(_) => {
                         if let Ok(cs) =
-                            super::try_resolve_with_active_custom_source(track, quality).await
+                            super::resolve_track_stream_for_download(track, quality).await
                         {
                             return Ok(cs);
                         }
@@ -533,7 +533,7 @@ async fn resolve_download_stream(
                     }
                     Err(e) => {
                         if let Ok(cs) =
-                            super::try_resolve_with_active_custom_source(track, quality).await
+                            super::resolve_track_stream_for_download(track, quality).await
                         {
                             return Ok(cs);
                         }
@@ -560,7 +560,7 @@ async fn resolve_download_stream(
                     Ok(s) if !s.is_trial => return Ok(s),
                     Ok(trial_stream) => {
                         if let Ok(cs) =
-                            super::try_resolve_with_active_custom_source(track, quality).await
+                            super::resolve_track_stream_for_download(track, quality).await
                         {
                             return Ok(cs);
                         }
@@ -568,7 +568,7 @@ async fn resolve_download_stream(
                     }
                     Err(e) => {
                         if let Ok(cs) =
-                            super::try_resolve_with_active_custom_source(track, quality).await
+                            super::resolve_track_stream_for_download(track, quality).await
                         {
                             return Ok(cs);
                         }
@@ -599,7 +599,7 @@ async fn resolve_download_stream(
                 .await;
             }
             // Fallback: try active custom JS source if enabled
-            super::try_resolve_with_active_custom_source(track, quality)
+            super::resolve_track_stream_for_download(track, quality)
                 .await
                 .map_err(|_| "当前曲目暂不支持直接下载（请切换至自定义音源 / 网易云 / QQ / B 站）".to_string())
         }
