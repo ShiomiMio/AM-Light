@@ -13,6 +13,8 @@ use crate::comments::{
 };
 use crate::lyrics::{LyricLine, LyricSyllable};
 
+mod frame_cost;
+
 const COVERS: usize = 16;
 const DT: f32 = 1.0 / 60.0;
 
@@ -1329,6 +1331,22 @@ fn ui_gallery() {
     for (name, setup, start) in STRIPS {
         if wanted(&list, name) {
             run(name, *setup, Some(*start));
+        }
+    }
+    if list.split(',').any(|n| n.trim() == "frame_cost") {
+        for (name, setup) in frame_cost::pages() {
+            let mut r = slot.take().expect("renderer");
+            r.resize((w * dpi) as u32, (h * dpi) as u32, dpi);
+            for i in 0..COVERS {
+                r.upload_decoded_artwork(art(i), cover(i), true);
+                r.upload_decoded_artwork(art(i), cover(i), false);
+            }
+            let mut s = Stage { ui: new_ui(lang, light, style, paused), r, w, h };
+            s.frames(1);
+            setup(&mut s);
+            s.settle();
+            frame_cost::run(&mut s, name, 45);
+            slot = Some(s.r);
         }
     }
     drop(slot);
