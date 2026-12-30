@@ -631,7 +631,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ("边缘色散强度", ["邊緣色散強度", "Edge Dispersion", "エッジ色収差の強さ", "가장자리 색분산 강도"]),
         ("默认关闭；开启后侧栏与控件启用实时折射与流光边", [
             "預設關閉；開啟後側欄與控制項啟用即時折射與流光邊",
-            "Off by default; enables live backdrop refraction and specular rims on sidebar & floating controls",
+            "Off by default; enables live background refraction and specular rims on sidebar & floating controls",
             "既定オフ。オンでサイドバーとボタンにリアルタイム屈折ガラスを適用",
             "기본 꺼짐. 켜면 사이드바와 컨트롤에 실시간 굴절 유리 효과를 적용합니다"
         ]),
@@ -687,7 +687,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ("暂无支持者数据", ["暫無支持者資料", "No supporter data yet", "サポーターデータがありません", "후원자 데이터가 없습니다"]),
         ("贡献者", ["貢獻者", "Contributor", "貢献者", "기여자"]),
         ("赞助者", ["贊助者", "Supporter", "サポーター", "후원자"]),
-        ("捐献者", ["捐獻者", "Donator", "寄付者", "기부자"]),
+        ("捐献者", ["捐獻者", "Donor", "寄付者", "기부자"]),
         ("通过爱发电支持项目", ["透過愛發電支持專案", "Support on Afdian", "Afdian で支援する", "Afdian에서 후원하기"]),
         ("检查更新", ["檢查更新", "Check for Updates", "更新確認", "업데이트 확인"]),
         ("正在检查…", ["正在檢查…", "Checking…", "確認中…", "확인 중…"]),
@@ -980,7 +980,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
             "전체 화면 종료 (Esc / F11)"
         ]),
         ("歌词偏移", ["歌詞偏移", "Lyrics Offset", "歌詞オフセット", "가사 오프셋"]),
-        ("背景风格", ["背景風格", "Backdrop Style", "背景スタイル", "배경 스타일"]),
+        ("背景风格", ["背景風格", "Background Style", "背景スタイル", "배경 스타일"]),
         ("歌词背景渲染管线", ["歌詞背景渲染管線", "Background Rendering", "背景の描画方式", "배경 렌더링 방식"]),
         ("新版高精度", ["新版高精準", "High Precision", "高精度 (新版)", "고정밀 (신형)"]),
         ("经典轻量", ["經典輕量", "Classic Light", "軽量 (クラシック)", "클래식 경량"]),
@@ -2673,7 +2673,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ]),
         ("表面材质已切换为纯色 Solid（零模糊、零背景拷贝）", [
             "表面材質已切換為純色 Solid（零模糊、零背景拷貝）",
-            "Surface style set to Solid (zero blur, zero backdrop copy)",
+            "Surface style set to Solid (zero blur, zero background copy)",
             "サーフェス質感を Solid（ブラー・コピーなし）に切り替えました",
             "표면 스타일이 Solid(블러 및 복사 없음)로 변경되었습니다"
         ]),
