@@ -494,17 +494,17 @@ pub struct LyricLine {
     pub language_spans: Vec<(u32, u32, String)>,
     pub syllables: Vec<LyricSyllable>,
     /// CJK per-character (`字`) + Latin/English per-word (`word`) units (default mode!)
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub word_cjk_units: Vec<LyricCharUnit>,
     /// All-scripts per-character units (used when English per-word switch is turned OFF)
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub char_units: Vec<LyricCharUnit>,
     pub has_word_sync: bool,
     pub bg_text: Option<String>,
     pub bg_syllables: Vec<LyricSyllable>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub bg_word_cjk_units: Vec<LyricCharUnit>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub bg_char_units: Vec<LyricCharUnit>,
     pub translation: Option<String>,
     /// BCP-47 language for the translation when supplied by the source.
@@ -632,6 +632,28 @@ pub struct ParsedLyrics {
 }
 
 impl ParsedLyrics {
+    /// Drops the per-character and per-word units, most of the size of a word-synced
+    /// song. They follow from the syllables; see [`Self::unpack`].
+    fn pack(&mut self) {
+        for l in &mut self.lines {
+            l.word_cjk_units = Vec::new();
+            l.char_units = Vec::new();
+            l.bg_word_cjk_units = Vec::new();
+            l.bg_char_units = Vec::new();
+        }
+    }
+
+    /// Brings back what [`Self::pack`] dropped.
+    fn unpack(mut self) -> Self {
+        for l in self.lines.iter_mut().filter(|l| l.char_units.is_empty() && l.bg_char_units.is_empty()) {
+            l.word_cjk_units = build_word_cjk_units_from_syllables(&l.syllables);
+            l.char_units = build_char_units_from_syllables(&l.syllables);
+            l.bg_word_cjk_units = build_word_cjk_units_from_syllables(&l.bg_syllables);
+            l.bg_char_units = build_char_units_from_syllables(&l.bg_syllables);
+        }
+        self
+    }
+
     /// `true` for lyrics that came without timing: [`parse_unsynced_plain_lyrics`] spreads such
     /// lines evenly from 0.5 s, and an LRC file can stamp every line 0. Told by the stamps, not by
     /// a stored flag, so that lyrics cached on disk by older versions are recognised too.
@@ -5855,10 +5877,13 @@ impl LyricsLruCache {
         let entry = self.entries.get_mut(key)?;
         self.clock = self.clock.wrapping_add(1);
         entry.1 = self.clock;
-        Some(entry.0.clone())
+        Some(entry.0.clone().map(ParsedLyrics::unpack))
     }
 
-    fn insert(&mut self, key: String, val: Option<ParsedLyrics>) {
+    fn insert(&mut self, key: String, mut val: Option<ParsedLyrics>) {
+        if let Some(lyrics) = val.as_mut() {
+            lyrics.pack();
+        }
         self.clock = self.clock.wrapping_add(1);
         let stamp = self.clock;
         if let Some(existing) = self.entries.get_mut(&key) {
@@ -5958,7 +5983,8 @@ pub fn invalidate_local_lyrics_cache() {
 // (`%LOCALAPPDATA%\AMLight\lyrics_online_cache\`, bounded LRU <= 2000 files)
 // ============================================================================
 
-const LOCAL_ONLINE_LYRICS_CACHE_VERSION: u32 = 4;
+/// Version 5 leaves out what `ParsedLyrics::unpack` works out again.
+const LOCAL_ONLINE_LYRICS_CACHE_VERSION: u32 = 5;
 const LOCAL_ONLINE_LYRICS_CACHE_MAX_FILES: usize = 2_000;
 /// Strict duration tolerance (seconds) enforced when upgrading Local Music tracks to online
 /// word-by-word lyrics so mismatched remasters / radio edits / intro-shifted masters are rejected.
@@ -6117,11 +6143,16 @@ fn load_local_online_lyrics_disk_cache_entry(key: &str) -> Option<DiskOnlineLyri
     let dir = online_lyrics_cache_dir()?;
     let path = online_lyrics_cache_file_path(&dir, key);
     let raw = std::fs::read(&path).ok()?;
-    let entry: DiskOnlineLyricsEntry = serde_json::from_slice(&raw).ok()?;
+    let mut entry: DiskOnlineLyricsEntry = serde_json::from_slice(&raw).ok()?;
     let valid_version = (1..=LOCAL_ONLINE_LYRICS_CACHE_VERSION).contains(&entry.version);
     if !valid_version || entry.key != key || entry.lyrics.lines.is_empty() {
         return None;
     }
+    if entry.version < 5 && !entry.is_outdated() {
+        // Word-synced songs of these versions take several times the room.
+        save_local_online_lyrics_disk_cache_ex(key, &entry.lyrics, entry.syllable_upgrade_checked);
+    }
+    entry.lyrics = entry.lyrics.unpack();
     Some(entry)
 }
 
@@ -6170,13 +6201,14 @@ fn save_local_online_lyrics_disk_cache_ex(
     let Some(dir) = online_lyrics_cache_dir() else {
         return;
     };
-    let entry = DiskOnlineLyricsEntry {
+    let mut entry = DiskOnlineLyricsEntry {
         version: LOCAL_ONLINE_LYRICS_CACHE_VERSION,
         key: key.to_string(),
         saved_unix_secs: unix_now_secs_lyrics(),
         syllable_upgrade_checked,
         lyrics: parsed.clone(),
     };
+    entry.lyrics.pack();
     let Ok(bytes) = serde_json::to_vec(&entry) else {
         return;
     };
@@ -10730,6 +10762,27 @@ mod tests {
             [("01", true), ("Track 7", true), ("音轨 12", true), ("22", false), ("1999", false), ("Track", false)]
         {
             assert_eq!(is_track_number_stem(stem), number, "{stem}");
+        }
+    }
+
+    #[test]
+    fn lyrics_come_back_from_the_cache_as_they_were() {
+        let ttml = r#"<tt xmlns:ttm="x"><body><div>
+            <p begin="1" end="6"><span begin="1" end="2">Hel</span><span begin="2" end="4">lo</span> <span begin="4" end="5">夜空</span><span ttm:role="x-bg"><span begin="5" end="6">(ooh</span> <span begin="6" end="7">ah)</span></span></p>
+            <p begin="8" end="9">Line only</p>
+        </div></body></tt>"#;
+        let songs = [
+            parse_ttml_lyrics(ttml, "t"),
+            parse_yrc_lyrics("[1000,3000](1000,500,0)One (1500,2000,0)two(3500,500,0)光", None),
+            parse_lrc_lyrics("[00:01.00]<00:01.00>One <00:01.50>two<00:02.00>\n[00:03.00]Plain", None, "t"),
+        ];
+        for song in songs.map(Option::unwrap) {
+            let json = |l: &ParsedLyrics| serde_json::to_string(l).unwrap();
+            let mut cache = LyricsLruCache::new();
+            cache.insert("k".into(), Some(song.clone()));
+            let held = cache.entries["k"].0.as_ref().unwrap();
+            assert!(json(held).len() * 2 < json(&song).len());
+            assert_eq!(json(&cache.get("k").flatten().unwrap()), json(&song));
         }
     }
 
