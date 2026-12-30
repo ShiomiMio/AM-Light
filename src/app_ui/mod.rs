@@ -87,6 +87,8 @@ pub const WM_APP_TRAY_POPUP_ACTION: u32 = 0x8038;
 pub const WM_APP_TRAY_POPUP_CLOSED: u32 = 0x8039;
 /// Notify main window of commands from the standalone performance monitor window (e.g. Close).
 pub const WM_APP_PERF_MONITOR_CMD: u32 = 0x803A;
+/// Open the files that a second start of the program has handed over.
+pub const WM_APP_OPEN_FILES: u32 = 0x803B;
 
 static SMTC_POLL_RESET_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static PENDING_SYNC_SAVE_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -457,6 +459,7 @@ pub struct AppUi {
     pub home_shelves: Vec<EditorialShelf>,
     pub browse_shelves: Vec<EditorialShelf>,
     pub browse_category_filter: u8,
+    /// By category; empty while loading, no entry when that failed.
     pub ne_browse_cat_cards: HashMap<String, Vec<PlatformCard>>,
     pub radio_shelves: Vec<EditorialShelf>,
     pub home_sections: Vec<HomeSection>,
@@ -594,8 +597,7 @@ pub struct AppUi {
     pub official_account: am_api::OfficialClientAccountInfo,
     pub netease_account: netease_api::NetEaseAccountInfo,
     pub netease_qr: Option<NetEaseQrState>,
-    pub netease_qr_poll_in_flight: bool,
-    pub netease_qr_last_poll: Instant,
+    netease_qr_seq: std::sync::Arc<std::sync::atomic::AtomicU64>,
     pub qq_account: qq_api::QQAccountInfo,
     pub qq_qr_session: Option<qq_api::QQQrSession>,
     pub qq_qr_poll_in_flight: bool,
@@ -605,6 +607,7 @@ pub struct AppUi {
     qq_qr_create_seq: u64,
     pub kugou_account: kugou_api::KuGouAccountInfo,
     pub kugou_qr: Option<NetEaseQrState>,
+    kugou_qr_seq: std::sync::Arc<std::sync::atomic::AtomicU64>,
     pub kugou_qr_mode: kugou_api::KuGouQrLoginMode,
     pub local_home_summary: String,
     pub local_scanning: bool,
@@ -805,6 +808,7 @@ pub struct AppUi {
     pub lyrics_fetched_with_dur: f64,
     pub lyrics_manual_override_key: String,
     lyrics_req_seq: u64,
+    lyrics_task_abort: Option<tokio::task::AbortHandle>,
     eq_bars_smooth: [f32; 5],
     hover_alphas: HashMap<u64, f32>,
     hover_backdrop_bands: HashMap<u64, u8>,

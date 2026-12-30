@@ -6,7 +6,7 @@ use crate::backends::{
     hot_disable_shuffle, hot_enable_shuffle, RepeatMode, ResolvedAudioStream,
 };
 use crate::smtc::SmtcState;
-use crate::sync_guard::{LockFault, TrackedMutex};
+use crate::sync_guard::{LockFault, TrackedGuard, TrackedMutex};
 use once_cell::sync::Lazy;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::{self, File};
@@ -45,8 +45,14 @@ use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
 mod bitperfect;
 mod declick;
+mod decode_ahead;
 mod handover;
+mod mf_reader;
+mod stream_address;
+use decode_ahead::DecodeAhead;
 pub use handover::set_next_song_callback;
+pub use stream_address::set_stream_renew_callback;
+use stream_address::{is_refused_status, RangeProxyConfig, StreamAddress};
 pub use bitperfect::{
     bitperfect_status_rev, bitperfect_status_text, is_enabled as is_bitperfect_enabled,
     set_enabled as set_bitperfect_enabled,
@@ -653,6 +659,9 @@ struct PlayerShared {
     queue: Vec<AgentTrackInput>,
     original_queue: Vec<AgentTrackInput>,
     queue_index: usize,
+    /// Queue index behind the last "play next" song; those between the current song and here are
+    /// still waiting for their turn.
+    play_next_end: usize,
     queue_order_rev: u64,
     in_flight_jump: Option<(u64, u64, AgentTrackInput)>,
     /// Where the track being resolved starts (a restored or failed song resumed by Play).
@@ -691,6 +700,7 @@ impl Default for PlayerShared {
             queue: Vec::new(),
             original_queue: Vec::new(),
             queue_index: 0,
+            play_next_end: 0,
             queue_order_rev: 0,
             in_flight_jump: None,
             resume_at_sec: None,
@@ -1200,50 +1210,70 @@ pub fn get_shuffle() -> bool {
 /// turning OFF restores the original order and locates the active track's original index.
 pub fn set_shuffle(enabled: bool) {
     SHUFFLE_ENABLED_ATOMIC.store(enabled, Ordering::Release);
-    let q_update = {
-        let Ok(mut g) = PLAYER.lock_timeout(PLAYER_LOCK_TIMEOUT, "native_player::set_shuffle")
-        else {
-            return;
-        };
-        let g = &mut *g;
-        let was = g.shuffle;
-        g.shuffle = enabled;
-        if g.queue.len() <= 1 || (was == enabled && (!enabled || !g.original_queue.is_empty())) {
-            None
-        } else {
-            let qi = g.queue_index;
-            if enabled {
-                let seed = (std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_nanos() as u64)
-                    ^ (PLAY_SESSION_GEN.load(Ordering::Acquire).wrapping_mul(0x9e37_79b9));
-                g.queue_index = hot_enable_shuffle(
-                    &mut g.queue,
-                    &mut g.original_queue,
-                    qi,
-                    seed,
-                );
-            } else {
-                g.queue_index = hot_disable_shuffle(
-                    &mut g.queue,
-                    &mut g.original_queue,
-                    qi,
-                    |a, b| {
-                        (!a.id.is_empty() && a.id == b.id)
-                            || (a.name == b.name && a.artist_name == b.artist_name)
-                    },
-                );
-            }
-            g.queue_order_rev = g.queue_order_rev.wrapping_add(1);
-            let (active, tracks, idx) = snapshot_queue_locked(g);
-            Some((next_queue_rev(), active, tracks, idx))
+    match PLAYER.try_lock_tracked("native_player::set_shuffle") {
+        Ok(Some(g)) => apply_shuffle(g),
+        // Never holds up the UI; what is wanted by then counts.
+        _ => {
+            thread::spawn(|| {
+                if let Ok(g) = PLAYER.lock_timeout(PLAYER_LOCK_TIMEOUT, "native_player::set_shuffle")
+                {
+                    apply_shuffle(g);
+                }
+            });
         }
-    };
-    if let Some((qrev, active, tracks, idx)) = q_update {
-        publish_ui_queue(qrev, active, tracks, idx);
-        wake_ui();
     }
+}
+
+fn apply_shuffle(mut guard: TrackedGuard<'_, PlayerShared>) {
+    let seed = (std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos() as u64)
+        ^ (PLAY_SESSION_GEN.load(Ordering::Acquire).wrapping_mul(0x9e37_79b9));
+    let g = &mut *guard;
+    if !apply_shuffle_locked(g, SHUFFLE_ENABLED_ATOMIC.load(Ordering::Acquire), seed) {
+        return;
+    }
+    let (active, tracks, idx) = snapshot_queue_locked(g);
+    let qrev = next_queue_rev();
+    drop(guard);
+    publish_ui_queue(qrev, active, tracks, idx);
+    wake_ui();
+}
+
+/// Songs added with "play next" keep their place right behind the current one either way.
+fn apply_shuffle_locked(g: &mut PlayerShared, enabled: bool, seed: u64) -> bool {
+    let was = g.shuffle;
+    g.shuffle = enabled;
+    if g.queue.len() <= 1 || (was == enabled && (!enabled || !g.original_queue.is_empty())) {
+        return false;
+    }
+    let qi = g.queue_index;
+    let behind = (qi + 1).min(g.queue.len());
+    let waiting: Vec<AgentTrackInput> =
+        g.queue[behind..g.play_next_end.clamp(behind, g.queue.len())].to_vec();
+    if enabled {
+        if g.original_queue.is_empty() {
+            g.original_queue = g.queue.clone();
+        }
+        g.queue.drain(behind..behind + waiting.len());
+        g.queue_index = hot_enable_shuffle(&mut g.queue, &mut g.original_queue, qi, seed);
+        let at = g.queue_index + 1;
+        g.play_next_end = at + waiting.len();
+        g.queue.splice(at..at, waiting);
+    } else {
+        g.queue_index =
+            hot_disable_shuffle(&mut g.queue, &mut g.original_queue, qi, track_matches_same);
+        let at = g.queue_index + 1;
+        let kept = g.queue[at..]
+            .iter()
+            .zip(&waiting)
+            .take_while(|(a, b)| track_matches_same(a, b))
+            .count();
+        g.play_next_end = at + kept;
+    }
+    g.queue_order_rev = g.queue_order_rev.wrapping_add(1);
+    true
 }
 
 /// Arms or disarms "stop after current track" (Sleep Timer `EndOfTrack` mode) so natural EOF
@@ -1436,6 +1466,7 @@ pub fn insert_next_in_queue(track: AgentTrackInput) -> bool {
                 }
             }
             g.queue.insert(insert_pos, track);
+            g.play_next_end = g.play_next_end.max(insert_pos) + 1;
             g.queue_order_rev = g.queue_order_rev.wrapping_add(1);
             let (active, tracks, idx) = snapshot_queue_locked(&g);
             (true, true, Some((next_queue_rev(), active, tracks, idx)))
@@ -1450,12 +1481,20 @@ pub fn insert_next_in_queue(track: AgentTrackInput) -> bool {
     inserted
 }
 
+fn go_to_queue_index_locked(g: &mut PlayerShared, idx: usize) {
+    g.queue_index = idx;
+    if g.play_next_end <= idx + 1 {
+        g.play_next_end = 0;
+    }
+}
+
 /// Makes `q` the live queue starting at `idx`, shuffled around that track when shuffle is on.
 fn install_queue_locked(g: &mut PlayerShared, q: Vec<AgentTrackInput>, idx: usize, gen: u64) {
     if q.is_empty() {
         return;
     }
     g.original_queue.clear();
+    g.play_next_end = 0;
     g.queue_index = idx.min(q.len() - 1);
     g.queue = q;
     g.shuffle = SHUFFLE_ENABLED_ATOMIC.load(Ordering::Acquire);
@@ -1733,6 +1772,20 @@ pub fn apply_queue_edit(
     }
 }
 
+/// Where the "play next" songs end after `edit`, with the current song at `current` by then. A
+/// song moved in between them waits with them.
+fn play_next_end_after(end: usize, current: usize, edit: QueueEdit) -> usize {
+    let without = |idx: usize| if idx < end { end - 1 } else { end };
+    match edit {
+        QueueEdit::Remove(idx) => without(idx),
+        QueueEdit::Move { from, to } => {
+            let end = without(from);
+            if to.max(current + 1) < end { end + 1 } else { end }
+        }
+        QueueEdit::ClearUpcoming => 0,
+    }
+}
+
 /// Edits the live queue without touching the song that is playing. `expected` is the song the
 /// user acted on: when the queue changed underneath, nothing happens.
 pub fn edit_queue(edit: QueueEdit, expected: Option<&AgentTrackInput>) -> bool {
@@ -1757,6 +1810,7 @@ pub fn edit_queue(edit: QueueEdit, expected: Option<&AgentTrackInput>) -> bool {
         {
             return false;
         }
+        g.play_next_end = play_next_end_after(g.play_next_end, g.queue_index, edit);
         g.queue_order_rev = g.queue_order_rev.wrapping_add(1);
         (next_queue_rev(), snapshot_queue_locked(g))
     };
@@ -2010,8 +2064,23 @@ impl WorkerError {
     }
 }
 
+/// After a song failed, the address of its stream or the copy of it in `cache_dir` may be the
+/// reason: Play is to look it up and fetch it again. Returns the copy, which is of no use any more.
+fn forget_failed_download_locked(g: &mut PlayerShared, cache_dir: &Path) -> Option<PathBuf> {
+    let damaged = match &g.active_source {
+        Some(ActiveSourceSpec::RangeStream { .. }) => None,
+        Some(ActiveSourceSpec::LocalFile { path, .. }) if path.parent() == Some(cache_dir) => {
+            Some(path.clone())
+        }
+        _ => return None,
+    };
+    g.active_source = None;
+    damaged
+}
+
 fn record_playback_worker_error(gen: u64, err: impl Into<WorkerError>) {
     let err = err.into();
+    let mut damaged_cache_file = None;
     let snap_update = if let Ok(mut g) = PLAYER.recover_poisoned_timeout(
         PLAYER_LOCK_TIMEOUT,
         "native_player::record_playback_worker_error",
@@ -2022,6 +2091,9 @@ fn record_playback_worker_error(gen: u64, err: impl Into<WorkerError>) {
             set_paused_locked(&mut g, true);
             g.worker_alive = false;
             g.switching_track = false;
+            if err.kind == PlaybackFaultKind::Track {
+                damaged_cache_file = forget_failed_download_locked(&mut g, &stream_cache_dir());
+            }
             set_pending_seek_locked(&mut g, None);
             g.last_updated = Instant::now();
             *LAST_ERROR.write().unwrap_or_else(|e| e.into_inner()) = Some(PlaybackFault {
@@ -2039,6 +2111,9 @@ fn record_playback_worker_error(gen: u64, err: impl Into<WorkerError>) {
     } else {
         None
     };
+    if let Some(path) = damaged_cache_file {
+        let _ = fs::remove_file(path);
+    }
     if let Some((rev, st, pos, epoch)) = snap_update {
         publish_live_audio_clock(gen, st.active, false, false, pos, None, epoch);
         publish_ui_snapshot(rev, &st);
@@ -2139,17 +2214,18 @@ fn compute_wasapi_refill_target(
     step_src_per_out: f64,
 ) -> usize {
     let min_wasapi_src = buf_frames
-        .map(|bf| ((bf as f64) * step_src_per_out.max(0.01)).ceil() as usize + SINC_TAPS * 4)
-        .unwrap_or(0);
-    (src_sr as usize / 2).max(SINC_TAPS * 4).max(min_wasapi_src)
+        .map(|bf| ((bf as f64) * step_src_per_out.max(0.01)).ceil() as usize)
+        .unwrap_or(0)
+        + sinc_half(step_src_per_out) * 8;
+    (src_sr as usize / 2).max(min_wasapi_src)
 }
 
 #[inline]
 fn compute_wasapi_urgent_min(buf_frames: Option<u32>, step_src_per_out: f64) -> usize {
-    let min_wasapi_src = buf_frames
-        .map(|bf| ((bf as f64) * step_src_per_out.max(0.01)).ceil() as usize + SINC_TAPS * 4)
-        .unwrap_or(SINC_TAPS * 4);
-    min_wasapi_src.max(SINC_TAPS * 4)
+    buf_frames
+        .map(|bf| ((bf as f64) * step_src_per_out.max(0.01)).ceil() as usize)
+        .unwrap_or(0)
+        + sinc_half(step_src_per_out) * 8
 }
 
 #[inline]
@@ -2162,13 +2238,13 @@ fn clamp_wasapi_write_avail(
     if eof {
         // Only what is left plus the filter's tail: silence behind the last note would delay the
         // next song.
-        let left = (pcm_len + SINC_HALF + 1) as f64 / step_src_per_out.max(1e-6);
+        let left = (pcm_len + sinc_half(step_src_per_out) + 1) as f64 / step_src_per_out.max(1e-6);
         return raw_avail.min((left.ceil() as u32).max(64));
     }
     if raw_avail == 0 {
         return 0;
     }
-    let usable_src = pcm_len.saturating_sub(SINC_HALF + 2);
+    let usable_src = pcm_len.saturating_sub(sinc_half(step_src_per_out) + 2);
     if usable_src == 0 {
         return 0;
     }
@@ -2179,7 +2255,7 @@ fn clamp_wasapi_write_avail(
 /// How many of the last `written` frames are only silence behind the end of the song. When the
 /// rates differ, the resampler still held the middle of its window back.
 fn silent_frames(written: u32, pcm_len: usize, step_src_per_out: f64) -> u32 {
-    let held = if step_src_per_out == 1.0 { 0 } else { SINC_HALF + 1 };
+    let held = if step_src_per_out == 1.0 { 0 } else { sinc_half(step_src_per_out) + 1 };
     let sound = (pcm_len + held) as f64 / step_src_per_out.max(1e-6);
     written.saturating_sub(sound.ceil() as u32)
 }
@@ -2193,7 +2269,7 @@ fn subtract_discarded_padding_from_played_frames(
     (played_src_frames - (discarded_padding_out_frames as f64) * step_src_per_out).max(0.0)
 }
 
-/// High-precision 48-tap Kaiser-windowed (`beta = 10.5`) polyphase windowed-sinc stereo resampler.
+/// High-precision (48-tap when upsampling) Kaiser-windowed (`beta = 10.5`) polyphase windowed-sinc stereo resampler.
 /// Provides > 100 dB stopband image suppression across 24–96 kHz when upsampling 44.1/48 kHz streams
 /// (e.g. NetEase / QQ Music 128–320 kbps) to 96/192 kHz WASAPI shared-mode mixers, eliminating the
 /// ultrasonic mirror replicas at `k * Fs ± f` (32 kHz / 64 kHz / 76.5 kHz) produced by linear
@@ -2202,6 +2278,14 @@ const SINC_TAPS: usize = 48;
 const SINC_HALF: usize = SINC_TAPS / 2;
 const SINC_PHASES: usize = 256;
 const SINC_KAISER_BETA: f64 = 10.5;
+
+/// Half the filter length, in source frames, for `step` source frames per output frame. Going down
+/// from a high rate the filter gets longer by as much: with 48 taps at 192 kHz it would
+/// already be 3 dB down at 20 kHz.
+#[inline]
+fn sinc_half(step: f64) -> usize {
+    SINC_HALF * step.round().clamp(1.0, 8.0) as usize
+}
 
 #[inline]
 fn bessel_i0(x: f64) -> f64 {
@@ -2306,13 +2390,15 @@ pub(crate) struct PolyphaseSincResampler {
     exact_ratio: usize,
     exact_phase_idx: usize,
     bypass: bool,
-    /// Doubled SoA ring buffers (`[0..SINC_TAPS]` mirrored into `[SINC_TAPS..2*SINC_TAPS]`) so the
-    /// 48-tap FIR dot product reads contiguous slices with zero wrap-around branches (SIMD friendly).
-    ring_l: [f32; SINC_TAPS * 2],
-    ring_r: [f32; SINC_TAPS * 2],
+    /// Filter length, see [`sinc_half`].
+    taps: usize,
+    /// Doubled SoA ring buffers (`[0..taps]` mirrored into `[taps..2*taps]`) so the FIR dot product
+    /// reads contiguous slices with zero wrap-around branches (SIMD friendly).
+    ring_l: Vec<f32>,
+    ring_r: Vec<f32>,
     ring_pos: usize,
     primed_frames: usize,
-    table: Arc<[f32]>, // `exact_ratio * SINC_TAPS` or `(SINC_PHASES + 1) * SINC_TAPS`
+    table: Arc<[f32]>, // `exact_ratio * taps` or `(SINC_PHASES + 1) * taps`
 }
 
 impl PolyphaseSincResampler {
@@ -2321,6 +2407,7 @@ impl PolyphaseSincResampler {
         let o_sr = out_sr.max(8000);
         let bypass = s_sr == o_sr;
         let step = (s_sr as f64) / (o_sr as f64);
+        let taps = sinc_half(step) * 2;
         let exact_ratio = if !bypass
             && o_sr > s_sr
             && o_sr % s_sr == 0
@@ -2343,8 +2430,9 @@ impl PolyphaseSincResampler {
             exact_ratio,
             exact_phase_idx: 0,
             bypass,
-            ring_l: [0.0; SINC_TAPS * 2],
-            ring_r: [0.0; SINC_TAPS * 2],
+            taps,
+            ring_l: vec![0.0; taps * 2],
+            ring_r: vec![0.0; taps * 2],
             ring_pos: 0,
             primed_frames: 0,
             table,
@@ -2401,13 +2489,15 @@ impl PolyphaseSincResampler {
 
     fn build_exact_ratio_table(src_sr: u32, out_sr: u32, exact_ratio: usize) -> Vec<f32> {
         let fc = ((out_sr as f64) / (src_sr as f64)).min(1.0) * 0.92;
-        let half_span = (SINC_TAPS as f64) * 0.5;
+        let half = sinc_half((src_sr as f64) / (out_sr as f64));
+        let taps = half * 2;
+        let half_span = half as f64;
         let i0_beta = bessel_i0(SINC_KAISER_BETA);
-        let center_base = (SINC_HALF - 1) as f64;
-        let mut table = vec![0.0f32; exact_ratio * SINC_TAPS];
+        let center_base = (half - 1) as f64;
+        let mut table = vec![0.0f32; exact_ratio * taps];
         for p in 0..exact_ratio {
             let frac = (p as f64) / (exact_ratio as f64);
-            let row = &mut table[p * SINC_TAPS..(p + 1) * SINC_TAPS];
+            let row = &mut table[p * taps..(p + 1) * taps];
             Self::fill_sinc_row(row, fc, half_span, i0_beta, center_base + frac);
         }
         table
@@ -2415,14 +2505,16 @@ impl PolyphaseSincResampler {
 
     fn build_table(src_sr: u32, out_sr: u32) -> Vec<f32> {
         let fc = ((out_sr as f64) / (src_sr as f64)).min(1.0) * 0.92;
-        let half_span = (SINC_TAPS as f64) * 0.5;
+        let half = sinc_half((src_sr as f64) / (out_sr as f64));
+        let taps = half * 2;
+        let half_span = half as f64;
         let i0_beta = bessel_i0(SINC_KAISER_BETA);
-        let center_base = (SINC_HALF - 1) as f64;
-        let mut table = vec![0.0f32; (SINC_PHASES + 1) * SINC_TAPS];
+        let center_base = (half - 1) as f64;
+        let mut table = vec![0.0f32; (SINC_PHASES + 1) * taps];
 
         for p in 0..=SINC_PHASES {
             let frac = (p as f64) / (SINC_PHASES as f64);
-            let row = &mut table[p * SINC_TAPS..(p + 1) * SINC_TAPS];
+            let row = &mut table[p * taps..(p + 1) * taps];
             Self::fill_sinc_row(row, fc, half_span, i0_beta, center_base + frac);
         }
         table
@@ -2440,8 +2532,8 @@ impl PolyphaseSincResampler {
     pub(crate) fn reset(&mut self) {
         self.phase = 0.0;
         self.exact_phase_idx = 0;
-        self.ring_l = [0.0; SINC_TAPS * 2];
-        self.ring_r = [0.0; SINC_TAPS * 2];
+        self.ring_l.fill(0.0);
+        self.ring_r.fill(0.0);
         self.ring_pos = 0;
         self.primed_frames = 0;
     }
@@ -2450,11 +2542,11 @@ impl PolyphaseSincResampler {
     fn push_ring(&mut self, lr: [f32; 2]) {
         let p = self.ring_pos;
         self.ring_l[p] = lr[0];
-        self.ring_l[p + SINC_TAPS] = lr[0];
+        self.ring_l[p + self.taps] = lr[0];
         self.ring_r[p] = lr[1];
-        self.ring_r[p + SINC_TAPS] = lr[1];
+        self.ring_r[p + self.taps] = lr[1];
         let next = p + 1;
-        self.ring_pos = if next == SINC_TAPS { 0 } else { next };
+        self.ring_pos = if next == self.taps { 0 } else { next };
     }
 
     #[inline]
@@ -2472,10 +2564,11 @@ impl PolyphaseSincResampler {
             };
         }
 
-        // Prime `SINC_HALF + 1` frames (`x[0]..=x[SINC_HALF]`) so `x[0]` sits at chronological tap
-        // `SINC_TAPS - (SINC_HALF + 1) = SINC_HALF - 1 = center_base` (exact 0-sample group delay
+        let taps = self.taps;
+        // Prime `half + 1` frames (`x[0]..=x[half]`) so `x[0]` sits at chronological tap
+        // `taps - (half + 1) = half - 1 = center_base` (exact 0-sample group delay
         // relative to `played_src_frames`!).
-        while self.primed_frames <= SINC_HALF {
+        while self.primed_frames <= taps / 2 {
             if let Some(lr) = pcm_stereo.pop_front() {
                 self.push_ring(lr);
                 self.primed_frames += 1;
@@ -2484,14 +2577,14 @@ impl PolyphaseSincResampler {
             }
         }
 
-        let sl = &self.ring_l[self.ring_pos..self.ring_pos + SINC_TAPS];
-        let sr = &self.ring_r[self.ring_pos..self.ring_pos + SINC_TAPS];
+        let sl = &self.ring_l[self.ring_pos..self.ring_pos + taps];
+        let sr = &self.ring_r[self.ring_pos..self.ring_pos + taps];
 
         // Exact integer-factor upsampling fast path (`48k -> 96/192/384k`, `44.1k -> 88.2/176.4/352.8k`):
         // single contiguous row dot product with zero lerp and zero floating-point phase drift.
         if self.exact_ratio > 0 {
-            let base = self.exact_phase_idx * SINC_TAPS;
-            let row = &self.table[base..base + SINC_TAPS];
+            let base = self.exact_phase_idx * taps;
+            let row = &self.table[base..base + taps];
             let out = fir_stereo(sl, sr, row, row, 0.0);
             self.exact_phase_idx += 1;
             if self.exact_phase_idx >= self.exact_ratio {
@@ -2510,8 +2603,8 @@ impl PolyphaseSincResampler {
         let p0 = (scaled.floor() as usize).min(SINC_PHASES - 1);
         let p1 = p0 + 1;
         let alpha = (scaled - (p0 as f64)) as f32;
-        let row0 = &self.table[p0 * SINC_TAPS..(p0 + 1) * SINC_TAPS];
-        let row1 = &self.table[p1 * SINC_TAPS..(p1 + 1) * SINC_TAPS];
+        let row0 = &self.table[p0 * taps..(p0 + 1) * taps];
+        let row1 = &self.table[p1 * taps..(p1 + 1) * taps];
 
         let out = fir_stereo(sl, sr, row0, row1, alpha);
 
@@ -2537,22 +2630,18 @@ impl PolyphaseSincResampler {
 fn fir_stereo(l: &[f32], r: &[f32], row0: &[f32], row1: &[f32], alpha: f32) -> [f32; 2] {
     use std::arch::x86_64::*;
     const _: () = assert!(SINC_TAPS % 4 == 0);
-    assert!(
-        l.len() == SINC_TAPS
-            && r.len() == SINC_TAPS
-            && row0.len() == SINC_TAPS
-            && row1.len() == SINC_TAPS
-    );
+    let taps = l.len();
+    assert!(taps % 4 == 0 && r.len() == taps && row0.len() == taps && row1.len() == taps);
     let sum = |v: __m128| -> f32 {
         let mut lanes = [0.0f32; 4];
         unsafe { _mm_storeu_ps(lanes.as_mut_ptr(), v) };
         (lanes[0] + lanes[2]) + (lanes[1] + lanes[3])
     };
-    // SAFETY: SSE2 is part of the x86_64 baseline and every slice holds SINC_TAPS samples.
+    // SAFETY: SSE2 is part of the x86_64 baseline and every slice holds `taps` samples.
     unsafe {
         let a = _mm_set1_ps(alpha);
         let (mut acc_l, mut acc_r) = (_mm_setzero_ps(), _mm_setzero_ps());
-        for k in (0..SINC_TAPS).step_by(4) {
+        for k in (0..taps).step_by(4) {
             let w0 = _mm_loadu_ps(row0.as_ptr().add(k));
             let w1 = _mm_loadu_ps(row1.as_ptr().add(k));
             let w = _mm_add_ps(w0, _mm_mul_ps(_mm_sub_ps(w1, w0), a));
@@ -2567,7 +2656,7 @@ fn fir_stereo(l: &[f32], r: &[f32], row0: &[f32], row1: &[f32], alpha: f32) -> [
 #[inline]
 fn fir_stereo(l: &[f32], r: &[f32], row0: &[f32], row1: &[f32], alpha: f32) -> [f32; 2] {
     let mut out = [0.0f32; 2];
-    for k in 0..SINC_TAPS {
+    for k in 0..l.len() {
         let w = row0[k] + (row1[k] - row0[k]) * alpha;
         out[0] += l[k] * w;
         out[1] += r[k] * w;
@@ -3555,14 +3644,6 @@ pub fn inspect_audio_file_specs(
 // Localhost HTTP Range Proxy for Zero-Buffer Streaming (Bilibili / WebDAV / Subsonic)
 // ============================================================================
 
-struct RangeProxyConfig {
-    candidate_urls: Vec<String>,
-    referer: String,
-    cookie: Option<String>,
-    extra_headers: Vec<(String, String)>,
-    default_content_type: &'static str,
-}
-
 struct RangeProxyObserved {
     active_url_idx: usize,
     use_compat_client: bool,
@@ -3587,6 +3668,7 @@ struct RangeProxyServer {
     local_url: String,
     stop: Arc<AtomicBool>,
     expected_session_gen: Arc<AtomicU64>,
+    address: Arc<StreamAddress>,
     shutdown_tx: tokio::sync::watch::Sender<bool>,
     observed: Arc<Mutex<RangeProxyObserved>>,
     join: Option<JoinHandle<()>>,
@@ -3611,11 +3693,11 @@ impl RangeProxyServer {
         write_through: Option<RangeProxyWriteThrough>,
         seed: Option<ProgressiveSeed>,
     ) -> Result<Self, String> {
-        let candidate_urls = build_candidate_urls(&stream);
-        if candidate_urls.is_empty() {
+        let (url_ext, _) = range_proxy_ext_and_mime(&stream);
+        let address = Arc::new(StreamAddress::new(stream));
+        if address.current().candidate_urls.is_empty() {
             return Err("音频流地址为空".to_string());
         }
-        let (url_ext, default_ct) = range_proxy_ext_and_mime(&stream);
         let std_listener = std::net::TcpListener::bind("127.0.0.1:0")
             .map_err(|e| format!("绑定本地流代理端口失败: {e}"))?;
         let addr = std_listener
@@ -3630,15 +3712,8 @@ impl RangeProxyServer {
         let expected_session_gen = Arc::new(AtomicU64::new(0));
         let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
         let observed = Arc::new(Mutex::new(RangeProxyObserved::default()));
-        let cfg = Arc::new(RangeProxyConfig {
-            candidate_urls,
-            referer: stream.referer,
-            cookie: stream.cookie,
-            extra_headers: stream.extra_headers,
-            default_content_type: default_ct,
-        });
         let ctx = ProxyCtx {
-            cfg,
+            address: Arc::clone(&address),
             obs: Arc::clone(&observed),
             shared: Arc::new(RangeProxyShared::new(write_through)),
             stop: Arc::clone(&stop),
@@ -3700,6 +3775,7 @@ impl RangeProxyServer {
             local_url,
             stop,
             expected_session_gen,
+            address,
             shutdown_tx,
             observed,
             join: Some(join),
@@ -4318,7 +4394,7 @@ impl ProgressiveSeed {
 
 #[derive(Clone)]
 struct ProxyCtx {
-    cfg: Arc<RangeProxyConfig>,
+    address: Arc<StreamAddress>,
     obs: Arc<Mutex<RangeProxyObserved>>,
     shared: Arc<RangeProxyShared>,
     stop: Arc<AtomicBool>,
@@ -4404,7 +4480,7 @@ impl ProxyCtx {
             .lock()
             .ok()
             .and_then(|g| g.content_type.clone())
-            .unwrap_or_else(|| self.cfg.default_content_type.to_string())
+            .unwrap_or_else(|| self.address.current().default_content_type.to_string())
     }
 
     /// The next request starts with the candidate after the current one.
@@ -4607,6 +4683,9 @@ async fn run_range_proxy_spool(
 ) {
     let mut avail = 0u64;
     let mut head: Vec<u8> = Vec::with_capacity(4096);
+    let mut retry = BlockRetry::new(true);
+    // Bytes of a repeated reply that are in the file already.
+    let mut known = 0u64;
     let clean_eof = loop {
         if ctx.is_stopped(&shutdown_rx) {
             break false;
@@ -4618,6 +4697,12 @@ async fn run_range_proxy_spool(
         match next {
             Ok(Some(chunk)) => {
                 crate::perf_monitor::record_net_rx(chunk.len() as u64);
+                let old = known.min(chunk.len() as u64);
+                known -= old;
+                let chunk = chunk.slice(old as usize..);
+                if chunk.is_empty() {
+                    continue;
+                }
                 if head.len() < 4096 {
                     let need = 4096 - head.len();
                     head.extend_from_slice(&chunk[..need.min(chunk.len())]);
@@ -4634,10 +4719,17 @@ async fn run_range_proxy_spool(
                     break false;
                 }
                 avail = avail.saturating_add(chunk.len() as u64);
+                retry = BlockRetry::new(true);
                 tx.send_modify(|p| p.available = avail);
             }
-            Ok(None) => break true,
-            Err(_) => break false,
+            Ok(None) if spool.total.is_none_or(|t| avail >= t) => break true,
+            Ok(None) | Err(_) => {
+                let Some(total) = spool.total else { break false };
+                match resume_spool(&ctx, avail, total, &mut retry, &mut shutdown_rx).await {
+                    Some((again, from)) => (resp, known) = (again, avail - from),
+                    None => break false,
+                }
+            }
         }
     };
     ctx.note_head(&head);
@@ -4659,6 +4751,50 @@ async fn run_range_proxy_spool(
         eof: complete,
         failed: !complete,
     });
+}
+
+/// Asks again for a download of `total` bytes that broke off after `have`. Returns the reply and
+/// the offset it starts at: most servers that ignore `Range` start over.
+async fn resume_spool(
+    ctx: &ProxyCtx,
+    have: u64,
+    total: u64,
+    retry: &mut BlockRetry,
+    shutdown_rx: &mut tokio::sync::watch::Receiver<bool>,
+) -> Option<(reqwest::Response, u64)> {
+    let range = format!("bytes={have}-");
+    while retry.wait(shutdown_rx).await {
+        let cfg = ctx.address.current();
+        let reply = send_upstream_with_failover(
+            &cfg,
+            &ctx.obs,
+            reqwest::Method::GET,
+            Some(&range),
+            &ctx.stop,
+            shutdown_rx,
+        )
+        .await;
+        let resp = match reply {
+            Ok(resp) => resp,
+            Err((code, _)) if is_transient_upstream_status(code) => continue,
+            Err((code, _)) if is_refused_status(code) && ctx.address.renew(&cfg).await => continue,
+            Err(_) => return None,
+        };
+        let header = |name| resp.headers().get(name).and_then(|v| v.to_str().ok());
+        let (from, len) = if resp.status().as_u16() == 206 {
+            let (bounds, len) =
+                header(reqwest::header::CONTENT_RANGE).map(parse_content_range_bounds)?;
+            (bounds?.0, len)
+        } else {
+            (0, header(reqwest::header::CONTENT_LENGTH).and_then(|v| v.trim().parse().ok()))
+        };
+        // Another file behind a fallback address must not be mixed in.
+        if from <= have && len == Some(total) {
+            return Some((resp, from));
+        }
+        ctx.skip_upstream();
+    }
+    None
 }
 
 /// Returns an aligned block from RAM / write-through disk, or fetches it from upstream once
@@ -4730,8 +4866,9 @@ async fn proxy_get_block(
         };
         let from = blk_start + buf.len() as u64;
         let range = format!("bytes={from}-{blk_end}");
+        let cfg = ctx.address.current();
         let sent = send_upstream_with_failover(
-            &ctx.cfg,
+            &cfg,
             &ctx.obs,
             reqwest::Method::GET,
             Some(&range),
@@ -4751,6 +4888,15 @@ async fn proxy_get_block(
                 if is_transient_upstream_status(code) && retry.wait(shutdown_rx).await {
                     continue;
                 }
+                if is_refused_status(code) {
+                    let renewed = tokio::select! {
+                        _ = shutdown_rx.wait_for(|&v| v) => return Err(BlockFetchError::Cancelled),
+                        renewed = ctx.address.renew(&cfg) => renewed,
+                    };
+                    if renewed {
+                        continue;
+                    }
+                }
                 return Err(BlockFetchError::Status(code));
             }
         };
@@ -4759,7 +4905,7 @@ async fn proxy_get_block(
             resp.headers()
                 .get(reqwest::header::CONTENT_TYPE)
                 .and_then(|v| v.to_str().ok()),
-            ctx.cfg.default_content_type,
+            cfg.default_content_type,
         );
         if status == 200 {
             if buf.is_empty() {
@@ -4771,7 +4917,7 @@ async fn proxy_get_block(
                     Err(BlockFetchError::Passthrough)
                 };
             }
-            if ctx.cfg.candidate_urls.len() > 1 {
+            if cfg.candidate_urls.len() > 1 {
                 // Resuming mid-block against a mirror that ignored `Range`: rotate to the next candidate.
                 ctx.skip_upstream();
                 if retry.wait(shutdown_rx).await {
@@ -5013,8 +5159,9 @@ async fn serve_range_proxy_request(
     // 0. For metadata-only HEAD probes when length is still unknown, try upstream HEAD first so
     //    we never download 1 MiB or spawn a full-file spool just to answer HEAD.
     if is_head && ctx.known_total().is_none() {
+        let cfg = ctx.address.current();
         if let Ok(resp) = send_upstream_with_failover(
-            &ctx.cfg,
+            &cfg,
             &ctx.obs,
             reqwest::Method::HEAD,
             None,
@@ -5027,7 +5174,7 @@ async fn serve_range_proxy_request(
                 .headers()
                 .get(reqwest::header::CONTENT_TYPE)
                 .and_then(|v| v.to_str().ok());
-            let ct = pick_proxy_content_type(up_ct, ctx.cfg.default_content_type);
+            let ct = pick_proxy_content_type(up_ct, cfg.default_content_type);
             let cl = resp
                 .headers()
                 .get(reqwest::header::CONTENT_LENGTH)
@@ -5307,7 +5454,7 @@ async fn serve_range_proxy_passthrough(
     range_hdr: Option<String>,
     shutdown_rx: &mut tokio::sync::watch::Receiver<bool>,
 ) -> ConnOutcome {
-    let cfg = &ctx.cfg;
+    let cfg = &*ctx.address.current();
     let obs = &ctx.obs;
     let stop = &ctx.stop;
     if is_head {
@@ -6010,6 +6157,7 @@ fn clear_player_fields_locked(
     g.queue.clear();
     g.original_queue.clear();
     g.queue_index = 0;
+    g.play_next_end = 0;
     g.queue_order_rev = g.queue_order_rev.wrapping_add(1);
     g.in_flight_jump = None;
     g.position_sec = 0.0;
@@ -6168,7 +6316,8 @@ pub fn start_playback_file_for_gen(
             install_queue_locked(&mut g, q, idx, gen);
         } else if let Some(idx) = jump_index {
             if !g.queue.is_empty() {
-                g.queue_index = resolve_live_jump_index_locked(&g, idx, expected_gen);
+                let idx = resolve_live_jump_index_locked(&g, idx, expected_gen);
+                go_to_queue_index_locked(&mut g, idx);
             }
             g.in_flight_jump = None;
         }
@@ -6447,7 +6596,8 @@ fn start_playback_range_stream_inner(
             install_queue_locked(&mut g, q, idx, gen);
         } else if let Some(idx) = jump_index {
             if !g.queue.is_empty() {
-                g.queue_index = resolve_live_jump_index_locked(&g, idx, expected_gen);
+                let idx = resolve_live_jump_index_locked(&g, idx, expected_gen);
+                go_to_queue_index_locked(&mut g, idx);
             }
             g.in_flight_jump = None;
         }
@@ -6475,6 +6625,7 @@ fn start_playback_range_stream_inner(
         g.worker_stop = Some(stop_flag);
         g.proxy_stop = Some(proxy_stop_pair);
         g.proxy_join = proxy_join;
+        proxy.address.belongs_to(&g.backend_tag, g.queue.get(g.queue_index));
         NATIVE_ACTIVE.store(true, Ordering::Release);
         *LAST_ERROR.write().unwrap_or_else(|e| e.into_inner()) = None;
         let sr = next_snapshot_rev();
@@ -6664,6 +6815,7 @@ fn respawn_worker_from_spec(
                             .take()
                             .ok_or_else(|| "本地流代理初始化失败".to_string())?;
                         proxy.bind_session_gen(gen);
+                        proxy.address.belongs_to(&g.backend_tag, g.queue.get(g.queue_index));
                         let (local_url, observed, p_stop, p_tx, p_join) =
                             proxy.disarm_and_take_parts();
                         let pair = (Arc::clone(&p_stop), p_tx.clone());
@@ -6831,7 +6983,7 @@ fn start_queue_index(index: usize, start_at_sec: f64, auto: bool) -> Result<Smtc
         let pj = stop_range_proxy_locked(&mut g);
         let tr = g.queue[next_idx].clone();
         g.active = true;
-        g.queue_index = next_idx;
+        go_to_queue_index_locked(&mut g, next_idx);
         g.position_sec = 0.0;
         g.duration_sec = tr.duration_sec;
         set_paused_locked(&mut g, true);
@@ -7259,7 +7411,7 @@ pub fn control(action: &str, value: Option<f64>) -> Result<SmtcState, String> {
                 let wj = g.worker_join.take();
                 let pj = stop_range_proxy_locked(&mut g);
                 let tr = g.queue[next_idx].clone();
-                g.queue_index = next_idx;
+                go_to_queue_index_locked(&mut g, next_idx);
                 g.position_sec = 0.0;
                 g.duration_sec = tr.duration_sec;
                 g.awaiting_pause_settle = false;
@@ -7370,7 +7522,7 @@ fn resolve_natural_eof_locked(g: &mut PlayerShared) -> Option<AutoAdvanceDispatc
         let next_gen = PLAY_SESSION_GEN.fetch_add(1, Ordering::AcqRel) + 1;
         clear_audio_preroll_ready();
         cancel_downloads_older_than_inner(next_gen);
-        g.queue_index += 1;
+        go_to_queue_index_locked(g, g.queue_index + 1);
         let tr = g.queue[g.queue_index].clone();
         g.position_sec = 0.0;
         g.duration_sec = tr.duration_sec;
@@ -7393,7 +7545,7 @@ fn resolve_natural_eof_locked(g: &mut PlayerShared) -> Option<AutoAdvanceDispatc
         let next_gen = PLAY_SESSION_GEN.fetch_add(1, Ordering::AcqRel) + 1;
         clear_audio_preroll_ready();
         cancel_downloads_older_than_inner(next_gen);
-        g.queue_index = 0;
+        go_to_queue_index_locked(g, 0);
         let tr = g.queue[0].clone();
         g.position_sec = 0.0;
         g.duration_sec = tr.duration_sec;
@@ -7901,55 +8053,10 @@ unsafe fn open_wasapi_render_session(
     })
 }
 
-enum AudioSourceReader {
-    MediaFoundation(IMFSourceReader),
-    OggBuiltIn(Box<crate::ogg_decoder::OggAudioReader>),
-    WavBuiltIn(Box<crate::wav_decoder::WavAudioReader>),
-}
-
-impl AudioSourceReader {
-    #[inline]
-    fn is_builtin(&self) -> bool {
-        matches!(self, Self::OggBuiltIn(_) | Self::WavBuiltIn(_))
-    }
-
-    #[inline]
-    fn src_ch_positions(&self) -> &[u32] {
-        match self {
-            Self::OggBuiltIn(ogg) => &ogg.src_ch_positions,
-            Self::WavBuiltIn(wav) => &wav.src_ch_positions,
-            Self::MediaFoundation(_) => &[],
-        }
-    }
-
-    fn read_builtin_f32(
-        &mut self,
-        out: &mut Vec<f32>,
-    ) -> Result<crate::ogg_decoder::OggReadChunk, String> {
-        match self {
-            Self::OggBuiltIn(ogg) => ogg.read_interleaved_f32(out),
-            Self::WavBuiltIn(wav) => wav.read_interleaved_f32(out),
-            Self::MediaFoundation(_) => unreachable!(),
-        }
-    }
-
-    unsafe fn seek_to(&mut self, clamped_sec: f64) -> Result<(), String> {
-        match self {
-            Self::MediaFoundation(reader) => {
-                let ticks = (clamped_sec * TICKS_PER_SEC).round() as i64;
-                let pv = make_i64_propvariant(ticks);
-                reader
-                    .SetCurrentPosition(&GUID_NULL, &pv)
-                    .map_err(|e| e.to_string())
-            }
-            Self::OggBuiltIn(ogg) => ogg.seek_to(clamped_sec),
-            Self::WavBuiltIn(wav) => wav.seek_to(clamped_sec),
-        }
-    }
-}
-
 struct OpenedMfReader {
-    reader: AudioSourceReader,
+    reader: DecodeAhead,
+    /// Media Foundation can land far from where it was sent to.
+    seeks_may_drift: bool,
     src_sr: u32,
     src_ch: usize,
     /// Speaker of each decoded channel (WAVE channel mask bits), empty when unknown.
@@ -8000,7 +8107,8 @@ fn open_builtin_ogg_reader(
     let native_bps = ogg.native_bps;
     let file_dur_sec = ogg.file_dur_sec;
     Ok(OpenedMfReader {
-        reader: AudioSourceReader::OggBuiltIn(Box::new(ogg)),
+        reader: DecodeAhead::new(ogg)?,
+        seeks_may_drift: false,
         src_sr,
         src_ch,
         ch_positions,
@@ -8029,7 +8137,8 @@ fn open_builtin_wav_reader(
     let native_bps = wav.native_bps;
     let file_dur_sec = wav.file_dur_sec;
     Ok(OpenedMfReader {
-        reader: AudioSourceReader::WavBuiltIn(Box::new(wav)),
+        reader: DecodeAhead::new(wav).map_err(crate::wav_decoder::WavOpenError::Failed)?,
+        seeks_may_drift: false,
         src_sr,
         src_ch,
         ch_positions,
@@ -8177,7 +8286,14 @@ unsafe fn open_mf_source_reader(
     }
 
     Ok(OpenedMfReader {
-        reader: AudioSourceReader::MediaFoundation(reader),
+        reader: DecodeAhead::new(mf_reader::MfPcmReader::new(
+            reader,
+            (src_sr, src_ch),
+            ch_positions.clone(),
+            source_url_or_path,
+            stream,
+        ))?,
+        seeks_may_drift: true,
         src_sr,
         src_ch,
         ch_positions,
@@ -8540,6 +8656,7 @@ fn render_audio_source_pass(
 
     unsafe {
         let _prio_guard = AudioThreadPriorityGuard::boost();
+        let _mmcss = bitperfect::MmcssGuard::join(windows::core::w!("Audio"));
         let com_ok = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
         struct ComGuard(bool);
         impl Drop for ComGuard {
@@ -8565,6 +8682,7 @@ fn render_audio_source_pass(
 
         let opened = open_mf_source_reader(source_url_or_path, stream)?;
         let mut reader = opened.reader;
+        let seeks_may_drift = opened.seeks_may_drift;
         let mut src_ch = opened.src_ch;
         let mut src_sr = opened.src_sr;
         let mut downmix = StereoDownmix::new(src_ch, &opened.ch_positions);
@@ -8669,11 +8787,13 @@ fn render_audio_source_pass(
         let mut read_recovery = ReadRecovery::default();
         // The pending alignment continues audio that is already decoded: the clock keeps running.
         let mut align_keeps_clock = false;
+        // Met while topping up; handled once the audio decoded before it is nearly used up.
+        let mut read_ahead_err: Option<String> = None;
 
         // Decoded stereo f32 ring buffer at `src_sr`
         let mut pcm_stereo: VecDeque<[f32; 2]> = VecDeque::with_capacity(src_sr as usize);
         let mut tempo_ola = AudioTempoOla::new();
-        let mut ogg_pcm_buf: Vec<f32> = Vec::new();
+        let mut read_buf: Vec<f32> = Vec::new();
         let mut eof = false;
         let mut played_src_frames: f64 = 0.0;
         let mut last_state_sync = Instant::now();
@@ -8771,13 +8891,15 @@ fn render_audio_source_pass(
                     }
                 };
                 if seek_ok {
+                    read_ahead_err = None;
                     pcm_stereo.clear();
                     tempo_ola.reset();
                     eof = false;
                     resampler.reset();
                     played_src_frames = 0.0;
                     seek_base_sec = clamped_target;
-                    let allow_reopen_retry = !is_http_media_url(Path::new(source_url_or_path));
+                    let allow_reopen_retry =
+                        seeks_may_drift && !is_http_media_url(Path::new(source_url_or_path));
                     pending_seek_align = Some((clamped_target, allow_reopen_retry, 0));
                     align_keeps_clock = false;
                     read_recovery = ReadRecovery::default();
@@ -9103,11 +9225,7 @@ fn render_audio_source_pass(
             //    buffer (`urgent_min`), skip synchronous decoding here, top up WASAPI first, and
             //    refill up to `refill_target` (0.50s) right after `ReleaseBuffer` while the 100ms
             //    hardware ring is full! Also break immediately if Pause/Seek arrives mid-refill.
-            const MAX_CONSECUTIVE_EMPTY_READS: usize = 32;
-            const MAX_CONSECUTIVE_STREAM_TICKS: usize = 256;
             const MAX_SEEK_PREROLL_SAMPLES: usize = 2048;
-            let mut empty_reads = 0usize;
-            let mut consecutive_stream_ticks = 0usize;
             let cur_rate = get_playback_rate();
             let rate_active = (cur_rate - 1.0).abs() >= 0.01;
             if !rate_active && tempo_ola.active {
@@ -9144,196 +9262,28 @@ fn render_audio_source_pass(
                     aborted_for_transport = true;
                     break;
                 }
-                if reader.is_builtin() {
-                    let before_len = pcm_stereo.len();
-                    let read_started = Instant::now();
-                    let ogg_res = reader.read_builtin_f32(&mut ogg_pcm_buf);
-                    if !refill_stall_marked
-                        && client_running
-                        && !need_initial_paused_preroll
-                        && !NATIVE_PAUSED.load(Ordering::Acquire)
-                        && (read_started.elapsed() > Duration::from_millis(350)
-                            || refill_started_at.elapsed() > Duration::from_millis(350))
-                    {
-                        refill_stall_marked = true;
-                        mark_live_audio_clock_uncalibrated(gen);
-                        need_resume_wake = true;
-                    }
-                    match ogg_res {
-                        Ok(crate::ogg_decoder::OggReadChunk::EndOfStream) => {
-                            eof = true;
-                            break;
-                        }
-                        Ok(crate::ogg_decoder::OggReadChunk::FormatChanged {
-                            src_sr: new_sr,
-                            src_ch: new_ch,
-                        }) => {
-                            if new_sr != src_sr || new_ch != src_ch {
-                                let cur_padding = wasapi
-                                    .as_ref()
-                                    .and_then(|s| s.client.GetCurrentPadding().ok())
-                                    .unwrap_or(0);
-                                seek_base_sec = compute_audible_position_sec(
-                                    seek_base_sec,
-                                    played_src_frames,
-                                    cur_padding,
-                                    step_src_per_out,
-                                    src_sr,
-                                );
-                                played_src_frames = 0.0;
-                                pcm_stereo.clear();
-                                resampler.reset();
-                                src_sr = new_sr;
-                                src_ch = new_ch;
-                                if let Some(ref s) = wasapi {
-                                    step_src_per_out = (src_sr as f64) / (s.out_sr as f64);
-                                    resampler.reconfigure(src_sr, s.out_sr);
-                                }
-                                force_rebind = true;
-                                break;
-                            }
-                            continue;
-                        }
-                        Ok(crate::ogg_decoder::OggReadChunk::Data {
-                            frames,
-                            src_sr: buf_sr,
-                            src_ch: buf_ch,
-                            sample_start_sec,
-                        }) => {
-                            if buf_sr != src_sr || buf_ch != src_ch {
-                                src_sr = buf_sr;
-                                src_ch = buf_ch;
-                                if let Some(ref s) = wasapi {
-                                    step_src_per_out = (src_sr as f64) / (s.out_sr as f64);
-                                    resampler.reconfigure(src_sr, s.out_sr);
-                                }
-                                force_rebind = true;
-                            }
-                            let mut start_frame = 0usize;
-                            let mut discarded_preroll = false;
-                            let clock_before =
-                                (seek_base_sec, audible_onset_base_sec, played_src_frames);
-                            if let Some((target_sec, _allow_reopen, discarded_cnt)) =
-                                pending_seek_align
-                            {
-                                match plan_seek_sample_alignment(
-                                    target_sec,
-                                    sample_start_sec,
-                                    frames,
-                                    src_sr,
-                                ) {
-                                    SeekSampleAlignAction::DiscardEntireSample
-                                        if discarded_cnt < MAX_SEEK_PREROLL_SAMPLES =>
-                                    {
-                                        pending_seek_align =
-                                            Some((target_sec, false, discarded_cnt + 1));
-                                        discarded_preroll = true;
-                                    }
-                                    SeekSampleAlignAction::TrimAndAnchor {
-                                        skip_frames,
-                                        actual_start_sec,
-                                    } => {
-                                        start_frame = skip_frames;
-                                        seek_base_sec = actual_start_sec;
-                                        audible_onset_base_sec = actual_start_sec;
-                                        played_src_frames = 0.0;
-                                        pending_seek_align = None;
-                                    }
-                                    SeekSampleAlignAction::AnchorDirectly { actual_start_sec } => {
-                                        seek_base_sec = actual_start_sec;
-                                        audible_onset_base_sec = actual_start_sec;
-                                        played_src_frames = 0.0;
-                                        pending_seek_align = None;
-                                    }
-                                    SeekSampleAlignAction::DiscardEntireSample => {
-                                        seek_base_sec = sample_start_sec.max(0.0);
-                                        audible_onset_base_sec = seek_base_sec;
-                                        played_src_frames = 0.0;
-                                        pending_seek_align = None;
-                                    }
-                                }
-                            }
-                            if align_keeps_clock && pending_seek_align.is_none() {
-                                (seek_base_sec, audible_onset_base_sec, played_src_frames) =
-                                    clock_before;
-                                align_keeps_clock = false;
-                            }
-                            if discarded_preroll {
-                                empty_reads = 0;
-                                consecutive_stream_ticks = 0;
-                                continue;
-                            }
-                            if !first_audio_pts_captured && frames > start_frame {
-                                record_first_audio_pts(gen, sample_start_sec.max(0.0));
-                                first_audio_pts_captured = true;
-                            }
-                            if downmix.channels != src_ch {
-                                downmix = StereoDownmix::new(src_ch, reader.src_ch_positions());
-                            }
-                            for f in start_frame..frames {
-                                let Some(lr) =
-                                    stereo_frame(&ogg_pcm_buf, f * src_ch, src_ch, &downmix)
-                                else {
-                                    break;
-                                };
-                                pcm_stereo.push_back(lr);
-                            }
-                            if pcm_stereo.len() > before_len {
-                                empty_reads = 0;
-                                consecutive_stream_ticks = 0;
-                                if force_rebind {
-                                    break;
-                                }
-                            }
-                            continue;
-                        }
-                        Err(err_str) => {
-                            if stop.load(Ordering::Acquire)
-                                || PLAY_SESSION_GEN.load(Ordering::Acquire) != gen
-                            {
-                                break;
-                            }
-                            if read_recovery.allow(Instant::now()) {
-                                mark_live_audio_clock_uncalibrated(gen);
-                                need_resume_wake = true;
-                                let at = match pending_seek_align {
-                                    Some((target, ..)) => target,
-                                    None => {
-                                        align_keeps_clock = true;
-                                        seek_base_sec
-                                            + (played_src_frames + pcm_stereo.len() as f64)
-                                                / f64::from(src_sr.max(1))
-                                    }
-                                };
-                                reader = reopen_reader_at(source_url_or_path, stream, at)
-                                    .map_err(|e| {
-                                        format!("OGG 音频流读取中断且恢复失败: {err_str} ({e})")
-                                    })?
-                                    .reader;
-                                pending_seek_align = Some((at, false, 0));
-                                empty_reads = 0;
-                                continue;
-                            }
-                            return Err(err_str.into());
-                        }
-                    }
+                // What is decoded already is played before anything is waited for.
+                if client_running
+                    && !rate_active
+                    && pending_seek_align.is_none()
+                    && !reader.is_ready()
+                    && clamp_wasapi_write_avail(u32::MAX, pcm_stereo.len(), step_src_per_out, false)
+                        >= 64
+                {
+                    break;
                 }
-                let mf_reader = match reader {
-                    AudioSourceReader::MediaFoundation(ref r) => r,
-                    AudioSourceReader::OggBuiltIn(_) | AudioSourceReader::WavBuiltIn(_) => unreachable!(),
-                };
-                let mut flags = 0u32;
-                let mut sample_ts_100ns: i64 = -1;
-                let mut sample_opt = None;
+                let before_len = pcm_stereo.len();
                 let read_started = Instant::now();
-                let read_res = mf_reader.ReadSample(
-                    MF_SOURCE_READER_FIRST_AUDIO_STREAM.0 as u32,
-                    0,
-                    None,
-                    Some(&mut flags),
-                    Some(&mut sample_ts_100ns),
-                    Some(&mut sample_opt),
-                );
+                let read_res = match read_ahead_err.take() {
+                    Some(e) => Some(Err(e)),
+                    None => reader.read(&mut read_buf, || {
+                        !stop.load(Ordering::Acquire)
+                            && PLAY_SESSION_GEN.load(Ordering::Acquire) == gen
+                            && (need_initial_paused_preroll
+                                || !NATIVE_PAUSED.load(Ordering::Acquire))
+                            && !PENDING_SEEK_ARMED.load(Ordering::Acquire)
+                    }),
+                };
                 if !refill_stall_marked
                     && client_running
                     && !need_initial_paused_preroll
@@ -9345,139 +9295,36 @@ fn render_audio_source_pass(
                     mark_live_audio_clock_uncalibrated(gen);
                     need_resume_wake = true;
                 }
-                let fatal_read_err: Option<(u32, String)> = match read_res {
-                    Err(e) => {
-                        if stop.load(Ordering::Acquire)
-                            || PLAY_SESSION_GEN.load(Ordering::Acquire) != gen
-                        {
-                            break;
-                        }
-                        Some((e.code().0 as u32, e.to_string()))
-                    }
-                    Ok(()) => match classify_mf_read_flags(flags) {
-                        MfReadFlagAction::Error => {
-                            Some((0, "MF_SOURCE_READERF_ERROR".to_string()))
-                        }
-                        MfReadFlagAction::EndOfStream => {
-                            eof = true;
-                            break;
-                        }
-                        MfReadFlagAction::MediaTypeChanged => {
-                            let mut re_out_type = mf_reader
-                                .GetCurrentMediaType(MF_SOURCE_READER_FIRST_AUDIO_STREAM.0 as u32)
-                                .ok();
-                            if let Some(ref cur_ty) = re_out_type {
-                                if cur_ty.GetGUID(&MF_MT_SUBTYPE).ok() != Some(MFAudioFormat_Float)
-                                {
-                                    if let Ok(req_ty) = MFCreateMediaType() {
-                                        let _ = req_ty.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Audio);
-                                        let _ = req_ty.SetGUID(&MF_MT_SUBTYPE, &MFAudioFormat_Float);
-                                        if mf_reader
-                                            .SetCurrentMediaType(
-                                                MF_SOURCE_READER_FIRST_AUDIO_STREAM.0 as u32,
-                                                None,
-                                                &req_ty,
-                                            )
-                                            .is_ok()
-                                        {
-                                            re_out_type = mf_reader
-                                                .GetCurrentMediaType(
-                                                    MF_SOURCE_READER_FIRST_AUDIO_STREAM.0 as u32,
-                                                )
-                                                .ok();
-                                        }
-                                    }
-                                }
-                            }
-                            if let Some(ref cur_ty) = re_out_type {
-                                let new_ch = cur_ty
-                                    .GetUINT32(&MF_MT_AUDIO_NUM_CHANNELS)
-                                    .unwrap_or(src_ch as u32)
-                                    .max(1) as usize;
-                                let new_sr = cur_ty
-                                    .GetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND)
-                                    .unwrap_or(src_sr)
-                                    .max(8000);
-                                if new_sr != src_sr || new_ch != src_ch {
-                                    let cur_padding = wasapi
-                                        .as_ref()
-                                        .and_then(|s| s.client.GetCurrentPadding().ok())
-                                        .unwrap_or(0);
-                                    seek_base_sec = compute_audible_position_sec(
-                                        seek_base_sec,
-                                        played_src_frames,
-                                        cur_padding,
-                                        step_src_per_out,
-                                        src_sr,
-                                    );
-                                    played_src_frames = 0.0;
-                                    pcm_stereo.clear();
-                                    resampler.reset();
-                                    src_sr = new_sr;
-                                    src_ch = new_ch;
-                                    if let Some(ref s) = wasapi {
-                                        step_src_per_out = (src_sr as f64) / (s.out_sr as f64);
-                                        resampler.reconfigure(src_sr, s.out_sr);
-                                    }
-                                    force_rebind = true;
-                                }
-                            }
-                            if sample_opt.is_none() {
-                                if force_rebind {
-                                    break;
-                                }
-                                continue;
-                            }
-                            None
-                        }
-                        MfReadFlagAction::StreamTick => {
-                            if sample_opt.is_none() {
-                                consecutive_stream_ticks += 1;
-                                if consecutive_stream_ticks >= MAX_CONSECUTIVE_STREAM_TICKS {
-                                    return Err(
-                                        "音频流持续空帧（STREAMTICK），已中止当前解码"
-                                            .to_string()
-                                            .into(),
-                                    );
-                                }
-                                continue;
-                            }
-                            None
-                        }
-                        MfReadFlagAction::Data => None,
-                    },
+                let Some(read_res) = read_res else {
+                    // The checks above say why.
+                    continue;
                 };
-
-                if let Some((hr_u32, err_str)) = fatal_read_err {
-                    if read_recovery.allow(Instant::now()) {
-                        mark_live_audio_clock_uncalibrated(gen);
-                        need_resume_wake = true;
-                        let at = match pending_seek_align {
-                            Some((target, ..)) => target,
-                            None => {
-                                align_keeps_clock = true;
-                                seek_base_sec
-                                    + (played_src_frames + pcm_stereo.len() as f64)
-                                        / f64::from(src_sr.max(1))
-                            }
-                        };
-                        crate::logger::warn(
-                            "native_player",
-                            &format!(
-                                "MF ReadSample error ({err_str}) at {at:.2}s; attempting clean reader recovery"
-                            ),
-                        );
-                        let reopened = reopen_reader_at(source_url_or_path, stream, at)
-                            .map_err(|e| format!("音频流读取中断且恢复失败: {err_str} ({e})"))?;
-                        reader = reopened.reader;
-                        pending_seek_align = Some((at, false, 0));
-                        if reopened.src_sr != src_sr || reopened.src_ch != src_ch {
-                            seek_base_sec = at;
-                            align_keeps_clock = false;
+                match read_res {
+                    Ok(crate::ogg_decoder::OggReadChunk::EndOfStream) => {
+                        eof = true;
+                        break;
+                    }
+                    Ok(crate::ogg_decoder::OggReadChunk::FormatChanged {
+                        src_sr: new_sr,
+                        src_ch: new_ch,
+                    }) => {
+                        if new_sr != src_sr || new_ch != src_ch {
+                            let cur_padding = wasapi
+                                .as_ref()
+                                .and_then(|s| s.client.GetCurrentPadding().ok())
+                                .unwrap_or(0);
+                            seek_base_sec = compute_audible_position_sec(
+                                seek_base_sec,
+                                played_src_frames,
+                                cur_padding,
+                                step_src_per_out,
+                                src_sr,
+                            );
                             played_src_frames = 0.0;
                             pcm_stereo.clear();
-                            src_sr = reopened.src_sr;
-                            src_ch = reopened.src_ch;
+                            resampler.reset();
+                            src_sr = new_sr;
+                            src_ch = new_ch;
                             if let Some(ref s) = wasapi {
                                 step_src_per_out = (src_sr as f64) / (s.out_sr as f64);
                                 resampler.reconfigure(src_sr, s.out_sr);
@@ -9485,173 +9332,165 @@ fn render_audio_source_pass(
                             force_rebind = true;
                             break;
                         }
-                        empty_reads = 0;
-                        consecutive_stream_ticks = 0;
                         continue;
                     }
-                    return Err(format_mf_decode_error(
-                        source_url_or_path,
-                        stream,
-                        hr_u32,
-                        "音频流读取中断",
-                        &err_str,
-                    )
-                    .into());
-                }
-
-                let before_len = pcm_stereo.len();
-                let Some(sample) = sample_opt else {
-                    empty_reads += 1;
-                    if empty_reads >= MAX_CONSECUTIVE_EMPTY_READS {
-                        return Err("音频流解码无进展，已中止当前解码以避免卡死".to_string().into());
-                    }
-                    continue;
-                };
-                let Ok(buf) = sample.ConvertToContiguousBuffer() else {
-                    empty_reads += 1;
-                    if empty_reads >= MAX_CONSECUTIVE_EMPTY_READS {
-                        return Err("音频流解码无进展，已中止当前解码以避免卡死".to_string().into());
-                    }
-                    continue;
-                };
-                let mut ptr: *mut u8 = std::ptr::null_mut();
-                let mut cur_len = 0u32;
-                let mut discarded_preroll = false;
-                let mut reopened_for_seek_drift = false;
-                if buf.Lock(&mut ptr, None, Some(&mut cur_len)).is_ok() && !ptr.is_null() {
-                    let floats = std::slice::from_raw_parts(ptr as *const f32, cur_len as usize / 4);
-                    let frames = floats.len() / src_ch;
-                    let mut start_frame = 0usize;
-
-                    let clock_before =
-                        (seek_base_sec, audible_onset_base_sec, played_src_frames);
-                    if let Some((target_sec, allow_reopen_retry, discarded_cnt)) =
-                        pending_seek_align
-                    {
-                        let sample_start_sec = if sample_ts_100ns >= 0 {
-                            (sample_ts_100ns as f64) / TICKS_PER_SEC
-                        } else {
-                            -1.0
-                        };
-                        if allow_reopen_retry
-                            && sample_start_sec >= 0.0
-                            && (sample_start_sec - target_sec).abs() > 0.75
-                        {
-                            // Mid-track MF seek landed far from requested target on a local file:
-                            // reopen a fresh reader once (just like start-of-track seek) before trimming!
-                            let _ = buf.Unlock();
-                            if let Ok(mut reopened) =
-                                open_mf_source_reader(source_url_or_path, stream)
-                            {
-                                if reopened.reader.seek_to(target_sec).is_ok() {
-                                    if reopened.src_sr != src_sr || reopened.src_ch != src_ch {
-                                        src_sr = reopened.src_sr;
-                                        src_ch = reopened.src_ch;
-                                        if let Some(ref s) = wasapi {
-                                            step_src_per_out = (src_sr as f64) / (s.out_sr as f64);
-                                            resampler.reconfigure(src_sr, s.out_sr);
-                                        }
-                                        force_rebind = true;
-                                    }
-                                    reader = reopened.reader;
-                                    pending_seek_align = Some((target_sec, false, 0));
-                                    reopened_for_seek_drift = true;
-                                } else {
-                                    pending_seek_align = Some((target_sec, false, discarded_cnt));
-                                }
-                            } else {
-                                pending_seek_align = Some((target_sec, false, discarded_cnt));
+                    Ok(crate::ogg_decoder::OggReadChunk::Data {
+                        frames,
+                        src_sr: buf_sr,
+                        src_ch: buf_ch,
+                        sample_start_sec,
+                    }) => {
+                        if buf_sr != src_sr || buf_ch != src_ch {
+                            src_sr = buf_sr;
+                            src_ch = buf_ch;
+                            if let Some(ref s) = wasapi {
+                                step_src_per_out = (src_sr as f64) / (s.out_sr as f64);
+                                resampler.reconfigure(src_sr, s.out_sr);
                             }
-                            if reopened_for_seek_drift {
-                                empty_reads = 0;
-                                consecutive_stream_ticks = 0;
+                            force_rebind = true;
+                        }
+                        let mut start_frame = 0usize;
+                        let mut discarded_preroll = false;
+                        let clock_before =
+                            (seek_base_sec, audible_onset_base_sec, played_src_frames);
+                        if let Some((target_sec, allow_reopen_retry, discarded_cnt)) =
+                            pending_seek_align
+                        {
+                            if allow_reopen_retry
+                                && sample_start_sec >= 0.0
+                                && (sample_start_sec - target_sec).abs() > 0.75
+                            {
+                                // Mid-track MF seek landed far from the requested target on a local
+                                // file: reopen a fresh reader once before trimming.
+                                pending_seek_align = Some((target_sec, false, 0));
+                                if let Ok(mut reopened) =
+                                    open_mf_source_reader(source_url_or_path, stream)
+                                {
+                                    if reopened.reader.seek_to(target_sec).is_ok() {
+                                        if reopened.src_sr != src_sr || reopened.src_ch != src_ch {
+                                            src_sr = reopened.src_sr;
+                                            src_ch = reopened.src_ch;
+                                            if let Some(ref s) = wasapi {
+                                                step_src_per_out =
+                                                    (src_sr as f64) / (s.out_sr as f64);
+                                                resampler.reconfigure(src_sr, s.out_sr);
+                                            }
+                                            force_rebind = true;
+                                        }
+                                        reader = reopened.reader;
+                                    }
+                                }
                                 continue;
                             }
-                            // Re-lock not needed since we'll fall back on next read
-                            empty_reads = 0;
+                            match plan_seek_sample_alignment(
+                                target_sec,
+                                sample_start_sec,
+                                frames,
+                                src_sr,
+                            ) {
+                                SeekSampleAlignAction::DiscardEntireSample
+                                    if discarded_cnt < MAX_SEEK_PREROLL_SAMPLES =>
+                                {
+                                    pending_seek_align =
+                                        Some((target_sec, false, discarded_cnt + 1));
+                                    discarded_preroll = true;
+                                }
+                                SeekSampleAlignAction::TrimAndAnchor {
+                                    skip_frames,
+                                    actual_start_sec,
+                                } => {
+                                    start_frame = skip_frames;
+                                    seek_base_sec = actual_start_sec;
+                                    audible_onset_base_sec = actual_start_sec;
+                                    played_src_frames = 0.0;
+                                    pending_seek_align = None;
+                                }
+                                SeekSampleAlignAction::AnchorDirectly { actual_start_sec } => {
+                                    seek_base_sec = actual_start_sec;
+                                    audible_onset_base_sec = actual_start_sec;
+                                    played_src_frames = 0.0;
+                                    pending_seek_align = None;
+                                }
+                                SeekSampleAlignAction::DiscardEntireSample => {
+                                    seek_base_sec = sample_start_sec.max(0.0);
+                                    audible_onset_base_sec = seek_base_sec;
+                                    played_src_frames = 0.0;
+                                    pending_seek_align = None;
+                                }
+                            }
+                        }
+                        if align_keeps_clock && pending_seek_align.is_none() {
+                            (seek_base_sec, audible_onset_base_sec, played_src_frames) =
+                                clock_before;
+                            align_keeps_clock = false;
+                        }
+                        if discarded_preroll {
                             continue;
                         }
-
-                        match plan_seek_sample_alignment(
-                            target_sec,
-                            sample_start_sec,
-                            frames,
-                            src_sr,
-                        ) {
-                            SeekSampleAlignAction::DiscardEntireSample
-                                if discarded_cnt < MAX_SEEK_PREROLL_SAMPLES =>
-                            {
-                                pending_seek_align =
-                                    Some((target_sec, false, discarded_cnt + 1));
-                                discarded_preroll = true;
-                            }
-                            SeekSampleAlignAction::TrimAndAnchor {
-                                skip_frames,
-                                actual_start_sec,
-                            } => {
-                                start_frame = skip_frames;
-                                seek_base_sec = actual_start_sec;
-                                audible_onset_base_sec = actual_start_sec;
-                                played_src_frames = 0.0;
-                                pending_seek_align = None;
-                            }
-                            SeekSampleAlignAction::AnchorDirectly { actual_start_sec } => {
-                                seek_base_sec = actual_start_sec;
-                                audible_onset_base_sec = actual_start_sec;
-                                played_src_frames = 0.0;
-                                pending_seek_align = None;
-                            }
-                            SeekSampleAlignAction::DiscardEntireSample => {
-                                seek_base_sec = sample_start_sec.max(0.0);
-                                audible_onset_base_sec = seek_base_sec;
-                                played_src_frames = 0.0;
-                                pending_seek_align = None;
-                            }
-                        }
-                    }
-
-                    if align_keeps_clock && pending_seek_align.is_none() {
-                        (seek_base_sec, audible_onset_base_sec, played_src_frames) = clock_before;
-                        align_keeps_clock = false;
-                    }
-                    if !discarded_preroll {
                         if !first_audio_pts_captured && frames > start_frame {
-                            let first_pts = if sample_ts_100ns >= 0 {
-                                (sample_ts_100ns as f64) / TICKS_PER_SEC
-                            } else {
-                                0.0
-                            };
-                            record_first_audio_pts(gen, first_pts);
+                            record_first_audio_pts(gen, sample_start_sec.max(0.0));
                             first_audio_pts_captured = true;
                         }
                         if downmix.channels != src_ch {
-                            downmix = StereoDownmix::new(src_ch, &[]);
+                            downmix = StereoDownmix::new(src_ch, reader.ch_positions());
                         }
                         for f in start_frame..frames {
-                            let Some(lr) = stereo_frame(floats, f * src_ch, src_ch, &downmix)
+                            let Some(lr) =
+                                stereo_frame(&read_buf, f * src_ch, src_ch, &downmix)
                             else {
                                 break;
                             };
                             pcm_stereo.push_back(lr);
                         }
+                        if force_rebind && pcm_stereo.len() > before_len {
+                            break;
+                        }
                     }
-                    let _ = buf.Unlock();
-                }
-                if discarded_preroll {
-                    empty_reads = 0;
-                    consecutive_stream_ticks = 0;
-                    continue;
-                }
-                if pcm_stereo.len() > before_len {
-                    empty_reads = 0;
-                    consecutive_stream_ticks = 0;
-                    if force_rebind {
-                        break;
-                    }
-                } else {
-                    empty_reads += 1;
-                    if empty_reads >= MAX_CONSECUTIVE_EMPTY_READS {
-                        return Err("音频流解码无进展，已中止当前解码以避免卡死".to_string().into());
+                    Err(err_str) => {
+                        if stop.load(Ordering::Acquire)
+                            || PLAY_SESSION_GEN.load(Ordering::Acquire) != gen
+                        {
+                            break;
+                        }
+                        if read_recovery.allow(Instant::now()) {
+                            mark_live_audio_clock_uncalibrated(gen);
+                            need_resume_wake = true;
+                            let at = match pending_seek_align {
+                                Some((target, ..)) => target,
+                                None => {
+                                    align_keeps_clock = true;
+                                    seek_base_sec
+                                        + (played_src_frames + pcm_stereo.len() as f64)
+                                            / f64::from(src_sr.max(1))
+                                }
+                            };
+                            crate::logger::warn(
+                                "native_player",
+                                &format!("{err_str} at {at:.2}s; reopening the source"),
+                            );
+                            let reopened = reopen_reader_at(source_url_or_path, stream, at)
+                                .map_err(|e| {
+                                    format!("音频流读取中断且恢复失败: {err_str} ({e})")
+                                })?;
+                            reader = reopened.reader;
+                            pending_seek_align = Some((at, false, 0));
+                            if reopened.src_sr != src_sr || reopened.src_ch != src_ch {
+                                seek_base_sec = at;
+                                align_keeps_clock = false;
+                                played_src_frames = 0.0;
+                                pcm_stereo.clear();
+                                src_sr = reopened.src_sr;
+                                src_ch = reopened.src_ch;
+                                if let Some(ref s) = wasapi {
+                                    step_src_per_out = (src_sr as f64) / (s.out_sr as f64);
+                                    resampler.reconfigure(src_sr, s.out_sr);
+                                }
+                                force_rebind = true;
+                                break;
+                            }
+                            continue;
+                        }
+                        return Err(err_str.into());
                     }
                 }
             }
@@ -9857,7 +9696,8 @@ fn render_audio_source_pass(
             let eff_step = step_src_per_out * cur_rate;
             let avail = if rate_active {
                 let want_stretched =
-                    ((raw_avail as f64) * step_src_per_out).ceil() as usize + SINC_TAPS * 2;
+                    ((raw_avail as f64) * step_src_per_out).ceil() as usize
+                        + sinc_half(step_src_per_out) * 4;
                 tempo_ola.refill(&mut pcm_stereo, cur_rate, want_stretched, eof);
                 clamp_wasapi_write_avail(raw_avail, tempo_ola.out_q.len(), step_src_per_out, eof)
             } else {
@@ -9882,96 +9722,106 @@ fn render_audio_source_pass(
                 }
                 // Hardware WASAPI ring is full: opportunistically top up `pcm_stereo` toward 0.50s
                 // in small steps (checking pause/seek/stop between packets) before sleeping!
-                if !eof && pcm_stereo.len() < refill_target && pending_seek_align.is_none() {
-                    if reader.is_builtin() {
-                        for _ in 0..4 {
-                            if pcm_stereo.len() >= refill_target
-                                || stop.load(Ordering::Acquire)
-                                || PLAY_SESSION_GEN.load(Ordering::Acquire) != gen
-                                || NATIVE_PAUSED.load(Ordering::Acquire)
-                                || PENDING_SEEK_ARMED.load(Ordering::Acquire)
-                            {
-                                break;
-                            }
-                            match reader.read_builtin_f32(&mut ogg_pcm_buf) {
-                                Ok(crate::ogg_decoder::OggReadChunk::EndOfStream) => {
-                                    eof = true;
-                                    break;
-                                }
-                                Ok(crate::ogg_decoder::OggReadChunk::Data {
-                                    frames,
-                                    src_sr: buf_sr,
-                                    src_ch: buf_ch,
-                                    ..
-                                }) => {
-                                    if buf_sr != src_sr || buf_ch != src_ch {
-                                        src_sr = buf_sr;
-                                        src_ch = buf_ch;
-                                        step_src_per_out = (src_sr as f64) / (s.out_sr as f64);
-                                        resampler.reconfigure(src_sr, s.out_sr);
-                                        force_rebind = true;
-                                        break;
-                                    }
-                                    if downmix.channels != src_ch {
-                                        downmix = StereoDownmix::new(src_ch, reader.src_ch_positions());
-                                    }
-                                    for f in 0..frames {
-                                        let Some(lr) = stereo_frame(
-                                            &ogg_pcm_buf,
-                                            f * src_ch,
-                                            src_ch,
-                                            &downmix,
-                                        ) else {
-                                            break;
-                                        };
-                                        pcm_stereo.push_back(lr);
-                                    }
-                                }
-                                Ok(crate::ogg_decoder::OggReadChunk::FormatChanged {
-                                    src_sr: new_sr,
-                                    src_ch: new_ch,
-                                }) => {
-                                    if new_sr != src_sr || new_ch != src_ch {
-                                        let cur_padding =
-                                            s.client.GetCurrentPadding().unwrap_or(0);
-                                        seek_base_sec = compute_audible_position_sec(
-                                            seek_base_sec,
-                                            played_src_frames,
-                                            cur_padding,
-                                            step_src_per_out,
-                                            src_sr,
-                                        );
-                                        played_src_frames = 0.0;
-                                        pcm_stereo.clear();
-                                        resampler.reset();
-                                        src_sr = new_sr;
-                                        src_ch = new_ch;
-                                        step_src_per_out = (src_sr as f64) / (s.out_sr as f64);
-                                        resampler.reconfigure(src_sr, s.out_sr);
-                                        force_rebind = true;
-                                    }
-                                    break;
-                                }
-                                Err(_) => break,
-                            }
-                        }
-                        if force_rebind {
-                            continue;
-                        }
-                        if stop.load(Ordering::Acquire)
+                if !eof
+                    && pcm_stereo.len() < refill_target
+                    && pending_seek_align.is_none()
+                    && read_ahead_err.is_none()
+                {
+                    for _ in 0..4 {
+                        if pcm_stereo.len() >= refill_target
+                            || stop.load(Ordering::Acquire)
                             || PLAY_SESSION_GEN.load(Ordering::Acquire) != gen
                             || NATIVE_PAUSED.load(Ordering::Acquire)
                             || PENDING_SEEK_ARMED.load(Ordering::Acquire)
                         {
-                            continue;
+                            break;
                         }
-                        // Re-check hardware padding right after opportunistic top-up; avoid sleeping
-                        // if WASAPI drained while we decoded.
-                        if let Ok(new_pad) = s.client.GetCurrentPadding() {
-                            if s.buf_frames.saturating_sub(new_pad) >= 64 {
-                                drain_stall_since = None;
-                                continue;
+                        // Whatever is not there yet is waited for below, with the device.
+                        let Some(chunk) = reader.read(&mut read_buf, || false)
+                        else {
+                            break;
+                        };
+                        match chunk {
+                            Ok(crate::ogg_decoder::OggReadChunk::EndOfStream) => {
+                                eof = true;
+                                break;
                             }
+                            Ok(crate::ogg_decoder::OggReadChunk::Data {
+                                frames,
+                                src_sr: buf_sr,
+                                src_ch: buf_ch,
+                                ..
+                            }) => {
+                                if buf_sr != src_sr || buf_ch != src_ch {
+                                    src_sr = buf_sr;
+                                    src_ch = buf_ch;
+                                    step_src_per_out = (src_sr as f64) / (s.out_sr as f64);
+                                    resampler.reconfigure(src_sr, s.out_sr);
+                                    force_rebind = true;
+                                    break;
+                                }
+                                if downmix.channels != src_ch {
+                                    downmix = StereoDownmix::new(src_ch, reader.ch_positions());
+                                }
+                                for f in 0..frames {
+                                    let Some(lr) = stereo_frame(
+                                        &read_buf,
+                                        f * src_ch,
+                                        src_ch,
+                                        &downmix,
+                                    ) else {
+                                        break;
+                                    };
+                                    pcm_stereo.push_back(lr);
+                                }
+                            }
+                            Ok(crate::ogg_decoder::OggReadChunk::FormatChanged {
+                                src_sr: new_sr,
+                                src_ch: new_ch,
+                            }) => {
+                                if new_sr != src_sr || new_ch != src_ch {
+                                    let cur_padding =
+                                        s.client.GetCurrentPadding().unwrap_or(0);
+                                    seek_base_sec = compute_audible_position_sec(
+                                        seek_base_sec,
+                                        played_src_frames,
+                                        cur_padding,
+                                        step_src_per_out,
+                                        src_sr,
+                                    );
+                                    played_src_frames = 0.0;
+                                    pcm_stereo.clear();
+                                    resampler.reset();
+                                    src_sr = new_sr;
+                                    src_ch = new_ch;
+                                    step_src_per_out = (src_sr as f64) / (s.out_sr as f64);
+                                    resampler.reconfigure(src_sr, s.out_sr);
+                                    force_rebind = true;
+                                }
+                                break;
+                            }
+                            Err(e) => {
+                                read_ahead_err = Some(e);
+                                break;
+                            }
+                        }
+                    }
+                    if force_rebind {
+                        continue;
+                    }
+                    if stop.load(Ordering::Acquire)
+                        || PLAY_SESSION_GEN.load(Ordering::Acquire) != gen
+                        || NATIVE_PAUSED.load(Ordering::Acquire)
+                        || PENDING_SEEK_ARMED.load(Ordering::Acquire)
+                    {
+                        continue;
+                    }
+                    // Re-check hardware padding right after opportunistic top-up; avoid sleeping
+                    // if WASAPI drained while we decoded.
+                    if let Ok(new_pad) = s.client.GetCurrentPadding() {
+                        if s.buf_frames.saturating_sub(new_pad) >= 64 {
+                            drain_stall_since = None;
+                            continue;
                         }
                     }
                 }
@@ -10887,6 +10737,99 @@ mod tests {
         let asked = asked.lock().unwrap().clone();
         assert_eq!(asked.len(), 2);
         assert_eq!(asked[1].0, 100_000, "only the missing tail is asked for again");
+        proxy.shutdown();
+    }
+
+    #[test]
+    fn range_proxy_finishes_a_download_that_broke_off_on_a_server_without_ranges() {
+        let payload: Vec<u8> = (0..900_000u32).map(|i| (i * 31 % 251) as u8).collect();
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let url = format!("http://{}/a.flac", listener.local_addr().unwrap());
+        let whole = payload.clone();
+        let server = thread::spawn(move || {
+            // Always from the start; the first two replies break off.
+            for sent in [300_000, 100_000, whole.len()] {
+                let (mut sock, _) = listener.accept().expect("accept");
+                let _ = sock.read(&mut [0u8; 4096]);
+                let head = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    whole.len()
+                );
+                let _ = sock.write_all(head.as_bytes());
+                let _ = sock.write_all(&whole[..sent]);
+            }
+        });
+        let mut proxy = RangeProxyServer::start_ex(
+            ResolvedAudioStream { url, file_ext: "flac".into(), ..Default::default() },
+            None,
+            None,
+        )
+        .expect("proxy");
+        assert!(read_all_through_proxy(&proxy) == payload);
+        server.join().unwrap();
+        proxy.shutdown();
+    }
+
+    #[test]
+    fn range_proxy_goes_on_with_a_new_address_when_the_old_one_is_refused() {
+        let payload: Vec<u8> = (0..2_500_000u32).map(|i| (i * 31 % 251) as u8).collect();
+        let len = payload.len();
+        let stream = |url: String, quality_label: &str| ResolvedAudioStream {
+            url,
+            file_ext: "flac".into(),
+            quality_label: quality_label.into(),
+            ..Default::default()
+        };
+        // Good for the first block only.
+        let old = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let old_url = format!("http://{}/a.flac", old.local_addr().unwrap());
+        let refusals = Arc::new(AtomicUsize::new(0));
+        let refused = Arc::clone(&refusals);
+        thread::spawn(move || {
+            for conn in old.incoming() {
+                let Ok(mut sock) = conn else { break };
+                let _ = sock.read(&mut [0u8; 4096]);
+                refused.fetch_add(1, Ordering::AcqRel);
+                let _ = sock.write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            }
+        });
+        let (new_url, _) =
+            spawn_flaky_upstream(payload.clone(), move |_, start, end| (end - start + 1, len));
+        let lookups = Arc::new(AtomicUsize::new(0));
+        let counted = Arc::clone(&lookups);
+        let found = [stream(new_url.clone(), "Hi-Res"), stream(new_url, "Standard")];
+        set_stream_renew_callback(Arc::new(move |tag, track| {
+            counted.fetch_add(1, Ordering::AcqRel);
+            assert_eq!(tag, "netease");
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            let _ = tx.send(found[usize::from(track.id != "ne:1")].clone());
+            rx
+        }));
+        let song = |id: &str| AgentTrackInput { id: id.into(), ..Default::default() };
+        let head = &payload[..RANGE_PROXY_BLOCK_BYTES as usize];
+        let start = |id: &str| {
+            let seed = ProgressiveSeed::for_test(head.to_vec(), Some(len as u64));
+            let proxy =
+                RangeProxyServer::start_ex(stream(old_url.clone(), "Hi-Res"), None, Some(seed))
+                    .expect("proxy");
+            proxy.address.belongs_to("netease", Some(&song(id)));
+            proxy
+        };
+
+        let mut proxy = start("ne:1");
+        assert!(read_all_through_proxy(&proxy) == payload);
+        assert_eq!(lookups.load(Ordering::Acquire), 1, "one lookup for all refused requests");
+        proxy.shutdown();
+
+        // Another quality by now: its parts do not belong into this file.
+        let mut proxy = start("ne:2");
+        let mut src = crate::ogg_decoder::LoopbackHttpRangeMediaSource::open(&proxy.local_url)
+            .expect("open through the proxy");
+        let mut got = Vec::new();
+        assert!(src.read_to_end(&mut got).is_err());
+        assert!(got == head);
+        assert_eq!(lookups.load(Ordering::Acquire), 2);
+        assert!(refusals.load(Ordering::Acquire) >= 2);
         proxy.shutdown();
     }
 
@@ -12313,6 +12256,86 @@ mod tests {
     }
 
     #[test]
+    fn play_next_songs_keep_their_place_when_shuffle_changes() {
+        let song = |i: usize| AgentTrackInput {
+            id: format!("ne:{i}"),
+            name: format!("Song {i}"),
+            ..Default::default()
+        };
+        let ids = |g: &PlayerShared| -> Vec<String> { g.queue.iter().map(|t| t.id.clone()).collect() };
+        let order: Vec<AgentTrackInput> = (0..40).map(song).collect();
+        // 12 and 13 were put behind the current song 11.
+        let mut g = PlayerShared {
+            active: true,
+            queue: order.clone(),
+            queue_index: 11,
+            play_next_end: 14,
+            ..Default::default()
+        };
+        assert!(apply_shuffle_locked(&mut g, true, 77));
+        assert_eq!((g.queue_index, g.play_next_end), (0, 3));
+        assert_eq!(ids(&g)[..3], ["ne:11", "ne:12", "ne:13"]);
+        assert_ne!(ids(&g)[3..], (14..40).chain(0..11).map(|i| format!("ne:{i}")).collect::<Vec<_>>());
+        let mut all = ids(&g);
+        all.sort();
+        all.dedup();
+        assert_eq!(all.len(), 40);
+
+        assert!(apply_shuffle_locked(&mut g, false, 0));
+        assert_eq!((g.queue_index, g.play_next_end), (11, 14));
+        assert_eq!(g.queue, order);
+
+        go_to_queue_index_locked(&mut g, 12);
+        assert_eq!(g.play_next_end, 14, "song 13 still waits");
+        go_to_queue_index_locked(&mut g, 13);
+        assert_eq!(g.play_next_end, 0, "none waits any more");
+        go_to_queue_index_locked(&mut g, 0);
+        assert!(apply_shuffle_locked(&mut g, true, 5));
+        assert_ne!(ids(&g)[1..3], ["ne:1", "ne:2"]);
+    }
+
+    #[test]
+    fn play_next_songs_are_counted_through_queue_edits() {
+        // Current song 2; 3 and 4 wait.
+        assert_eq!(play_next_end_after(5, 1, QueueEdit::Remove(0)), 4);
+        assert_eq!(play_next_end_after(5, 2, QueueEdit::Remove(3)), 4);
+        assert_eq!(play_next_end_after(5, 2, QueueEdit::Remove(7)), 5);
+        assert_eq!(play_next_end_after(5, 2, QueueEdit::Move { from: 8, to: 3 }), 6);
+        assert_eq!(play_next_end_after(5, 2, QueueEdit::Move { from: 4, to: 3 }), 5);
+        assert_eq!(play_next_end_after(5, 2, QueueEdit::Move { from: 3, to: 9 }), 4);
+        assert_eq!(play_next_end_after(5, 2, QueueEdit::Move { from: 8, to: 6 }), 5);
+        assert_eq!(play_next_end_after(5, 2, QueueEdit::ClearUpcoming), 0);
+    }
+
+    #[test]
+    fn play_after_a_failure_fetches_the_song_again_unless_it_is_the_users_own_file() {
+        let cache = Path::new(r"C:\cache");
+        let local = |path: &str| ActiveSourceSpec::LocalFile {
+            path: PathBuf::from(path),
+            stream: ResolvedAudioStream::default(),
+            cached_header: (0, Vec::new(), 0),
+        };
+        let streamed = ActiveSourceSpec::RangeStream {
+            stream: ResolvedAudioStream::default(),
+            write_through_key: None,
+        };
+        for (source, kept, damaged) in [
+            (streamed, false, None),
+            (local(r"C:\cache\trk_1.flac"), false, Some(r"C:\cache\trk_1.flac")),
+            (local(r"C:\Music\a.flac"), true, None),
+        ] {
+            let mut g = PlayerShared {
+                active: true,
+                queue: vec![AgentTrackInput::default()],
+                active_source: Some(source),
+                ..Default::default()
+            };
+            assert_eq!(forget_failed_download_locked(&mut g, cache), damaged.map(PathBuf::from));
+            assert_eq!(is_waiting_to_start_locked(&g), !kept);
+        }
+    }
+
+    #[test]
     fn repeat_mode_one_all_off_and_hot_shuffle_on_live_queue() {
         let mk = |id: &str, name: &str| AgentTrackInput {
             id: id.to_string(),
@@ -12624,6 +12647,41 @@ mod tests {
                 suppression > 85.0,
                 "ultrasonic image at {mirror_hz:.0} Hz must be suppressed > 85 dB below passband (pass={db_4k:.2} dB, img={db_img:.2} dB, supp={suppression:.2} dB)"
             );
+        }
+    }
+
+    #[test]
+    fn going_down_from_a_high_rate_keeps_the_treble_and_folds_nothing_back() {
+        use std::f64::consts::TAU;
+        const OUT: f64 = 48_000.0;
+        for src_sr in [88_200u32, 96_000, 176_400, 192_000, 384_000] {
+            // Level of a tone of `freq` at `heard`, both in Hz, after the conversion.
+            let level = |freq: f64, heard: f64| -> f64 {
+                let mut resampler = PolyphaseSincResampler::new(src_sr, OUT as u32);
+                let mut pcm: VecDeque<[f32; 2]> = (0..src_sr as usize / 4)
+                    .map(|n| [(TAU * freq * n as f64 / f64::from(src_sr)).sin() as f32; 2])
+                    .collect();
+                let mut played = 0.0;
+                let n = 9_600usize;
+                let (mut re, mut im, mut sum) = (0.0, 0.0, 0.0);
+                for i in 0..n + 480 {
+                    let x = f64::from(resampler.next_output(&mut pcm, &mut played)[0]);
+                    let Some(k) = i.checked_sub(480) else { continue };
+                    let w = 0.5 - 0.5 * (TAU * k as f64 / n as f64).cos();
+                    let (sin, cos) = (TAU * heard * i as f64 / OUT).sin_cos();
+                    (re, im, sum) = (re + x * w * cos, im + x * w * sin, sum + w);
+                }
+                assert!((played - (n + 480) as f64 * f64::from(src_sr) / OUT).abs() < 9.0);
+                20.0 * (2.0 * (re * re + im * im).sqrt() / sum).max(1e-9).log10()
+            };
+            for tone in [1_000.0, 16_000.0, 18_000.0] {
+                let db = level(tone, tone);
+                assert!(db.abs() < 0.1, "{src_sr}: {tone} Hz came out at {db:.2} dB");
+            }
+            for above in [30_000.0, 33_000.0, 40_000.0] {
+                let db = level(above, OUT - above);
+                assert!(db < -90.0, "{src_sr}: {above} Hz folded back at {db:.1} dB");
+            }
         }
     }
 

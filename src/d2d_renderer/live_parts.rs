@@ -281,6 +281,9 @@ impl D2DRenderer {
         };
         self.dc_flush_seq.set(self.dc_flush_seq.get().wrapping_add(1));
         if let Err(e) = shown {
+            if self.note_device_loss() {
+                return;
+            }
             crate::logger::warn("d2d", &format!("live tick error ({e:?}); recreating backbuffer"));
             let _ = self.recreate_backbuffer_target();
             return;

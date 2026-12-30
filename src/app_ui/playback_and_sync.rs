@@ -1334,14 +1334,11 @@ impl AppUi {
         let tx = self.tx.clone();
         let hwnd = self.wake_hwnd;
         self.rt.spawn(async move {
-            match am_api::add_to_library(&kind, &id, Some(utok), Some(sf)).await {
-                Ok(()) => {
-                    let _ = tx.send(AsyncMsg::AmLibraryItemAdded);
-                }
-                Err(e) => {
-                    let _ = tx.send(AsyncMsg::BannerError(e));
-                }
-            }
+            let msg = match am_api::add_to_library(&kind, &id, Some(utok), Some(sf)).await {
+                Ok(()) => AsyncMsg::AmLibraryItemAdded,
+                Err(e) => AsyncMsg::SongLikeFinished { track: id, liked: true, res: Err(e) },
+            };
+            let _ = tx.send(msg);
             Self::post_ui_wake(hwnd);
         });
     }
@@ -1401,15 +1398,8 @@ impl AppUi {
             let tx = self.tx.clone();
             let hwnd = self.wake_hwnd;
             self.rt.spawn(async move {
-                match netease_api::set_song_liked(&clean, next_liked, &cookie).await {
-                    Ok(()) => {
-                        let msg = if next_liked { "已喜欢" } else { "已取消喜欢" };
-                        let _ = tx.send(AsyncMsg::BannerNotice(msg.to_string()));
-                    }
-                    Err(e) => {
-                        let _ = tx.send(AsyncMsg::BannerError(e));
-                    }
-                }
+                let res = netease_api::set_song_liked(&clean, next_liked, &cookie).await;
+                let _ = tx.send(AsyncMsg::SongLikeFinished { track: clean, liked: next_liked, res });
                 Self::post_ui_wake(hwnd);
             });
             return;
@@ -1609,6 +1599,10 @@ impl AppUi {
         playlist_name: String,
         track: AgentTrackInput,
     ) {
+        let backend = Self::infer_backend_for_container_kind(
+            &playlist_kind,
+            self.settings.playback_backend,
+        );
         let ne_cookie = self.settings.netease_cookie.clone();
         let qq_cookie = self.settings.qq_cookie.clone();
         let bili_cookie = self.settings.bili_cookie.clone();
@@ -1672,6 +1666,8 @@ impl AppUi {
             match res {
                 Ok(()) => {
                     let _ = tx.send(AsyncMsg::TrackRemovedFromPlaylist {
+                        backend,
+                        playlist_kind,
                         playlist_id,
                         track_id,
                         playlist_name,
@@ -1909,6 +1905,20 @@ impl AppUi {
             });
             Self::post_ui_wake(hwnd);
         });
+    }
+
+    /// Opens files given on the command line. Unlike dropped ones, songs are only played and never
+    /// added to the Apple Music library.
+    pub fn open_files(&mut self, files: Vec<PathBuf>) {
+        let (songs, lyrics) = crate::classify_dropped_paths(files);
+        let (dirs, songs): (Vec<PathBuf>, Vec<PathBuf>) = songs.into_iter().partition(|p| p.is_dir());
+        self.handle_dropped_audio_files(dirs);
+        if !songs.is_empty() {
+            let _ = self.tx.send(AsyncMsg::LocalAudioFilesPicked(songs));
+            Self::post_ui_wake(self.wake_hwnd);
+        } else if let Some(lyrics) = lyrics {
+            let _ = self.import_lyrics_from_path(&lyrics);
+        }
     }
 
     pub fn find_pending_entry_key_for_track(&self, track: &AgentTrackInput) -> Option<String> {

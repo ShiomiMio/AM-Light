@@ -17,6 +17,15 @@ pub(in crate::d2d_renderer) struct AuroraCacheKey {
     crop_q: [i32; 4],
 }
 
+/// Shortest time between two bakes of the lyrics background (30 Hz). It runs from the end of a bake
+/// to the start of a later frame, so a full 33 ms would skip every second slot on a 60 Hz screen.
+pub(in crate::d2d_renderer) const LYRICS_BAKE_INTERVAL: std::time::Duration =
+    std::time::Duration::from_millis(29);
+
+/// Shortest time between two frames of a cover crossfade or of a shader backdrop. Screens up to
+/// 100 Hz get one per refresh, faster ones every second or third: soft, slow pictures gain nothing.
+const FAST_BAKE_INTERVAL: std::time::Duration = std::time::Duration::from_millis(9);
+
 /// Cover that colours the lyrics background.
 #[derive(Clone)]
 struct MeshCover {
@@ -47,6 +56,14 @@ impl MeshCoverFade {
             .clamp(0.0, 1.0);
         t * t * (3.0 - 2.0 * t)
     }
+
+    /// Lets go of the old cover once it no longer shows.
+    fn retire_finished(&mut self) {
+        if self.progress() >= 1.0 {
+            self.from = None;
+            self.started = None;
+        }
+    }
 }
 
 /// Detects pitch-black / uninitialized blank placeholder frames while preserving dark album art.
@@ -65,6 +82,18 @@ pub(in crate::d2d_renderer) struct LyricsBackdropTransition {
     pub(in crate::d2d_renderer) started: Option<std::time::Instant>,
     pub(in crate::d2d_renderer) waiting_ready: bool,
     pub(in crate::d2d_renderer) last_sig: Option<(LyricsBackdropStyle, LyricsAuroraPipeline, bool, bool)>,
+    shader_frame: Option<ShaderBackdropFrame>,
+    /// The page shows the plain colours because its shader is not compiled or loaded yet.
+    shader_pending: bool,
+}
+
+/// The shader backdrop frame the page drew last.
+struct ShaderBackdropFrame {
+    at: std::time::Instant,
+    /// [`crate::viz_shaders_gpu::VizShadersGpu::backdrop_seq`] after it was drawn.
+    seq: u64,
+    preset: crate::viz_shaders_gpu::CloudyBackdropPreset,
+    size: (f32, f32, f32),
 }
 
 impl LyricsBackdropTransition {
@@ -82,7 +111,7 @@ impl LyricsBackdropTransition {
     }
 
     pub(in crate::d2d_renderer) fn is_active(&self) -> bool {
-        self.waiting_ready || self.started.is_some()
+        self.waiting_ready || self.shader_pending || self.started.is_some()
     }
 }
 
@@ -111,6 +140,15 @@ fn aurora_effective_cover_luma(mean_luma: f32, p90_luma: f32) -> f32 {
     mean_luma.max(mean_luma * 0.45 + p90_luma * 0.55).clamp(0.0, 1.0)
 }
 
+/// Luminance the veil is set for while `prev` blends into the current cover at `t`. Leans toward
+/// the brighter cover so neither end of the blend is shown under too light a veil.
+fn blended_cover_luma(prev: Option<f32>, cur: f32, t: f32) -> f32 {
+    match prev {
+        Some(prev) if t < 1.0 => (prev + (cur - prev) * t).max(cur * 0.85),
+        _ => cur,
+    }
+}
+
 /// Extra dark veil over the lyrics background for bright covers, so white lyrics stay readable
 /// without an overexposed white flash on light/white album art.
 fn aurora_bright_veil(palette: &[Color; 4]) -> f32 {
@@ -120,6 +158,46 @@ fn aurora_bright_veil(palette: &[Color; 4]) -> f32 {
         .sum::<f32>()
         / 4.0;
     0.48 * aurora_bright_t(luma)
+}
+
+/// Covers for the lyrics page are 7.5 MB each on large monitors, so counting them is not enough.
+pub(in crate::d2d_renderer) const MAX_HERO_CACHE_BYTES: u64 = 64 * 1024 * 1024;
+
+/// Drops the longest unused covers until at most `max_len` with at most `max_bytes` are left.
+pub(in crate::d2d_renderer) fn trim_artwork_cache(
+    cache: &mut HashMap<String, CachedArtwork>,
+    max_len: usize,
+    max_bytes: u64,
+) {
+    let sizes = cache.iter().map(|(k, v)| (k, v.last_used.get(), v.gpu_bytes()));
+    for stem in artwork_over_budget(sizes, max_len, max_bytes) {
+        cache.remove(&stem);
+    }
+}
+
+/// `entries` are `(stem, last use, bytes)`.
+fn artwork_over_budget<'a>(
+    entries: impl Iterator<Item = (&'a String, u64, u64)>,
+    max_len: usize,
+    max_bytes: u64,
+) -> Vec<String> {
+    let mut entries: Vec<_> = entries.collect();
+    let mut bytes: u64 = entries.iter().map(|e| e.2).sum();
+    if entries.len() <= max_len && bytes <= max_bytes {
+        return Vec::new();
+    }
+    entries.sort_unstable_by_key(|e| e.1);
+    let mut left = entries.len();
+    let mut out = Vec::new();
+    for (stem, _, size) in entries {
+        if left <= max_len && bytes <= max_bytes {
+            break;
+        }
+        left -= 1;
+        bytes -= size;
+        out.push(stem.clone());
+    }
+    out
 }
 
 /// Fast 16×16 grid sampler computing `(mean_luma, p90_luma)` on raw decoded BGRA pixels.
@@ -161,6 +239,8 @@ struct AuroraOutputCache {
     bmp: ID2D1Bitmap1,
     w: u32,
     h: u32,
+    /// `false` for the D3D11 backdrop's output, which D2D may only read.
+    is_d2d_target: bool,
 }
 
 /// Encapsulated lossless 30 Hz output cache owned by the aurora/lyrics rendering subsystem.
@@ -243,7 +323,12 @@ impl AuroraOptState {
         h: u32,
         key: AuroraCacheKey,
     ) {
-        self.cache = Some(AuroraOutputCache { bmp, w, h });
+        self.cache = Some(AuroraOutputCache {
+            bmp,
+            w,
+            h,
+            is_d2d_target: false,
+        });
         self.cache_key = Some(key);
         self.cache_valid = true;
     }
@@ -348,7 +433,7 @@ impl D2DRenderer {
             .aurora_opt
             .cache
             .as_ref()
-            .is_some_and(|c| c.w == w && c.h == h)
+            .is_some_and(|c| c.is_d2d_target && c.w == w && c.h == h)
         {
             return true;
         }
@@ -369,7 +454,12 @@ impl D2DRenderer {
             .dc
             .CreateBitmap(D2D_SIZE_U { width: w, height: h }, None, 0, &props)
             .ok()
-            .map(|bmp| AuroraOutputCache { bmp, w, h });
+            .map(|bmp| AuroraOutputCache {
+                bmp,
+                w,
+                h,
+                is_d2d_target: true,
+            });
         self.gpu_staging_dirty = true;
         self.aurora_opt.cache.is_some()
     }
@@ -613,6 +703,7 @@ impl D2DRenderer {
         let sig = (style, self.lyrics_aurora_pipeline, free_blur, will_have_cover);
         if let Some(old_sig) = self.lyrics_backdrop_trans.last_sig {
             if old_sig != sig {
+                self.lyrics_backdrop_trans.shader_pending = false;
                 if style == LyricsBackdropStyle::ArtworkAurora {
                     self.mesh_last_bake_at = None;
                     self.mesh_last_fallback_bake_at = None;
@@ -639,9 +730,15 @@ impl D2DRenderer {
         let drew_mesh = if style.cloudy_preset().is_some() {
             if let Some(params) = cloudy_params {
                 let veil = cloudy_veil(style);
-                match self.draw_cloudy_backdrop_nonblocking(win_rect, 0.0, params, 1.0) {
+                match self.draw_paced_shader_backdrop(win_rect, params) {
                     GpuShaderDrawOutcome::Ready => {
                         self.fill_rect(win_rect, Color::rgba(8, 10, 16, veil));
+                        if std::mem::take(&mut self.lyrics_backdrop_trans.shader_pending)
+                            && !reduce_motion
+                            && self.capture_lyrics_backdrop_snapshot(win_rect)
+                        {
+                            self.lyrics_backdrop_trans.waiting_ready = true;
+                        }
                         if let Some(bmp) = self
                             .viz_shaders_gpu
                             .as_ref()
@@ -653,6 +750,9 @@ impl D2DRenderer {
                                 veil_alpha: veil,
                             });
                         }
+                        if !self.lyrics_backdrop_trans.is_active() {
+                            self.release_idle_artwork_backdrop();
+                        }
                         true
                     }
                     GpuShaderDrawOutcome::Compiling => {
@@ -660,6 +760,7 @@ impl D2DRenderer {
                             self.draw_d2d_bitmap_interp(&prev, win_rect, 0.0, true, 1.0);
                             return true;
                         }
+                        self.lyrics_backdrop_trans.shader_pending = true;
                         self.draw_lyrics_fallback_aurora_bg(
                             win_rect,
                             phase,
@@ -670,6 +771,7 @@ impl D2DRenderer {
                         return false;
                     }
                     GpuShaderDrawOutcome::Failed => {
+                        self.lyrics_backdrop_trans.shader_pending = false;
                         let drew = self.draw_lyrics_artwork_mesh_bg_inner(
                             win_rect,
                             artwork_key,
@@ -736,8 +838,53 @@ impl D2DRenderer {
             }
         } else if self.lyrics_backdrop_trans.started.is_some() {
             self.lyrics_backdrop_trans.started = None;
+            self.lyrics_backdrop_trans.prev_bmp = None;
         }
         drew_mesh
+    }
+
+    /// Draws the shader backdrop, repeating the last frame while that one is still recent.
+    fn draw_paced_shader_backdrop(
+        &mut self,
+        win_rect: RectF,
+        params: &crate::viz_shaders_gpu::VizBackdropParams,
+    ) -> GpuShaderDrawOutcome {
+        let size = (win_rect.w, win_rect.h, self.dpi_scale);
+        let seq = self.viz_shaders_gpu.as_ref().map(|g| g.backdrop_seq());
+        let recent = self.lyrics_backdrop_trans.shader_frame.as_ref().is_some_and(|f| {
+            Some(f.seq) == seq
+                && f.preset == params.preset
+                && f.size == size
+                && f.at.elapsed() < FAST_BAKE_INTERVAL
+        });
+        if recent && self.draw_cached_cloudy_backdrop(win_rect, 1.0) {
+            return GpuShaderDrawOutcome::Ready;
+        }
+        let at = std::time::Instant::now();
+        let outcome = self.draw_cloudy_backdrop_nonblocking(win_rect, 0.0, params, 1.0);
+        self.lyrics_backdrop_trans.shader_frame = self
+            .viz_shaders_gpu
+            .as_ref()
+            .filter(|_| outcome == GpuShaderDrawOutcome::Ready)
+            .map(|g| ShaderBackdropFrame { at, seq: g.backdrop_seq(), preset: params.preset, size });
+        outcome
+    }
+
+    /// Frees the window-sized artwork backdrop surface while a shader backdrop is on the page.
+    fn release_idle_artwork_backdrop(&mut self) {
+        // Nothing bakes the artwork now, so a cover fade cut short has to end here.
+        self.mesh_cover_fade.retire_finished();
+        let Some(gpu) = self
+            .lyrics_backdrop_gpu
+            .as_mut()
+            .filter(|g| g.has_transient_surfaces())
+        else {
+            return;
+        };
+        gpu.release_transient_surfaces();
+        self.aurora_opt.reset();
+        self.mesh_last_bake_at = None;
+        self.gpu_staging_dirty = true;
     }
 
     /// Captures the outgoing lyrics backdrop bitmap into `prev_bmp` (capped to 1280x720) at layer depth 0.
@@ -917,19 +1064,13 @@ impl D2DRenderer {
             / 4.0;
         let cur_eff_luma = aurora_effective_cover_luma(cover.luma_stats.0, cover.luma_stats.1)
             .max(palette_luma);
-        let fade_preview_t = self.mesh_cover_fade.progress();
-        let eff_luma = match self.mesh_cover_fade.from.as_ref() {
-            Some(prev) if fade_preview_t < 1.0 && self.mesh_last_art_stem == stem => {
-                let prev_luma = aurora_effective_cover_luma(prev.luma_stats.0, prev.luma_stats.1);
-                // Bias slightly toward the brighter veil while transitioning onto bright art
-                // so frame 0 never flashes white before the cover fully settles.
-                (prev_luma + (cur_eff_luma - prev_luma) * fade_preview_t).max(cur_eff_luma * 0.85)
-            }
-            Some(prev) if self.mesh_last_art_stem != stem => {
-                let prev_luma = aurora_effective_cover_luma(prev.luma_stats.0, prev.luma_stats.1);
-                prev_luma.max(cur_eff_luma)
-            }
-            _ => cur_eff_luma,
+        let fade = &self.mesh_cover_fade;
+        let eff_luma_of = |c: &MeshCover| aurora_effective_cover_luma(c.luma_stats.0, c.luma_stats.1);
+        let eff_luma = if self.mesh_last_art_stem != stem {
+            // First bake of a new cover: the outgoing one is still what shows.
+            blended_cover_luma(fade.cur.as_ref().map(eff_luma_of), cur_eff_luma, 0.0)
+        } else {
+            blended_cover_luma(fade.from.as_ref().map(eff_luma_of), cur_eff_luma, fade.progress())
         };
         let bright_s = aurora_bright_t(eff_luma);
         let base_veil = if free_blur { 0.24f32 } else { 0.34f32 };
@@ -991,7 +1132,7 @@ impl D2DRenderer {
             // `hold_lyrics_backdrop` is active inside an open opacity layer (`PushLayer`).
             let timer_due = self
                 .mesh_last_bake_at
-                .map(|t| t.elapsed() >= std::time::Duration::from_millis(33))
+                .map(|t| t.elapsed() >= LYRICS_BAKE_INTERVAL)
                 .unwrap_or(true);
             let need_rebake = !self.hold_lyrics_backdrop
                 && (need_alloc
@@ -1021,10 +1162,7 @@ impl D2DRenderer {
                 fade.cur = Some(cover.clone());
                 let fade_t = fade.progress();
                 let fade_from = fade.from.clone();
-                if fade_t >= 1.0 {
-                    fade.from = None;
-                    fade.started = None;
-                }
+                fade.retire_finished();
                 self.suspend_dirty_clip();
                 self.dc.SetTarget(src_bmp);
                 self.dc.SetDpi(96.0, 96.0);
@@ -1319,19 +1457,27 @@ impl D2DRenderer {
                 };
                 let cover_changed = !self.mesh_last_art_stem.is_empty() && self.mesh_last_art_stem != stem;
                 let size_changed = gpu.output_dims() != (dst_w, dst_h);
-                let timer_due = self
-                    .mesh_last_bake_at
-                    .map(|t| t.elapsed() >= std::time::Duration::from_millis(33))
-                    .unwrap_or(true);
+                let interval = if gpu.is_crossfading() {
+                    FAST_BAKE_INTERVAL
+                } else {
+                    LYRICS_BAKE_INTERVAL
+                };
+                let timer_due = self.mesh_last_bake_at.is_none_or(|t| t.elapsed() >= interval);
                 let needs_rebake = !self.hold_lyrics_backdrop
                     && (!gpu.has_transient_surfaces()
                         || size_changed
                         || self.mesh_last_art_stem != stem
                         || self.mesh_last_free_blur != free_blur
                         || self.mesh_last_pipeline != self.lyrics_aurora_pipeline
-                        || gpu.is_crossfading()
                         || timer_due);
+                // Same song, other picture (sharper copy, edited cover): the blur has to see it.
+                let picture_changed = self
+                    .mesh_cover_fade
+                    .cur
+                    .as_ref()
+                    .is_none_or(|c| c.bmp.as_raw() != cover.bmp.as_raw());
                 let need_cover_upload = self.mesh_last_art_stem != stem
+                    || picture_changed
                     || !gpu.has_transient_surfaces()
                     || self.mesh_last_pipeline != self.lyrics_aurora_pipeline;
                 let blit_bmp = if !needs_rebake {
@@ -1353,6 +1499,7 @@ impl D2DRenderer {
                     fade.started = fade.from.is_some().then(std::time::Instant::now);
                 }
                 fade.cur = Some(cover.clone());
+                fade.retire_finished();
 
                 // Hardware D2D bilinear downsample into the 128x128 D3D11 cover SRV on artwork change.
                 if need_cover_upload {
@@ -1658,6 +1805,10 @@ impl D2DRenderer {
     /// `true` while the lyrics background still blends over to a new cover.
     pub fn lyrics_aurora_is_fading(&self) -> bool {
         self.mesh_cover_fade.started.is_some()
+            || self
+                .lyrics_backdrop_gpu
+                .as_ref()
+                .is_some_and(|g| g.is_crossfading())
     }
 
     /// Renders the fallback Lyrics aurora background (used while artwork is missing/loading).
@@ -1735,7 +1886,7 @@ impl D2DRenderer {
                             || self.mesh_last_free_blur != free_blur
                             || self.mesh_last_pipeline != self.lyrics_aurora_pipeline
                             || self.mesh_last_fallback_bake_at.is_none_or(|t| {
-                                t.elapsed() >= std::time::Duration::from_millis(33)
+                                t.elapsed() >= LYRICS_BAKE_INTERVAL
                             }));
                     if let Some(out_bmp) = self.lyrics_mesh_out_bmp.clone() {
                         let out_bmp = &out_bmp;
@@ -2173,40 +2324,20 @@ impl D2DRenderer {
 
         if hero_res {
             let max_heroes = if self.aggressive_memory_release { 8 } else { 24 };
-            if !self.hero_cache.contains_key(&stem) {
-                while self.hero_cache.len() >= max_heroes {
-                    if let Some(old) = self
-                        .hero_cache
-                        .iter()
-                        .min_by_key(|(_, v)| v.last_used.get())
-                        .map(|(k, _)| k.clone())
-                    {
-                        self.hero_cache.remove(&old);
-                    } else {
-                        break;
-                    }
-                }
-            }
+            self.hero_cache.remove(&stem);
+            trim_artwork_cache(
+                &mut self.hero_cache,
+                max_heroes - 1,
+                MAX_HERO_CACHE_BYTES.saturating_sub(cached.gpu_bytes()),
+            );
             if self.mesh_last_art_stem == stem && !is_cover_luma_near_black(luma_stats) {
                 self.mesh_last_bake_at = None;
             }
             self.hero_cache.insert(stem, cached);
         } else {
             let max_thumbs = if self.aggressive_memory_release { 84 } else { 220 };
-            if !self.thumb_cache.contains_key(&stem) {
-                while self.thumb_cache.len() >= max_thumbs {
-                    if let Some(old) = self
-                        .thumb_cache
-                        .iter()
-                        .min_by_key(|(_, v)| v.last_used.get())
-                        .map(|(k, _)| k.clone())
-                    {
-                        self.thumb_cache.remove(&old);
-                    } else {
-                        break;
-                    }
-                }
-            }
+            self.thumb_cache.remove(&stem);
+            trim_artwork_cache(&mut self.thumb_cache, max_thumbs - 1, u64::MAX);
             if self.mesh_last_art_stem == stem && !is_cover_luma_near_black(luma_stats) {
                 self.mesh_last_bake_at = None;
             }
@@ -2806,6 +2937,24 @@ impl D2DRenderer {
         if self.motion_textures.remove(key).is_some() {
             self.gpu_staging_dirty = true;
         }
+    }
+
+    /// Drops motion covers and page backgrounds that no frame drew for a few seconds. A motion
+    /// cover keeps up to four decoder pictures alive, a background is as large as the window.
+    pub(in crate::d2d_renderer) fn drop_unused_surfaces(&mut self) {
+        const SWEEP_EVERY: std::time::Duration = std::time::Duration::from_secs(4);
+        if self.unused_sweep.0.elapsed() < SWEEP_EVERY {
+            return;
+        }
+        let since = self.unused_sweep.1;
+        let covers = self.motion_textures.len();
+        self.motion_textures.retain(|_, entry| entry.last_used_frame > since);
+        let mut released = self.motion_textures.len() < covers;
+        if let Some(ref mut gpu) = self.liquid_glass_gpu {
+            released |= gpu.release_unused_dither_surfaces();
+        }
+        self.gpu_staging_dirty |= released;
+        self.unused_sweep = (std::time::Instant::now(), self.motion_lru_clock);
     }
 
     #[cfg(feature = "full-app")]
@@ -5443,6 +5592,15 @@ impl D2DRenderer {
         self.draw_d2d_bitmap_interp(bmp, dest, radius, linear, a);
     }
 
+    /// Draws what `draw_bgra_surface` last sent to `slot`; `false` when nothing is there.
+    pub fn redraw_bgra_surface(&self, slot: usize, dest: RectF) -> bool {
+        let Some(Some((_, _, bmp))) = self.viz_surfaces.get(slot) else {
+            return false;
+        };
+        self.draw_d2d_bitmap_interp(bmp, dest, 0.0, true, 1.0);
+        true
+    }
+
     pub fn draw_d2d_bitmap(
         &mut self,
         bmp: &ID2D1Bitmap1,
@@ -5543,6 +5701,18 @@ impl D2DRenderer {
         let w_px = (raw_w * scale).round().clamp(64.0, max_w) as u32;
         let h_px = (raw_h * scale).round().clamp(64.0, max_h) as u32;
         (w_px, h_px)
+    }
+
+    /// Size at which an AudioLink shader is drawn for `dest` on this machine.
+    pub(crate) fn audiolink_target_px(&self, dest: RectF) -> (u32, u32) {
+        Self::resolve_audiolink_target_px(
+            dest.w,
+            dest.h,
+            self.dpi_scale,
+            self.visual_render_tier,
+            self.d3d_feature_level,
+            self.d3d_is_warp,
+        )
     }
 
     #[inline]
@@ -6318,8 +6488,38 @@ pub(in crate::d2d_renderer) fn extract_quadrant_palette(bgra: &[u8], w: u32, h: 
 }
 
 #[cfg(test)]
+mod artwork_budget_tests {
+    use super::artwork_over_budget;
+
+    #[test]
+    fn longest_unused_covers_go_first_by_count_and_by_size() {
+        let names: Vec<String> = ["old", "mid", "new"].map(String::from).to_vec();
+        let over = |sizes: [u64; 3], max_len, max_bytes| {
+            // Listed newest first: the order comes from the last use.
+            let entries = names.iter().zip([1, 2, 3]).zip(sizes);
+            let entries: Vec<_> = entries.map(|((n, used), size)| (n, used, size)).rev().collect();
+            artwork_over_budget(entries.into_iter(), max_len, max_bytes)
+        };
+        assert!(over([5, 5, 5], 3, 15).is_empty());
+        assert_eq!(over([5, 5, 5], 2, 15), ["old"]);
+        assert_eq!(over([5, 5, 5], 3, 14), ["old"]);
+        assert_eq!(over([1, 5, 5], 3, 5), ["old", "mid"]);
+        assert_eq!(over([5, 5, 5], 3, 0), ["old", "mid", "new"]);
+    }
+}
+
+#[cfg(test)]
 mod aurora_veil_tests {
     use super::*;
+
+    #[test]
+    fn veil_stays_dark_until_a_bright_cover_is_gone() {
+        assert_eq!(blended_cover_luma(None, 0.2, 0.0), 0.2);
+        assert_eq!(blended_cover_luma(Some(1.0), 0.2, 0.0), 1.0);
+        assert!((blended_cover_luma(Some(1.0), 0.2, 0.5) - 0.6).abs() < 1e-6);
+        assert_eq!(blended_cover_luma(Some(1.0), 0.2, 1.0), 0.2);
+        assert!((blended_cover_luma(Some(0.2), 1.0, 0.0) - 0.85).abs() < 1e-6);
+    }
 
     #[test]
     fn only_bright_covers_get_a_darker_veil() {
@@ -6572,6 +6772,147 @@ mod aurora_opt_tests {
         assert_eq!(renderer.total_d2d_end_draw_errors(), 0);
 
         drop(renderer);
+        unsafe {
+            let _ = DestroyWindow(hwnd);
+        }
+    }
+
+    fn upload_solid(renderer: &mut D2DRenderer, url: &str, bgr: [u8; 3]) {
+        let pixels = [bgr[0], bgr[1], bgr[2], 255].repeat(64 * 64);
+        assert!(renderer.upload_decoded_artwork(
+            url.to_string(),
+            DecodedArtworkCpu { pixels, width: 64, height: 64, palette: palette() },
+            true,
+        ));
+    }
+
+    /// Bakes and draws `url` (or the coverless colours) over the whole page; mean BGR.
+    fn draw_page(renderer: &mut D2DRenderer, url: Option<&str>) -> [f64; 3] {
+        let page = RectF::new(0.0, 0.0, 480.0, 360.0);
+        renderer.mesh_last_bake_at = None;
+        renderer.begin_draw(Color::rgb(10, 10, 14));
+        if url.is_some() {
+            assert!(renderer.draw_lyrics_artwork_mesh_bg(page, url, 0.0, 0.0, &palette(), true));
+        } else {
+            renderer.draw_lyrics_fallback_aurora_bg(page, 0.0, 0.0, &palette(), true);
+        }
+        assert!(unsafe { renderer.dc.EndDraw(None, None) }.is_ok(), "{url:?}");
+        let (_, _, px) = renderer.readback_backbuffer_bgra().expect("readback");
+        let mut sum = [0f64; 3];
+        for p in px.chunks_exact(4) {
+            for c in 0..3 {
+                sum[c] += p[c] as f64;
+            }
+        }
+        sum.map(|v| v / (px.len() / 4) as f64)
+    }
+
+    #[test]
+    fn fast_song_changes_and_missing_covers_keep_the_backdrop_continuous() {
+        const RED: &str = "https://example.com/red.png";
+        const GREEN: &str = "https://example.com/green.png";
+        const BLUE: &str = "https://example.com/blue.png";
+        let hwnd = make_host_window();
+        let mut renderer = D2DRenderer::new(hwnd, 480, 360, 1.0).expect("D2DRenderer::new");
+        upload_solid(&mut renderer, RED, [30, 30, 120]);
+        upload_solid(&mut renderer, GREEN, [30, 120, 30]);
+        upload_solid(&mut renderer, BLUE, [120, 30, 30]);
+        let far = |a: [f64; 3], b: [f64; 3]| {
+            (0..3).map(|c| (a[c] - b[c]).abs()).fold(0.0, f64::max)
+        };
+
+        let red = draw_page(&mut renderer, Some(RED));
+        if renderer.lyrics_backdrop_gpu.is_some() {
+            let start = draw_page(&mut renderer, Some(GREEN));
+            assert!(far(red, start) < 8.0, "red={red:?} start={start:?}");
+            // A fast screen shows a frame of the blend more than once.
+            let seq = renderer.lyrics_aurora_bake_seq();
+            renderer.mesh_last_bake_at = Some(std::time::Instant::now() + LYRICS_BAKE_INTERVAL * 1000);
+            let page = RectF::new(0.0, 0.0, 480.0, 360.0);
+            renderer.begin_draw(Color::rgb(10, 10, 14));
+            assert!(renderer.draw_lyrics_artwork_mesh_bg(page, Some(GREEN), 0.0, 0.0, &palette(), true));
+            assert!(unsafe { renderer.dc.EndDraw(None, None) }.is_ok());
+            assert_eq!(renderer.lyrics_aurora_bake_seq(), seq);
+            renderer.lyrics_backdrop_gpu.as_mut().unwrap().age_crossfade(0.4);
+            let half = draw_page(&mut renderer, Some(GREEN));
+            assert!(far(red, half) > 20.0, "red={red:?} half={half:?}");
+            // The third cover starts from what was on screen, not from a full-strength second one.
+            let third = draw_page(&mut renderer, Some(BLUE));
+            assert!(far(half, third) < 14.0, "half={half:?} third={third:?}");
+            assert!(renderer.lyrics_aurora_is_fading());
+
+            // Once both blends are over nothing asks for more frames and the old cover is let go.
+            renderer.lyrics_backdrop_gpu.as_mut().unwrap().age_crossfade(3.0);
+            renderer.mesh_cover_fade.started = std::time::Instant::now()
+                .checked_sub(std::time::Duration::from_secs(3));
+            let blue = draw_page(&mut renderer, Some(BLUE));
+            assert!(blue[0] > blue[1] + 20.0 && blue[0] > blue[2] + 20.0, "{blue:?}");
+            assert!(!renderer.lyrics_aurora_is_fading());
+            assert!(renderer.mesh_cover_fade.from.is_none());
+        }
+
+        // No cover at the same page size, then a cover again.
+        draw_page(&mut renderer, None);
+        draw_page(&mut renderer, None);
+        draw_page(&mut renderer, Some(RED));
+        assert_eq!(renderer.total_d2d_end_draw_errors(), 0);
+        drop(renderer);
+        unsafe {
+            let _ = DestroyWindow(hwnd);
+        }
+    }
+
+    #[test]
+    fn shader_backdrop_frames_are_shared_by_fast_refreshes() {
+        use crate::viz_shaders_gpu::{CloudyBackdropPreset, VizBackdropParams};
+        let hwnd = make_host_window();
+        let mut r = D2DRenderer::new(hwnd, 480, 360, 1.0).expect("D2DRenderer::new");
+        let page = RectF::new(0.0, 0.0, 480.0, 360.0);
+        let mut params = VizBackdropParams { preset: CloudyBackdropPreset::Silk, ..Default::default() };
+        r.begin_draw(Color::rgb(10, 10, 14));
+        // Compiles in place, so that the frames below are ready at once.
+        assert!(r.draw_cloudy_backdrop(page, 0.0, &params));
+        let mut draw = |r: &mut D2DRenderer, page: RectF| {
+            params.time_sec += 0.004;
+            assert!(r.draw_paced_shader_backdrop(page, &params) == GpuShaderDrawOutcome::Ready);
+            r.viz_shaders_gpu.as_ref().unwrap().backdrop_seq()
+        };
+        let first = draw(&mut r, page);
+        let shown = |r: &mut D2DRenderer, at| {
+            r.lyrics_backdrop_trans.shader_frame.as_mut().unwrap().at = at;
+        };
+        let now = std::time::Instant::now();
+        shown(&mut r, now + std::time::Duration::from_secs(60));
+        assert_eq!(draw(&mut r, page), first);
+        assert_ne!(draw(&mut r, RectF::new(0.0, 0.0, 480.0, 300.0)), first, "other size");
+        let second = draw(&mut r, page);
+        shown(&mut r, now - FAST_BAKE_INTERVAL);
+        assert_ne!(draw(&mut r, page), second);
+
+        // The plain colours shown while the shader was loading fade out under its first frame.
+        r.draw_lyrics_fallback_aurora_bg(page, 0.0, 0.0, &palette(), true);
+        r.lyrics_backdrop_trans.shader_pending = true;
+        assert!(r.lyrics_style_is_crossfading(), "a paused page has to come back for the shader");
+        let mut fades = [false; 2];
+        for on in &mut fades {
+            r.draw_lyrics_backdrop_unified(
+                page,
+                LyricsBackdropStyle::Silk,
+                None,
+                true,
+                0.0,
+                [0.0; 3],
+                &palette(),
+                true,
+                false,
+                Some(&params),
+            );
+            *on = r.lyrics_style_is_crossfading();
+            r.lyrics_backdrop_trans.started = None;
+        }
+        assert_eq!(fades, [r.supports_fp16_effects(), false]);
+        assert!(unsafe { r.dc.EndDraw(None, None) }.is_ok());
+        drop(r);
         unsafe {
             let _ = DestroyWindow(hwnd);
         }

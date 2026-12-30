@@ -338,6 +338,16 @@ impl AppUi {
         }
     }
 
+    /// Takes over the offset remembered for `key`. One without any starts at none, unless it is the
+    /// same song under another key.
+    pub(in crate::app_ui) fn apply_remembered_lyrics_offset(&mut self, key: &str, other_song: bool) {
+        if let Some(sec) = self.lyrics_view.remembered_offset(key) {
+            self.lyrics_view.sync_offset_sec = sec;
+        } else if other_song {
+            self.lyrics_view.sync_offset_sec = 0.0;
+        }
+    }
+
     /// Local covers can be written again by a scan, so a failed load does not count any more.
     pub(in crate::app_ui) fn retry_failed_local_covers(&mut self) {
         self.failed_art.retain(|key, _| !key.contains("local-art://"));
@@ -354,6 +364,9 @@ impl AppUi {
         self.lyrics_manual_override_key = key.clone();
         self.lyrics_fetched_with_dur = self.smtc.duration_sec.max(2.0);
         self.lyrics_req_seq = self.lyrics_req_seq.wrapping_add(1);
+        if let Some(handle) = self.lyrics_task_abort.take() {
+            handle.abort();
+        }
         lyrics::cache_manual_lyrics(&key, parsed.clone());
         self.attach_current_lyrics(Some(parsed));
         self.lyrics_view.invalidate_layout_cache();
@@ -375,6 +388,10 @@ impl AppUi {
         self.lyrics_manual_override_key.clear();
         self.lyrics_req_seq = self.lyrics_req_seq.wrapping_add(1);
         let req_seq = self.lyrics_req_seq;
+        // Skipping through songs must not leave a search on every service running for each of them.
+        if let Some(handle) = self.lyrics_task_abort.take() {
+            handle.abort();
+        }
         let pref = self.lyrics_view.source_pref;
         let scoped_cache_key = if pref == lyrics::LyricsSourcePref::Auto {
             cache_key.clone()
@@ -408,7 +425,7 @@ impl AppUi {
                 || am_agent::is_agent_connected());
         let tx = self.tx.clone();
         let hwnd = self.wake_hwnd;
-        self.rt.spawn(async move {
+        let handle = self.rt.spawn(async move {
             let mut cs_lyrics: Option<ParsedLyrics> = None;
             if let Some(ref aid) = adam_id {
                 if aid.starts_with(crate::custom_sources::CUSTOM_TRACK_ID_PREFIX) {
@@ -425,30 +442,44 @@ impl AppUi {
                     }
                 }
             }
-            let res = if cs_lyrics.is_some() {
-                cs_lyrics
-            } else {
-                lyrics::fetch_lyrics_with_pref_ex(
-                    pref,
-                    adam_id,
-                    title,
-                    artist,
-                    album,
-                    duration_sec,
-                    sf,
-                    utok,
-                    bypass_cache,
-                    use_agent_lyrics,
-                )
-                .await
-            };
-            let _ = tx.send(AsyncMsg::LyricsFetched {
-                key: cache_key,
-                seq: req_seq,
-                lyrics: res,
-            });
-            Self::post_ui_wake(hwnd);
+            let mut res = cs_lyrics;
+            for retry_after_sec in [0, 12, 40] {
+                if retry_after_sec > 0 {
+                    tokio::time::sleep(std::time::Duration::from_secs(retry_after_sec)).await;
+                }
+                let failures = lyrics::search_failures();
+                if res.is_none() {
+                    res = lyrics::fetch_lyrics_with_pref_ex(
+                        pref,
+                        adam_id.clone(),
+                        title.clone(),
+                        artist.clone(),
+                        album.clone(),
+                        duration_sec,
+                        sf.clone(),
+                        utok.clone(),
+                        bypass_cache,
+                        use_agent_lyrics,
+                    )
+                    .await;
+                }
+                // Nothing asks again while the song plays, so a dropped connection must not leave
+                // it without lyrics.
+                let ask_again = res.is_none() && lyrics::search_failures() != failures;
+                if res.is_some() || retry_after_sec == 0 {
+                    let _ = tx.send(AsyncMsg::LyricsFetched {
+                        key: cache_key.clone(),
+                        seq: req_seq,
+                        lyrics: res.take(),
+                    });
+                    Self::post_ui_wake(hwnd);
+                }
+                if !ask_again {
+                    break;
+                }
+            }
         });
+        self.lyrics_task_abort = Some(handle.abort_handle());
     }
 
     pub(in crate::app_ui) fn abort_pending_track_motion_probe(&mut self) {
@@ -1178,7 +1209,7 @@ impl AppUi {
                 let _ = spotify_player::control("volume", Some(saved_vol), sp_tok.as_deref()).await;
             });
         }
-        self.netease_qr = None;
+        self.end_netease_qr();
         self.qq_qr_create_seq = self.qq_qr_create_seq.wrapping_add(1);
         self.qq_qr_session = None;
         self.qq_qr_art_key = None;
@@ -1186,7 +1217,7 @@ impl AppUi {
         self.bili_qr_seq
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.bili_qr = None;
-        self.kugou_qr = None;
+        self.end_kugou_qr();
         self.nas_editor.focused_field = None;
         self.context_menu = None;
         if let Some(ap) = self.artist_picker_modal.take() {
@@ -1448,17 +1479,30 @@ impl AppUi {
         });
     }
 
+    /// Takes the QR code away and stops asking whether it was scanned.
+    pub(in crate::app_ui) fn end_netease_qr(&mut self) {
+        self.netease_qr_seq.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.netease_qr = None;
+    }
+
+    /// See [`Self::end_netease_qr`].
+    pub(in crate::app_ui) fn end_kugou_qr(&mut self) {
+        self.kugou_qr_seq.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.kugou_qr = None;
+    }
+
     pub fn apply_pasted_netease_cookie(&mut self, raw: &str) -> bool {
         let norm = netease_api::normalize_netease_cookie(raw);
         if !netease_api::has_music_u_cookie(&norm) {
             return false;
         }
         self.settings.netease_cookie = norm.clone();
+        self.ne_inbox.reset();
         self.bump_sidebar_epoch();
         self.netease_account.logged_in = true;
         self.netease_account.message = "正在验证账号…".to_string();
         self.save_settings();
-        self.netease_qr = None;
+        self.end_netease_qr();
         self.verify_netease_account_async(norm);
         self.set_banner("正在验证账号…".to_string(), false);
         true
@@ -1548,7 +1592,7 @@ impl AppUi {
         }
         self.bump_sidebar_epoch();
         sync_backend_runtime_globals(&self.settings);
-        self.kugou_qr = None;
+        self.end_kugou_qr();
         self.kugou_account.message = "正在验证账号…".to_string();
         self.save_settings();
         self.verify_kugou_account_async(norm, true);
@@ -1596,7 +1640,7 @@ impl AppUi {
         self.bili_qr_seq
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.bili_qr = None;
-        self.kugou_qr = None;
+        self.end_kugou_qr();
         self.bili_account.message = "正在验证账号…".to_string();
         self.save_settings();
         self.verify_bili_account_async(trimmed.to_string(), true);
@@ -1805,6 +1849,14 @@ impl AppUi {
     }
 
     pub fn scan_local_library(&mut self, force_rescan: bool) {
+        self.start_local_scan(if force_rescan {
+            local_media::LocalScan::Everything
+        } else {
+            local_media::LocalScan::IfNeeded
+        });
+    }
+
+    pub(in crate::app_ui) fn start_local_scan(&mut self, scan: local_media::LocalScan) {
         let sources = self.settings.local_sources.clone();
         let tx = self.tx.clone();
         let hwnd = self.wake_hwnd;
@@ -1822,7 +1874,7 @@ impl AppUi {
         };
         self.rt.spawn(async move {
             let (_gh, _gb) = (g_home, g_browse);
-            match local_media::scan_and_fetch_home(&sources, force_rescan).await {
+            match local_media::scan_home(&sources, scan).await {
                 Ok(bundle) => {
                     let _ = tx.send(AsyncMsg::LocalHomeLoaded(bundle));
                 }
@@ -1838,7 +1890,7 @@ impl AppUi {
     pub(in crate::app_ui) fn run_queued_local_rescan(&mut self) {
         if std::mem::take(&mut self.local_rescan_queued) && !self.settings.local_sources.is_empty()
         {
-            self.scan_local_library(true);
+            self.start_local_scan(local_media::LocalScan::Folders);
         }
     }
 

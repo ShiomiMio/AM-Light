@@ -155,10 +155,18 @@ fn test_lyric_base64_trans_roma_and_slash_cleanup() {
     let parsed_roma =
         parse_qq_lyric_payload(&roma_only_payload).expect("parse roma fallback lyric");
     assert_eq!(parsed_roma.source_name, "QQ 音乐歌词 (LRC + 音译)");
-    assert_eq!(
-        parsed_roma.lines[0].translation.as_deref(),
-        Some("he lo wo rld")
-    );
+    assert_eq!(parsed_roma.lines[0].romaji.as_deref(), Some("he lo wo rld"));
+    assert_eq!(parsed_roma.lines[0].translation, None);
+
+    // A Japanese song shows both
+    let japanese = parse_qq_lyric_payload(&json!({
+        "lyric": "[00:01.00]よぞら\n[00:05.00]ひかり\n",
+        "trans": "[00:01.00]夜空\n[00:05.00]光\n",
+        "roma": "[00:01.00]yo zo ra\n[00:05.00]hi ka ri\n"
+    }))
+    .unwrap();
+    assert_eq!(japanese.lines[1].translation.as_deref(), Some("光"));
+    assert_eq!(japanese.lines[1].romaji.as_deref(), Some("hi ka ri"));
 }
 
 #[test]
@@ -1630,4 +1638,22 @@ fn one_failed_request_does_not_shorten_a_list() {
         }));
         assert_eq!(got.len(), songs, "{failures} failures");
     }
+}
+
+#[tokio::test]
+async fn collected_playlists_are_read_past_the_first_hundred() {
+    let page = |from: usize, n: usize| (from..from + n).map(|i| json!({ "tid": i })).collect::<Vec<_>>();
+    let all = collect_qq_fav_list(page(0, 100), |offset| {
+        let next = page(offset, if offset == 100 { 100 } else { 30 });
+        async move { Ok(next) }
+    })
+    .await;
+    assert_eq!(all, page(0, 230));
+
+    let same = collect_qq_fav_list(page(0, 100), |_| async { Ok(page(0, 100)) }).await;
+    assert_eq!(same.len(), 100, "the offset was ignored");
+    let short = collect_qq_fav_list(page(0, 40), |_| async { panic!("nothing left to ask for") }).await;
+    assert_eq!(short.len(), 40);
+    let lost = collect_qq_fav_list(page(0, 100), |_| async { Err("reset".to_string()) }).await;
+    assert_eq!(lost.len(), 100);
 }

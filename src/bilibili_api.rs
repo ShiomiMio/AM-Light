@@ -70,7 +70,12 @@ struct CachedWbiKey {
 }
 
 static BUVID_CACHE: Lazy<RwLock<Option<CachedBuvid>>> = Lazy::new(|| RwLock::new(None));
-static BUVID_FETCH_LOCK: Lazy<tokio::sync::Mutex<()>> = Lazy::new(|| tokio::sync::Mutex::new(()));
+/// Held while the device ids are fetched; remembers when that last failed.
+static BUVID_FETCH_LOCK: Lazy<tokio::sync::Mutex<Option<Instant>>> =
+    Lazy::new(|| tokio::sync::Mutex::new(None));
+/// Requests go without device ids this long after a failure. Without it every one of a page's
+/// requests would wait for the same dead endpoint, one after the other.
+const BUVID_RETRY_AFTER: Duration = Duration::from_secs(60);
 
 static WBI_KEY_CACHE: Lazy<RwLock<Option<CachedWbiKey>>> = Lazy::new(|| RwLock::new(None));
 static WBI_FETCH_LOCK: Lazy<tokio::sync::Mutex<()>> = Lazy::new(|| tokio::sync::Mutex::new(()));
@@ -1999,7 +2004,7 @@ async fn ensure_buvid() -> Option<CachedBuvid> {
         }
     }
 
-    let _lock = BUVID_FETCH_LOCK.lock().await;
+    let mut failed_at = BUVID_FETCH_LOCK.lock().await;
     if let Ok(guard) = BUVID_CACHE.read() {
         if let Some(c) = guard.as_ref() {
             if c.fetched_at.elapsed() < BUVID_CACHE_TTL {
@@ -2007,7 +2012,15 @@ async fn ensure_buvid() -> Option<CachedBuvid> {
             }
         }
     }
+    if failed_at.is_some_and(|t| t.elapsed() < BUVID_RETRY_AFTER) {
+        return None;
+    }
+    let fetched = fetch_buvid().await;
+    *failed_at = fetched.is_none().then(Instant::now);
+    fetched
+}
 
+async fn fetch_buvid() -> Option<CachedBuvid> {
     let resp = BILI_HTTP
         .get("https://api.bilibili.com/x/frontend/finger/spi")
         .header("Referer", BILI_REFERER)
@@ -2133,7 +2146,10 @@ async fn bili_get_json(url: &str, cookie: Option<&str>) -> Result<Value, String>
         .await
         .map_err(|e| format!("B 站请求失败: {e}"))?;
     if !resp.status().is_success() {
-        return Err(format!("B 站接口 HTTP {}", resp.status().as_u16()));
+        return Err(match resp.status().as_u16() {
+            412 => format_bili_api_error("访问 B 站", -412, ""),
+            status => format!("B 站接口 HTTP {status}"),
+        });
     }
     let bytes = resp
         .bytes()
@@ -10421,6 +10437,32 @@ fn store_playurl_cache(key: (String, u64, u64), val: Value) {
     }
 }
 
+/// Has the next look-up of this video ask for new links (`cid == 0`: of any part).
+pub fn forget_playurl(bvid: &str, cid: u64) {
+    let bvid = canonical_bvid(bvid);
+    if let Ok(mut guard) = PLAYURL_CACHE.write() {
+        guard.retain(|(b, c, _), _| *b != bvid || (cid != 0 && *c != cid));
+    }
+}
+
+/// New signed mirror links for the stream `(qn, codec)` of a video whose links have expired.
+pub async fn renew_dash_video_urls(
+    bvid: &str,
+    cid: u64,
+    qn: u32,
+    codec: BiliVideoCodec,
+    cookie: Option<&str>,
+    cdn_pref: BilibiliCdnPref,
+) -> Result<Vec<String>, String> {
+    forget_playurl(bvid, cid);
+    let json = fetch_playurl_dash_json_cached(bvid, cid, qn, None, cookie, true).await?;
+    build_dash_video_streams(&extract_dash_video_candidates(&json), cdn_pref)
+        .into_iter()
+        .find(|s| s.qn == qn && s.codec == codec)
+        .map(|s| s.urls)
+        .ok_or_else(|| format!("稿件 {bvid} 未返回可用的视频流"))
+}
+
 fn playurl_has_dash_streams(json: &Value, need_video: bool) -> bool {
     if json.get("code").and_then(Value::as_i64).unwrap_or(-1) != 0 {
         return false;
@@ -10814,6 +10856,11 @@ pub fn build_dash_video_streams(
             urls,
         })
         .collect();
+    // HDR, Dolby Vision and HDR Vivid come out grey or green on the SDR path that draws the video.
+    let is_hdr = |s: &BiliDashVideoStream| matches!(s.qn, 125 | 126 | 129);
+    if !streams.iter().all(is_hdr) {
+        streams.retain(|s| !is_hdr(s));
+    }
     let codec_rank = |c: BiliVideoCodec| match c {
         BiliVideoCodec::Av1 => 3u8,
         BiliVideoCodec::Hevc => 2u8,
@@ -11402,6 +11449,41 @@ mod tests {
             qr_l.width(),
             qr_m.width()
         );
+    }
+
+    #[test]
+    fn forgetting_a_playurl_leaves_other_parts_alone() {
+        let key = |cid| ("BV1forgetTest".to_string(), cid, 7);
+        store_playurl_cache(key(1), json!(1));
+        store_playurl_cache(key(2), json!(2));
+        forget_playurl("BV1forgetTest", 1);
+        assert!(lookup_playurl_cache(&key(1)).is_none());
+        assert_eq!(lookup_playurl_cache(&key(2)), Some(json!(2)));
+        forget_playurl("BV1forgetTest", 0);
+        assert!(lookup_playurl_cache(&key(2)).is_none());
+    }
+
+    #[test]
+    fn dash_streams_leave_out_hdr_while_there_is_another_picture() {
+        let cand = |id: u32, h: u32| {
+            json!({
+                "id": id, "baseUrl": format!("https://cn-sh-a.bilivideo.com/{id}.m4s"),
+                "codecid": 12, "codecs": "hev1.1.6.L150.90", "bandwidth": 9_000_000,
+                "width": h * 16 / 9, "height": h, "frameRate": "30"
+            })
+        };
+        let qns = |video: Value| -> Vec<u32> {
+            let cands = extract_dash_video_candidates(&json!({"data": {"dash": {"video": video}}}));
+            build_dash_video_streams(&cands, BilibiliCdnPref::Auto)
+                .iter()
+                .map(|s| s.qn)
+                .collect()
+        };
+        assert_eq!(
+            qns(json!([cand(126, 2160), cand(125, 2160), cand(120, 2160), cand(80, 1080)])),
+            [120, 80]
+        );
+        assert_eq!(qns(json!([cand(125, 2160)])), [125]);
     }
 
     #[test]

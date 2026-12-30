@@ -322,9 +322,10 @@ mod win;
 pub use win::{
     clear_optimistic_pause, com_security_init_hr, control, control_downloads_queue,
     disconnect_agent, dispatch_playback_event_plist, ensure_agent_connected,
-    ensure_single_ui_instance_or_focus, get_agent_status, get_audio_prefs, get_playback_state,
+    get_agent_status, get_audio_prefs, get_playback_state,
     get_store_lyrics_via_agent, init_process_com_security, inspect_and_log_command_table,
-    is_agent_active, is_agent_connected, jump_to_queue_index, notify_optimistic_pause,
+    is_agent_active, is_agent_connected, jump_to_queue_index, list_matching_pids,
+    notify_optimistic_pause,
     play_tracks, playback_event_count, playback_reg_diagnostics, query_playback_delegate_iid,
     queue_next_track, save_agent_log, set_audio_prefs, set_repeat_mode, set_shuffle_mode,
     show_fatal_error_dialog,

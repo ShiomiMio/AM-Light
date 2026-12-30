@@ -18,6 +18,10 @@ struct Preferences {
     cursor_hand: HCURSOR,
     cursor_ibeam: HCURSOR,
 }
+/// Closed windows keep their renderer, a GPU device of its own, this long for a quick reopening.
+const RELEASE_TIMER_ID: usize = 2;
+const RELEASE_AFTER_MS: u32 = 60_000;
+
 thread_local! {
     static WINDOW: RefCell<Option<Preferences>> = const { RefCell::new(None) };
 }
@@ -178,6 +182,7 @@ unsafe fn create(main: HWND) -> Result<Preferences, String> {
 unsafe fn hide(hwnd: HWND) {
     let _ = KillTimer(Some(hwnd), 1);
     let _ = ShowWindow(hwnd, SW_HIDE);
+    let _ = SetTimer(Some(hwnd), RELEASE_TIMER_ID, RELEASE_AFTER_MS, None);
     access(|win, ui| {
         win.mouse_leave_tracked = false;
         win.nc_leave_tracked = false;
@@ -242,6 +247,7 @@ pub(super) unsafe fn open(main: HWND) {
             }
         }
     };
+    let _ = KillTimer(Some(hwnd), RELEASE_TIMER_ID);
     let was_visible = IsWindowVisible(hwnd).as_bool();
     if !was_visible && !IsZoomed(hwnd).as_bool() {
         center_on_main_monitor(hwnd, main);
@@ -297,12 +303,8 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                 if IsZoomed(hwnd).as_bool() {
                     let params = &mut *(lp.0 as *mut NCCALCSIZE_PARAMS);
                     let hmon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
-                    let mut mi = MONITORINFO {
-                        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
-                        ..Default::default()
-                    };
-                    if GetMonitorInfoW(hmon, &mut mi).as_bool() {
-                        params.rgrc[0] = mi.rcWork;
+                    if let Some(area) = win_compat::maximized_client_area(hmon) {
+                        params.rgrc[0] = area;
                     }
                 }
                 return LRESULT(0);
@@ -415,13 +417,22 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
             });
             WIN_CTX.with(|cell| {
                 if let Ok(mut slot) = cell.try_borrow_mut() {
-                    if let Some(ctx) = slot.as_mut() {
+                    // A hidden window has let go of all this before, and the settings may be open
+                    // in the main window by now.
+                    if let Some(ctx) = slot.as_mut().filter(|c| c.ui.settings_hwnd == hwnd.0 as usize) {
                         ctx.ui.settings_hwnd = 0;
                         SettingsSurface::reset_focus(&mut ctx.ui);
                         ctx.dirty = true;
                     }
                 }
             });
+            return LRESULT(0);
+        }
+        WM_TIMER if wp.0 == RELEASE_TIMER_ID => {
+            let _ = KillTimer(Some(hwnd), RELEASE_TIMER_ID);
+            if !IsWindowVisible(hwnd).as_bool() {
+                let _ = DestroyWindow(hwnd);
+            }
             return LRESULT(0);
         }
         WM_TIMER if wp.0 == 1 => {
@@ -439,6 +450,9 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
             }
             let next = access(|prefs, ui| {
                 let r = &mut prefs.renderer;
+                if r.wants_device_recovery() {
+                    r.recover_lost_device();
+                }
                 if r.width_px != rc.right as u32
                     || r.height_px != rc.bottom as u32
                     || (r.dpi_scale - scale).abs() > 0.001
@@ -461,7 +475,9 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                     );
                 }
                 prefs.surface.draw_ex(ui, r, IsZoomed(hwnd).as_bool());
-                if prefs.surface.animating {
+                if r.is_device_lost() {
+                    Some(250)
+                } else if prefs.surface.animating {
                     Some(8)
                 } else if ui.banner_text.as_ref().is_some_and(|(_, _, time)| {
                     time.elapsed().as_millis() < ui.banner_duration_ms as u128
@@ -775,7 +791,7 @@ mod tests {
                 None,
             )
             .unwrap();
-            for _ in 0..2 {
+            for round in 0..2 {
                 let window = create(main).expect("create real hidden settings window");
                 let hwnd = window.hwnd;
                 WINDOW.with(|slot| *slot.borrow_mut() = Some(window));
@@ -811,8 +827,17 @@ mod tests {
                 assert_eq!(handle(), Some(hwnd));
                 assert!(IsWindow(Some(hwnd)).as_bool());
                 assert!(!IsWindowVisible(hwnd).as_bool());
-                // App shutdown `close()` destroys the native HWND cleanly.
-                close();
+                // Left closed for a while, or at exit, the window goes with its renderer.
+                if round == 0 {
+                    let timer = Some(WPARAM(RELEASE_TIMER_ID));
+                    let _ = ShowWindow(hwnd, SW_SHOW);
+                    SendMessageW(hwnd, WM_TIMER, timer, None);
+                    assert_eq!(handle(), Some(hwnd), "an open window stays");
+                    let _ = ShowWindow(hwnd, SW_HIDE);
+                    SendMessageW(hwnd, WM_TIMER, timer, None);
+                } else {
+                    close();
+                }
                 assert!(handle().is_none());
                 assert!(!IsWindow(Some(hwnd)).as_bool());
                 assert!(IsWindow(Some(main)).as_bool());

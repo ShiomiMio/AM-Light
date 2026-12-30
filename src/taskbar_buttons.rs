@@ -17,7 +17,7 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateIconIndirect, DestroyIcon, GetSystemMetrics, RegisterWindowMessageW, HICON, ICONINFO,
-    SM_CXSMICON,
+    SM_CXSMICON, WM_COMMAND,
 };
 
 use crate::i18n::{active_resolved_language, translate_ui_text, ResolvedLang};
@@ -81,10 +81,20 @@ thread_local! {
     static BUTTONS: RefCell<Option<Buttons>> = const { RefCell::new(None) };
 }
 
-pub fn is_created_message(msg: u32) -> bool {
+fn created_message() -> u32 {
     static CREATED: OnceLock<u32> = OnceLock::new();
-    let id = *CREATED.get_or_init(|| unsafe { RegisterWindowMessageW(w!("TaskbarButtonCreated")) });
-    id != 0 && msg == id
+    *CREATED.get_or_init(|| unsafe { RegisterWindowMessageW(w!("TaskbarButtonCreated")) })
+}
+
+pub fn is_created_message(msg: u32) -> bool {
+    msg != 0 && msg == created_message()
+}
+
+/// Run as administrator, the window would not get these messages from Explorer.
+pub fn allow_messages(hwnd: HWND) {
+    for msg in [created_message(), WM_COMMAND] {
+        let _ = unsafe { crate::win_compat::allow_window_message_uipi(hwnd, msg) };
+    }
 }
 
 /// Called for [`is_created_message`]: the next [`sync`] adds the buttons to the new taskbar button.
