@@ -229,6 +229,13 @@ pub(super) fn large_library(s: &mut Stage) {
     work(s, "local: 4 covers found, artists", &mut |s| {
         s.ui.apply_local_covers_matched(&found(8));
     });
+    s.ui.settings.playback_backend = PlaybackBackend::Local;
+    s.ui.settings.local_sources = vec![Default::default()];
+    let bundle = crate::local_media::LocalHomeBundle { songs: songs.clone(), ..Default::default() };
+    let _ = s.ui.tx.send(AsyncMsg::LocalHomeLoaded(bundle));
+    work(s, "local: a scan finished", &mut |s| {
+        s.ui.drain_messages(&mut s.r);
+    });
     s.ui.settings.playback_backend = PlaybackBackend::AppleMusicNative;
     work(s, "library: open songs", &mut |s| {
         s.ui.lib_songs = songs.clone();

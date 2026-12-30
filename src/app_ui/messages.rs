@@ -915,6 +915,12 @@ impl AppUi {
                     let playlists_raw: Vec<MediaCardItem> =
                         bundle.playlists.into_iter().map(local_card_to_media_card).collect();
 
+                    // Freeing the lists of a big library takes a while too.
+                    let old = (
+                        std::mem::take(&mut self.local_songs),
+                        self.cached_local_search.take(),
+                    );
+                    self.rt.spawn_blocking(move || drop(old));
                     // Always update decoupled standalone Local Music collections regardless of active streaming backend!
                     self.local_songs = bundle.songs.clone();
                     self.local_track_file_sizes = bundle.track_file_sizes;
@@ -943,8 +949,14 @@ impl AppUi {
                         self.browse_shelves = bundle.browse_shelves;
                         self.home_albums = albums.clone();
                         self.home_playlists = playlists_raw.clone();
-                        self.home_songs = bundle.songs.clone();
-                        self.lib_songs = bundle.songs;
+                        // The page only lists all songs when there is nothing else to show.
+                        self.home_songs = if self.home_shelves.is_empty() {
+                            bundle.songs.clone()
+                        } else {
+                            Vec::new()
+                        };
+                        let old = std::mem::replace(&mut self.lib_songs, bundle.songs);
+                        self.rt.spawn_blocking(move || drop(old));
                         let local_sidebar: Vec<MediaCardItem> = playlists_raw
                             .iter()
                             .filter(|c| {
@@ -998,7 +1010,12 @@ impl AppUi {
                     if self.wake_hwnd != 0
                         && self.local_songs.iter().any(|t| t.artwork_url.is_none())
                     {
-                        let tracks_for_match = self.local_songs.clone();
+                        let tracks_for_match: Vec<AgentTrackInput> = self
+                            .local_songs
+                            .iter()
+                            .filter(|t| t.artwork_url.is_none())
+                            .cloned()
+                            .collect();
                         let tx = self.tx.clone();
                         let hwnd = self.wake_hwnd;
                         self.rt.spawn(async move {
