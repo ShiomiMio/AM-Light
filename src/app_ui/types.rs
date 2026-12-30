@@ -3673,10 +3673,31 @@ impl PlayHistoryDiskStore {
     }
 
     pub fn load_from_path(path: &std::path::Path) -> Self {
-        fs::read_to_string(path)
-            .ok()
-            .and_then(|txt| serde_json::from_str::<Self>(&txt).ok())
-            .unwrap_or_default()
+        let Ok(raw) = AppSettings::read_file_patiently(path) else {
+            return Self::default();
+        };
+        serde_json::from_slice(&raw).unwrap_or_else(|e| {
+            crate::logger::warn("History", &format!("the listening history is damaged: {e}"));
+            AppSettings::keep_corrupt_copy(path, &raw);
+            Self::readable_part(&raw)
+        })
+    }
+
+    /// Every play of a damaged file that can still be read.
+    fn readable_part(raw: &[u8]) -> Self {
+        let mut out = Self { schema_version: PLAY_HISTORY_SCHEMA_VERSION, ..Self::default() };
+        let json: serde_json::Value = serde_json::from_slice(raw).unwrap_or_default();
+        let readable =
+            |v: &serde_json::Value| serde_json::from_value::<PlayHistoryEntry>(v.clone()).is_ok();
+        for (backend, plays) in json["by_backend"].as_object().into_iter().flatten() {
+            let plays = plays.as_array().into_iter().flatten().filter_map(|play| {
+                let play = salvage_json(play, &readable)?;
+                serde_json::from_value::<PlayHistoryEntry>(play).ok()
+            });
+            let plays = plays.filter(|p| !p.track.id.is_empty() || !p.track.name.is_empty());
+            out.by_backend.insert(backend.clone(), plays.collect());
+        }
+        out
     }
 
     pub fn save_to_path(&self, path: &std::path::Path) {

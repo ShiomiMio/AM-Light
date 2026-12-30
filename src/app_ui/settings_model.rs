@@ -2109,7 +2109,7 @@ impl AppSettings {
 
 /// Returns the largest part of `value` that `accepts` takes: the value itself, or a container
 /// without its rejected entries.
-fn salvage_json(
+pub(in crate::app_ui) fn salvage_json(
     value: &serde_json::Value,
     accepts: &dyn Fn(&serde_json::Value) -> bool,
 ) -> Option<serde_json::Value> {
@@ -2254,8 +2254,24 @@ impl AppSettings {
         serde_json::from_value(serde_json::Value::Object(kept)).ok()
     }
 
-    /// Keeps the bytes of an unparseable settings file next to it before a save replaces them.
-    fn keep_corrupt_copy(path: &std::path::Path, raw: &[u8]) {
+    /// Reads a file of our own. A virus scanner or a backup may hold it for a moment, and taking
+    /// that for a missing file would have the next save replace it with an empty one.
+    pub(in crate::app_ui) fn read_file_patiently(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
+        let mut res = fs::read(path);
+        for _ in 0..8 {
+            match &res {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound && path.is_file() => {
+                    std::thread::sleep(std::time::Duration::from_millis(40));
+                    res = fs::read(path);
+                }
+                _ => break,
+            }
+        }
+        res
+    }
+
+    /// Keeps the bytes of an unparseable file next to it before a save replaces them.
+    pub(in crate::app_ui) fn keep_corrupt_copy(path: &std::path::Path, raw: &[u8]) {
         const MAX_KEPT: usize = 3;
         if raw.iter().all(|b| b.is_ascii_whitespace() || *b == 0) {
             return;
@@ -2293,7 +2309,7 @@ impl AppSettings {
     pub(in crate::app_ui) fn load_from_paths_raw(paths: &[PathBuf]) -> Option<Self> {
         let mut parsed_list: Vec<(std::time::SystemTime, Self)> = Vec::new();
         for p in paths {
-            if let Ok(raw) = fs::read(p) {
+            if let Ok(raw) = Self::read_file_patiently(p) {
                 let parsed = Self::parse_lenient(&raw);
                 if parsed.is_none() {
                     Self::keep_corrupt_copy(p, &raw);

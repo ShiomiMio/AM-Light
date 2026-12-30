@@ -25368,3 +25368,22 @@ fn dev_051_menus_backdrop_audiolink_perf_hud_proof() {
     drop(r);
     destroy_offscreen_test_window(hwnd, com_init);
 }
+
+#[test]
+fn a_damaged_listening_history_loses_only_what_is_damaged() {
+    let dir = crate::paths::ScopedTestDataDir::temp_unique("history");
+    let path = dir.root().join("play_history.json");
+    let mut store = PlayHistoryDiskStore::default();
+    for (id, at) in [("ne:1", 1000), ("ne:2", 2000)] {
+        store.record_play(PlaybackBackend::NetEase, test_track(id, id, "Artist"), at, None);
+    }
+    let text = serde_json::to_string(&store).unwrap();
+    fs::write(&path, text.replace(":2000,", ":\"?\",")).unwrap();
+    let loaded = PlayHistoryDiskStore::load_from_path(&path);
+    let kept: Vec<_> = (loaded.entries_for(PlaybackBackend::NetEase).iter())
+        .map(|e| (e.track.id.as_str(), e.played_at_unix))
+        .collect();
+    assert_eq!(kept, [("ne:2", None), ("ne:1", Some(1000))]);
+    let copies = fs::read_dir(dir.root()).unwrap().flatten();
+    assert_eq!(copies.filter(|f| f.file_name().to_string_lossy().contains("corrupt")).count(), 1);
+}
