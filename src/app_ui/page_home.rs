@@ -662,6 +662,11 @@ impl AppUi {
         } else {
             RectF::new(rect.right() - 48.0, rect.bottom() - 48.0, 34.0, 34.0)
         };
+        // Off the text: beside the play button, or in the corner above it.
+        let menu = (!card.artist && card.has_menu()).then(|| {
+            let x = if tall { play.x - 42.0 } else { play.x };
+            RectF::new(x, rect.y + 14.0, 34.0, 34.0)
+        });
         let text_w = (rect.w - if tall { 32.0 } else { 72.0 }).max(60.0);
         let x = rect.x + 16.0;
         let mut ty = rect.bottom() - 26.0;
@@ -702,12 +707,16 @@ impl AppUi {
         r.stroke_rounded_rect_inset(art, radius, Theme::ink(0.10 + 0.10 * hov.t), 1.0);
         let current = self.shelf_card_current(card);
         self.draw_card_play_button(r, play, current, hov.t);
+        if let Some(menu) = menu {
+            self.maybe_record_live_playlist_ctx_anchor(card.id, menu);
+            self.draw_card_hover_action_circle(r, menu, SfIcon::MoreDots, 9.0, hov.t);
+        }
         let open = if card.track.is_some() {
             card.play_action()
         } else {
             card.open_action(rect, radius, card.motion.or(card.motion_tall))
         };
-        self.push_card_hits(page, card, rect, open, Some(play), None, current, hov.t);
+        self.push_card_hits(page, card, rect, open, Some(play), menu, current, hov.t);
     }
 
     /// "New" page feature: three lines of text above a wide cover.
