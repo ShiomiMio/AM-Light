@@ -2843,6 +2843,8 @@ static ROWS: &[Row] = &[
     ("全屏词", ["全螢幕詞", "Lyrics", "全画面", "전체가사"]),
     // --- Menus (context_menu.rs, menu_nav.rs) ---
     ("歌词设置…", ["歌詞設定…", "Lyrics Settings…", "歌詞設定…", "가사 설정…"]),
+    ("最后播放", ["最後播放", "Play Last", "最後に再生", "마지막에 재생"]),
+    ("将在最后播放《{}》", ["將在最後播放《{}》", "“{}” will play last", "「{}」を最後に再生します", "‘{}’이(가) 마지막에 재생됩니다"]),
     ("导出曲目列表…", ["匯出曲目清單…", "Export Track List…", "曲目リストを書き出す…", "곡 목록 내보내기…"]),
     ("删除播放列表？", ["刪除播放列表？", "Delete Playlist?", "プレイリストを削除しますか？", "플레이리스트를 삭제할까요?"]),
     ("删除后无法恢复，Apple Music 中的歌曲不受影响。", ["刪除後無法復原，Apple Music 中的歌曲不受影響。", "This can't be undone. The songs in Apple Music are not affected.", "この操作は取り消せません。Apple Music の曲には影響しません。", "이 작업은 취소할 수 없습니다. Apple Music의 노래에는 영향을 주지 않습니다."]),

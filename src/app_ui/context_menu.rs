@@ -2239,6 +2239,12 @@ impl AppUi {
                             action: UiAction::PlayNextTrack(tr.clone()),
                         });
                     }
+                    if self.can_play_last(tr) {
+                        items.push(CtxMenuItem::Action {
+                            label: "最后播放".to_string(),
+                            action: UiAction::PlayLastTrack(tr.clone()),
+                        });
+                    }
                     if self.is_track_downloadable(tr) {
                         items.push(CtxMenuItem::Action {
                             label: "下载歌曲".to_string(),

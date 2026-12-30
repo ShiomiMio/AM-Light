@@ -192,6 +192,34 @@ impl AppUi {
             && (self.effective_playing_backend() != external || !tr.effective_adam_id().is_empty())
     }
 
+    /// Whether `tr` can wait behind the last song: only a list the app itself keeps can grow.
+    pub(in crate::app_ui) fn can_play_last(&self, tr: &AgentTrackInput) -> bool {
+        let playing = self.effective_playing_backend();
+        !self.smtc.title.is_empty()
+            && self.can_queue(tr)
+            && (self.hybrid_queue_active && !self.hybrid_queue.is_empty()
+                || playing.uses_native_stream_player()
+                    && track_playback_backend(tr, self.settings.playback_backend) == playing)
+    }
+
+    pub(in crate::app_ui) fn play_last(&mut self, track: AgentTrackInput) {
+        let name = track.name.clone();
+        let added = if self.hybrid_queue_active {
+            if !self.hybrid_original_queue.is_empty() {
+                self.hybrid_original_queue.push(track.clone());
+            }
+            self.hybrid_queue.push(track);
+            self.hybrid_queue_ver = self.hybrid_queue_ver.wrapping_add(1);
+            true
+        } else {
+            native_player::append_to_queue(track)
+        };
+        if added {
+            self.lyrics_queue_version = self.lyrics_queue_version.wrapping_add(1);
+            self.set_banner(format!("将在最后播放《{name}》"), false);
+        }
+    }
+
     /// Index of the current song in `base` (see [`Self::base_queue_tracks`]).
     pub(in crate::app_ui) fn current_base_index(&self, base: &[AgentTrackInput]) -> Option<usize> {
         if self.hybrid_queue_active && !self.hybrid_queue.is_empty() {

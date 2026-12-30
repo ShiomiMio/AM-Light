@@ -2175,6 +2175,7 @@ pub enum UiAction {
     },
     CloseContextMenu,
     PlayNextTrack(AgentTrackInput),
+    PlayLastTrack(AgentTrackInput),
     QueueNextContainer {
         kind: String,
         id: String,
