@@ -725,6 +725,7 @@ pub enum AsyncMsg {
         cards: Vec<MediaCardItem>,
     },
     LibrarySongsLoaded {
+        epoch: u64,
         backend: PlaybackBackend,
         songs: Vec<AgentTrackInput>,
     },
@@ -1175,6 +1176,7 @@ pub enum AsyncMsg {
     },
     LocalPlayHistoryLoaded(PlayHistoryDiskStore),
     PlayHistoryLoaded {
+        epoch: u64,
         backend: PlaybackBackend,
         bundle: PlayHistoryBundle,
     },

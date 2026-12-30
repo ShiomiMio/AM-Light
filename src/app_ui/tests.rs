@@ -5120,6 +5120,11 @@ fn stale_async_sidebar_and_library_cards_rejected_after_switch_and_logout() {
             ..Default::default()
         },
     });
+    let _ = ui.tx.send(AsyncMsg::LibrarySongsLoaded {
+        epoch: pre_logout_epoch,
+        backend: PlaybackBackend::NetEase,
+        songs: vec![test_track("ne:1", "Song", "Artist")],
+    });
     // Guest LibraryCardsLoaded("playlists") populates lib_cards for browsing but NOT sidebar_playlists.
     let _ = ui.tx.send(AsyncMsg::LibraryCardsLoaded {
         backend: PlaybackBackend::NetEase,
@@ -5128,6 +5133,7 @@ fn stale_async_sidebar_and_library_cards_rejected_after_switch_and_logout() {
         cards: vec![make_sidebar_test_card("ne_guest_chart", "ne-playlist", "游客推荐歌单")],
     });
     ui.drain_messages(&mut renderer);
+    assert!(ui.lib_songs.is_empty(), "liked songs of the old account");
     assert!(
         ui.sidebar_playlists.is_empty(),
         "post-logout stale payloads and guest playlist pages must not populate sidebar_playlists"

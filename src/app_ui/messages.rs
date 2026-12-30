@@ -1808,8 +1808,8 @@ impl AppUi {
                         }
                     }
                 }
-                AsyncMsg::LibrarySongsLoaded { backend, songs } => {
-                    if backend == self.settings.playback_backend {
+                AsyncMsg::LibrarySongsLoaded { epoch, backend, songs } => {
+                    if epoch == self.sidebar_epoch && backend == self.settings.playback_backend {
                         self.lib_route_fetched_at.insert(
                             Self::lib_route_cache_key(backend, "songs"),
                             Instant::now(),
@@ -1832,6 +1832,8 @@ impl AppUi {
                         if !self.search_query.trim().is_empty() {
                             self.refresh_local_search_matches();
                         }
+                    } else if self.route == PageRoute::LibSongs {
+                        self.reload_empty_library_page();
                     }
                 }
                 AsyncMsg::SidebarPlaylistsLoaded {
@@ -3598,14 +3600,16 @@ impl AppUi {
                     }
                     self.recent_history_rev = self.recent_history_rev.wrapping_add(1);
                 }
-                AsyncMsg::PlayHistoryLoaded { backend, bundle } => {
-                    if backend == self.settings.playback_backend {
+                AsyncMsg::PlayHistoryLoaded { epoch, backend, bundle } => {
+                    if epoch == self.sidebar_epoch && backend == self.settings.playback_backend {
                         self.recent_history_bundle = bundle;
                         self.recent_history_rev = self.recent_history_rev.wrapping_add(1);
                         self.lib_route_fetched_at.insert(
                             Self::lib_route_cache_key(backend, "recent"),
                             Instant::now(),
                         );
+                    } else if self.route == PageRoute::LibRecent {
+                        self.reload_empty_library_page();
                     }
                 }
                 AsyncMsg::BackendHomeSectionsLoaded { backend, data } => {

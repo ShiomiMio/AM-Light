@@ -1487,9 +1487,9 @@ impl AppUi {
             PageRoute::ContainerDetail { .. } => self.detail_error.is_some() && !self.detail_loading,
             PageRoute::Search => self.search_error.is_some() && !self.search_loading,
             PageRoute::Radio => self.radio_shelves.is_empty() && self.radio_cards.is_empty(),
-            PageRoute::LibSongs => self.lib_songs.is_empty(),
-            route => Self::route_to_lib_key(route)
-                .is_some_and(|key| self.lib_cards.get(key).is_none_or(Vec::is_empty)),
+            route => {
+                Self::route_to_lib_key(route).is_some() && !self.library_page_has_content(route)
+            }
         };
         if page_failed && !self.is_showing_loading_skeleton() {
             self.execute_action(UiAction::RefreshCurrentView);
@@ -5303,9 +5303,10 @@ impl AppUi {
                 PlaybackBackend::NetEase => {
                     let ck_opt = non_empty_opt(&ne_ck);
                     let radio_fut = netease_api::fetch_radio_shelves(ck_opt.as_deref());
+                    // The songs of a signed-in user are loaded with their page: they can be thousands.
                     let songs_fut = async {
                         if !ne_ck.is_empty() {
-                            netease_api::fetch_daily_songs(&ne_ck).await.ok()
+                            None
                         } else {
                             netease_api::fetch_container_detail(
                                 "ne-playlist",
@@ -5350,7 +5351,7 @@ impl AppUi {
                         });
                     }
                     if let Some(songs) = s_res {
-                        let _ = tx.send(AsyncMsg::LibrarySongsLoaded { backend, songs });
+                        let _ = tx.send(AsyncMsg::LibrarySongsLoaded { epoch: sidebar_epoch, backend, songs });
                     }
                     if let Some(pls) = p_res {
                         let mapped: Vec<MediaCardItem> = pls
@@ -5378,12 +5379,15 @@ impl AppUi {
                 PlaybackBackend::QQMusic => {
                     let ck_opt = non_empty_opt(&qq_ck);
                     let radio_fut = qq_api::fetch_radio_shelves(ck_opt.as_deref());
-                    let songs_fut = qq_api::fetch_container_detail(
-                        "qq-toplist",
-                        "26",
-                        "QQ 热歌榜",
-                        ck_opt.as_deref(),
-                    );
+                    let songs_fut = async {
+                        if qq_ck.trim().is_empty() {
+                            qq_api::fetch_container_detail("qq-toplist", "26", "QQ 热歌榜", None)
+                                .await
+                                .ok()
+                        } else {
+                            None
+                        }
+                    };
                     let pls_fut = async {
                         if !qq_ck.trim().is_empty() {
                             qq_api::fetch_user_playlists(&qq_ck).await.ok()
@@ -5415,8 +5419,9 @@ impl AppUi {
                             cards: mapped,
                         });
                     }
-                    if let Ok(det) = s_res {
+                    if let Some(det) = s_res {
                         let _ = tx.send(AsyncMsg::LibrarySongsLoaded {
+                            epoch: sidebar_epoch,
                             backend,
                             songs: det.tracks,
                         });
@@ -5590,7 +5595,7 @@ impl AppUi {
                         });
                     }
                     if let Ok(songs) = s_res {
-                        let _ = tx.send(AsyncMsg::LibrarySongsLoaded { backend, songs });
+                        let _ = tx.send(AsyncMsg::LibrarySongsLoaded { epoch: sidebar_epoch, backend, songs });
                     }
                     Self::post_ui_wake(hwnd);
                 }
