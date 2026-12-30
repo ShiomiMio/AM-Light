@@ -1176,7 +1176,7 @@ impl AppUi {
             self.search_focused = false;
             self.search_sel_anchor = None;
             self.search_box_rect
-        } else if self.route == PageRoute::LocalMusic && self.local_filter_focused {
+        } else if self.filter_field_focused() {
             self.local_filter_focused = false;
             self.local_filter_rect
         } else if self.bili_video_stage.open && self.bili_video_stage.danmaku_focused {

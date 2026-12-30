@@ -502,7 +502,7 @@ impl AppUi {
         if self.has_nas_editor_focus() {
             return self.nas_editor.focused_field.map(TextFieldId::Nas);
         }
-        if self.route == PageRoute::LocalMusic && self.local_filter_focused {
+        if self.filter_field_focused() {
             return Some(TextFieldId::LocalFilter);
         }
         if self.bili_video_stage.open
@@ -534,13 +534,18 @@ impl AppUi {
         id: TextFieldId,
         run: impl FnOnce(&mut FieldEdit, &mut String) -> T,
     ) -> Option<T> {
+        if id == TextFieldId::LocalFilter {
+            // Each library page starts with an empty filter.
+            self.page_filter_mut();
+        }
         let text = match id {
+            TextFieldId::LocalFilter if self.library_page().is_some() => &mut self.lib_filter.query,
+            TextFieldId::LocalFilter => &mut self.local_filter_query,
             TextFieldId::Proxy(_) => &mut self.network_proxy_editor.as_mut()?.1,
             TextFieldId::CustomSourceUrl => &mut self.custom_source_ui.url_input,
             TextFieldId::Nas(0) => &mut self.nas_editor.path_or_url,
             TextFieldId::Nas(1) => &mut self.nas_editor.username,
             TextFieldId::Nas(2) => &mut self.nas_editor.password,
-            TextFieldId::LocalFilter => &mut self.local_filter_query,
             TextFieldId::Danmaku => &mut self.bili_video_stage.danmaku_input,
             TextFieldId::PlaylistName => self.local_playlist_dialog.as_mut()?.name_mut(),
             TextFieldId::DanmakuBlocklistInput => &mut self.bili_video_stage.dm_block_input,
@@ -553,7 +558,7 @@ impl AppUi {
 
     fn after_text_field_edit(&mut self, id: TextFieldId, edited: bool) {
         if edited && id == TextFieldId::LocalFilter {
-            self.local_lib_rev = self.local_lib_rev.wrapping_add(1);
+            self.page_filter_changed();
         }
     }
 

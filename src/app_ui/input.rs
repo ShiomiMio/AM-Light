@@ -676,7 +676,7 @@ impl AppUi {
             let field = self.nas_editor.focused_field.unwrap_or(0);
             return self.text_field_char(TextFieldId::Nas(field), ch);
         }
-        if self.route == PageRoute::LocalMusic && self.local_filter_focused {
+        if self.filter_field_focused() {
             if ch == '\u{1b}' || ch == '\r' || ch == '\n' {
                 self.local_filter_focused = false;
                 return true;
@@ -895,7 +895,7 @@ impl AppUi {
             }
             return true;
         }
-        if self.route == PageRoute::LocalMusic && self.local_filter_focused {
+        if self.filter_field_focused() {
             self.text_field_paste(TextFieldId::LocalFilter, &clean);
             return true;
         }
@@ -1730,8 +1730,9 @@ impl AppUi {
         self.search_focused = in_search;
         self.token_box_focused =
             self.route == PageRoute::Settings && self.token_box_rect.contains(x, y);
-        self.local_filter_focused =
-            self.route == PageRoute::LocalMusic && self.local_filter_rect.contains(x, y);
+        self.local_filter_focused = (self.route == PageRoute::LocalMusic
+            || self.library_page().is_some())
+            && self.local_filter_rect.contains(x, y);
         self.custom_source_ui.url_focused = self.custom_source_url_box_shown()
             && self.custom_source_ui.url_box_rect.w > 10.0
             && self.custom_source_ui.url_box_rect.contains(x, y);
@@ -2110,6 +2111,7 @@ impl AppUi {
                     | UiAction::OpenLocalVisibleTrackContextMenu { .. }
                     | UiAction::OpenDetailContextMenu { .. }
                     | UiAction::OpenPlaylistCardContextMenu { .. }
+                    | UiAction::OpenLibrarySortMenu { .. }
                     | UiAction::CloseContextMenu
                     | UiAction::ToggleLocalMoreMenu
                     | UiAction::CloseLocalMoreMenu
@@ -2524,6 +2526,9 @@ impl AppUi {
         }
         if self.show_settings_overlay {
             self.settings_overlay_focus_search();
+            return;
+        }
+        if self.focus_page_filter() {
             return;
         }
         if self.show_lyrics_overlay {
@@ -3484,8 +3489,8 @@ impl AppUi {
             self.search_sel_anchor = None;
             return true;
         }
-        if self.route == PageRoute::LocalMusic && self.local_filter_focused {
-            if !self.local_filter_query.is_empty() {
+        if self.filter_field_focused() {
+            if !self.page_filter().is_empty() {
                 self.execute_action(UiAction::ClearLocalFilter);
                 return true;
             }

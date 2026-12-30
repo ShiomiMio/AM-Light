@@ -245,6 +245,7 @@ impl AppUi {
                 }
             }
             UiAction::ToggleAlbumsCoverFlow => {
+                self.context_menu = None;
                 if self.route == PageRoute::LibPlaylists {
                     self.playlists_cover_flow = !self.playlists_cover_flow;
                     if self.playlists_cover_flow {
@@ -2114,8 +2115,8 @@ impl AppUi {
                 self.nas_editor.focused_field = None;
             }
             UiAction::ClearLocalFilter => {
-                self.local_filter_query.clear();
-                self.local_lib_rev = self.local_lib_rev.wrapping_add(1);
+                self.page_filter_mut().clear();
+                self.page_filter_changed();
             }
             UiAction::ToggleLocalSourcesChips => {
                 self.local_sources_panel_open = !self.local_sources_panel_open;
@@ -4959,6 +4960,37 @@ impl AppUi {
                 self.detail_sort_mode = self.detail_sort_mode.cycled(field);
                 self.persist_current_detail_sort();
                 self.detail_data_rev = self.detail_data_rev.wrapping_add(1);
+            }
+            UiAction::OpenLibrarySortMenu { anchor } => {
+                self.close_menus();
+                self.local_filter_focused = false;
+                self.context_menu = Some(ContextMenuState::new(
+                    anchor,
+                    ContextMenuTarget::LibrarySort,
+                    false,
+                ));
+                self.context_submenu_open_spring.snap(0.0);
+                Self::trigger_open_spring(
+                    &mut self.context_menu_open_spring,
+                    self.settings.reduce_motion,
+                );
+            }
+            UiAction::SetLibrarySort(sort) => {
+                self.context_menu = None;
+                self.set_library_sort(sort);
+            }
+            UiAction::CycleLibrarySort(field) => {
+                if let Some(page) = self.library_page() {
+                    self.set_library_sort(self.library_sort(page).cycled(field));
+                }
+            }
+            UiAction::PlayLibraryShuffled => {
+                let list = self.library_songs_shown();
+                if !list.is_empty() {
+                    self.apply_shuffle_mode(true);
+                    let start = random_start_index(list.len());
+                    self.play_tracklist_unified(list, start, None);
+                }
             }
             UiAction::ToggleDetailDescription => {
                 self.detail_ui.desc_open = !self.detail_ui.desc_open;

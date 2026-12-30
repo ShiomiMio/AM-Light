@@ -76,7 +76,21 @@ const SCENES: &[(&str, SceneFn)] = &[
         s.frames(4);
         s.at(700.0, 430.0);
     }),
+    ("lib_songs_sort_menu", |s| {
+        s.route(PageRoute::LibSongs);
+        s.ui.settings.library_songs_sort.field = DetailSortField::Artist;
+        s.frames(3);
+        s.click(|a| matches!(a, UiAction::OpenLibrarySortMenu { .. }));
+    }),
+    ("lib_songs_filter", |s| s.library_filter(PageRoute::LibSongs, "ar")),
+    ("lib_songs_no_match", |s| s.library_filter(PageRoute::LibSongs, "qwerty")),
+    ("lib_songs_by_length", |s| {
+        s.ui.settings.library_songs_sort =
+            DetailSortMode { field: DetailSortField::Duration, descending: true };
+        s.route(PageRoute::LibSongs);
+    }),
     ("lib_albums", |s| s.route(PageRoute::LibAlbums)),
+    ("lib_albums_filter", |s| s.library_filter(PageRoute::LibAlbums, "co")),
     ("lib_artists", |s| s.route(PageRoute::LibArtists)),
     ("lib_playlists", |s| s.route(PageRoute::LibPlaylists)),
     ("lib_empty", |s| {
@@ -760,6 +774,15 @@ impl Stage {
             related_albums: cards("albums", 0, 10),
             release_sections: vec![part("albums", "专辑", 0), part("singles", "单曲与 EP", 5)],
         });
+    }
+
+    fn library_filter(&mut self, route: PageRoute, text: &str) {
+        self.route(route);
+        self.frames(3);
+        self.act(UiAction::FocusLocalFilter);
+        for ch in text.chars() {
+            self.ui.on_char_input(ch);
+        }
     }
 
     fn local(&mut self, tab: LocalMusicSubTab) {

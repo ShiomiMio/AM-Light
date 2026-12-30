@@ -3059,6 +3059,40 @@ impl AppUi {
                     disabled: false,
                 });
             }
+            ContextMenuTarget::LibrarySort => {
+                let page = self.library_page().unwrap_or(LibraryPage::Songs);
+                let now = self.library_sort(page);
+                let fields: &[DetailSortField] = match page {
+                    LibraryPage::Songs => &[
+                        DetailSortField::Title,
+                        DetailSortField::Artist,
+                        DetailSortField::Album,
+                        DetailSortField::Duration,
+                        DetailSortField::Default,
+                    ],
+                    _ => &[DetailSortField::Title, DetailSortField::Artist, DetailSortField::Default],
+                };
+                for &field in fields {
+                    items.push(CtxMenuItem::Action {
+                        label: sort_field_label(field).to_string(),
+                        action: UiAction::SetLibrarySort(DetailSortMode { field, ..now }),
+                    });
+                }
+                items.push(CtxMenuItem::Divider);
+                for (label, descending) in [("升序", false), ("降序", true)] {
+                    items.push(CtxMenuItem::Action {
+                        label: label.to_string(),
+                        action: UiAction::SetLibrarySort(DetailSortMode { descending, ..now }),
+                    });
+                }
+                if page == LibraryPage::Albums {
+                    items.push(CtxMenuItem::Divider);
+                    items.push(CtxMenuItem::Action {
+                        label: "封面浏览".to_string(),
+                        action: UiAction::ToggleAlbumsCoverFlow,
+                    });
+                }
+            }
             ContextMenuTarget::MinimalNowPlaying => {
                 items.push(CtxMenuItem::Action {
                     label: "下一首".to_string(),
@@ -3127,7 +3161,9 @@ impl AppUi {
                         "is_playing": self.smtc.status == "Playing",
                     }),
                 )),
-                ContextMenuTarget::LyricsTranslate | ContextMenuTarget::MinimalNowPlaying => None,
+                ContextMenuTarget::LyricsTranslate
+                | ContextMenuTarget::MinimalNowPlaying
+                | ContextMenuTarget::LibrarySort => None,
             };
             if let Some((target, payload)) = plugin_ctx {
                 let plugin_items = crate::plugins::bridge::cached_menu_items(target);
@@ -3150,7 +3186,11 @@ impl AppUi {
         }
 
         // Song, album and playlist menus: one order for all of them, what deletes comes last.
-        if !is_now_playing && !matches!(cm.target, ContextMenuTarget::MinimalNowPlaying) {
+        let sort_menu = matches!(cm.target, ContextMenuTarget::LibrarySort);
+        if !is_now_playing
+            && !sort_menu
+            && !matches!(cm.target, ContextMenuTarget::MinimalNowPlaying)
+        {
             let mut grouped: Vec<(u8, CtxMenuItem)> = items
                 .drain(..)
                 .filter_map(|item| match &item {
@@ -3263,6 +3303,8 @@ impl AppUi {
             matches!(it, CtxMenuItem::Action { action, .. } if menu_nav::icon(action).is_some())
         }) {
             36.0f32
+        } else if sort_menu {
+            12.0 + MENU_MARK_W
         } else {
             12.0f32
         };
@@ -3303,7 +3345,13 @@ impl AppUi {
             max_row_w.clamp(min_w, max_w)
         } else {
             let is_minimal = matches!(cm.target, ContextMenuTarget::MinimalNowPlaying);
-            let mut widest = if is_minimal { 196.0f32 } else { 224.0f32 };
+            let mut widest = if is_minimal {
+                196.0f32
+            } else if sort_menu {
+                176.0
+            } else {
+                224.0
+            };
             for it in &items {
                 let (label, size, around) = match it {
                     CtxMenuItem::Action { label, action } => {
@@ -3680,6 +3728,11 @@ impl AppUi {
                             RectF::new(rr.x + 12.0, rr.center_y() - 7.5, 15.0, 15.0),
                             fg.with_alpha(0.86),
                         );
+                    }
+                    if matches!(act, UiAction::SetLibrarySort(sort)
+                        if self.library_page().is_some_and(|p| self.library_sort(p) == sort))
+                    {
+                        r.draw_menu_mark(rr, fg);
                     }
                     let right_reserve = if sub_kind != 0 { 28.0 } else { 12.0 };
                     r.draw_text(

@@ -2685,6 +2685,7 @@ impl AppUi {
             TrackListSource::SearchSongs => self.search_songs.clone(),
             TrackListSource::SearchLocalSongs => self.search_local_songs.clone(),
             TrackListSource::LibrarySongs => self.lib_songs_with_hybrid(),
+            TrackListSource::LibraryView => self.library_songs_shown(),
             TrackListSource::LocalMusicSongs => self.current_local_visible_tracks(),
             TrackListSource::DetailTracks => self.detail_tracks_sorted(),
         }

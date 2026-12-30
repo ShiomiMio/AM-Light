@@ -92,6 +92,8 @@ pub enum ContextMenuTarget {
     NowPlaying,
     LyricsTranslate,
     MinimalNowPlaying,
+    /// Order of the open library page.
+    LibrarySort,
 }
 
 #[derive(Clone, Debug)]
@@ -2194,6 +2196,13 @@ pub enum UiAction {
     SetDetailSortDescending(bool),
     /// Column title: ascending, descending, back to the list's own order.
     CycleDetailSort(DetailSortField),
+    OpenLibrarySortMenu {
+        anchor: RectF,
+    },
+    SetLibrarySort(DetailSortMode),
+    /// The same column title on the songs page of the library.
+    CycleLibrarySort(DetailSortField),
+    PlayLibraryShuffled,
     ToggleDetailDescription,
     ToggleAllTopSongs,
     AddTrackToPlaylist {
@@ -2503,6 +2512,22 @@ impl DetailSortMode {
             (true, true) => Self::default(),
         }
     }
+
+    /// The same order for a list of songs. `Default` for what songs can't be sorted by.
+    pub fn track_order(self) -> LocalMusicSortMode {
+        use LocalMusicSortMode::*;
+        match (self.field, self.descending) {
+            (DetailSortField::Title, false) => TitleAsc,
+            (DetailSortField::Title, true) => TitleDesc,
+            (DetailSortField::Artist, false) => ArtistAsc,
+            (DetailSortField::Artist, true) => ArtistDesc,
+            (DetailSortField::Album, false) => AlbumAsc,
+            (DetailSortField::Album, true) => AlbumDesc,
+            (DetailSortField::Duration, false) => DurationAsc,
+            (DetailSortField::Duration, true) => DurationDesc,
+            (DetailSortField::Default | DetailSortField::Year, _) => Default,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Hash, Serialize, Deserialize)]
@@ -2717,7 +2742,10 @@ pub enum TrackListSource {
     HomeSongs,
     SearchSongs,
     SearchLocalSongs,
+    /// The library in its own order.
     LibrarySongs,
+    /// The songs page of the library as it is sorted and filtered.
+    LibraryView,
     LocalMusicSongs,
     DetailTracks,
 }

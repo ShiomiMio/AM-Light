@@ -650,7 +650,7 @@ impl AppUi {
                 } else if self.albums_cover_flow && !c.is_empty() {
                     self.draw_albums_cover_flow_page(r, area, win_rect, drew_custom_bg, &c)
                 } else {
-                    self.draw_alpha_grouped_cards_page(r, x0, start_y, inner_w, "专辑", &c, 2)
+                    self.draw_library_cards_page(r, x0, start_y, inner_w, "专辑", &c, LibraryPage::Albums)
                 };
                 if !c.is_empty() {
                     self.lib_cards.insert("albums".to_string(), c);
@@ -661,8 +661,8 @@ impl AppUi {
                 let is_bili = self.settings.playback_backend == PlaybackBackend::Bilibili;
                 let c = self.lib_cards.remove("artists").unwrap_or_default();
                 let heading = if is_bili { "我的关注" } else { "艺人" };
-                let out_y =
-                    self.draw_alpha_grouped_cards_page(r, x0, start_y, inner_w, heading, &c, 1);
+                let page = LibraryPage::Artists;
+                let out_y = self.draw_library_cards_page(r, x0, start_y, inner_w, heading, &c, page);
                 if !c.is_empty() {
                     self.lib_cards.insert("artists".to_string(), c);
                 }
@@ -757,7 +757,7 @@ impl AppUi {
             self.scroll_y = 0.0;
             self.scroll_target_y = 0.0;
         } else {
-            let content_total_h = (end_y - trans_dy + self.scroll_y) + 164.0;
+            let content_total_h = (end_y - trans_dy + self.scroll_y) + PAGE_BOTTOM_ROOM;
             self.max_scroll_y = (content_total_h - area.h).max(0.0);
             self.settle_page_scroll_bounds();
         }
@@ -1652,7 +1652,8 @@ impl AppUi {
         } else {
             if !is_album && hybrid_tracks.len() > 1 {
                 let cols = row_style.columns(w, self.lists_quick_button(hybrid_tracks));
-                tracks_top_y = self.draw_sort_header(r, x0, y, w, &cols);
+                let (mode, click) = (self.detail_sort_mode, UiAction::CycleDetailSort);
+                tracks_top_y = self.draw_sort_header(r, x0, y, w, &cols, mode, click);
             }
             let source = TrackListSource::DetailTracks;
             let bottom =
@@ -2538,7 +2539,7 @@ impl AppUi {
                 TrackListSource::HomeSongs => "tr_home",
                 TrackListSource::SearchSongs => "tr_srch",
                 TrackListSource::SearchLocalSongs => "tr_srch_loc",
-                TrackListSource::LibrarySongs => "tr_lib",
+                TrackListSource::LibrarySongs | TrackListSource::LibraryView => "tr_lib",
                 TrackListSource::LocalMusicSongs => "tr_loc_music",
                 TrackListSource::DetailTracks => "tr_det",
             },

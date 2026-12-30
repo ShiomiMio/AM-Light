@@ -402,6 +402,7 @@ impl AppUi {
             }
             UiAction::DeleteDownload(_) => ("删除下载", ""),
             UiAction::ToggleAlbumsCoverFlow => ("封面浏览", ""),
+            UiAction::OpenLibrarySortMenu { .. } => ("排序方式", ""),
             _ => return None,
         })
     }
