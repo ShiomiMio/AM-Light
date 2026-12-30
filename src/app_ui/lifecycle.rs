@@ -378,6 +378,8 @@ impl AppUi {
             detail_data_rev: 0,
             lib_cards_rev: 0,
             lib_songs_rev: 0,
+            page_title: String::new(),
+            page_title_y: 0.0,
             search_results_rev: 0,
             downloads_rev: 0,
             detail_task_abort: None,

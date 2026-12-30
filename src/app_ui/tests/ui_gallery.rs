@@ -61,6 +61,10 @@ const SCENES: &[(&str, SceneFn)] = &[
         s.ui.last_dispatched_query = "qwertyuiop".into();
     }),
     ("lib_songs", |s| s.route(PageRoute::LibSongs)),
+    ("lib_songs_scrolled", |s| {
+        s.route(PageRoute::LibSongs);
+        s.scroll(260.0);
+    }),
     ("lib_songs_hover", |s| {
         s.route(PageRoute::LibSongs);
         s.frames(4);

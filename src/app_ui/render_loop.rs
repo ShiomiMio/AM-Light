@@ -2451,7 +2451,7 @@ impl AppUi {
         }
 
         if compact && !on_visualizer_page {
-            self.draw_compact_content(r, win_rect);
+            self.draw_compact_content(r, win_rect, pre_drew_custom_bg);
         } else {
             self.draw_main_content_layer(r, content_area, win_rect, pre_drew_custom_bg);
         }
@@ -2686,9 +2686,7 @@ impl AppUi {
             let hit_len_before_chrome = self.hit_regions.len();
             self.key_focus.chrome_start = hit_len_before_chrome;
             self.draw_top_floating_nav(r, content_area, nav_sb_t);
-            if !compact {
-                self.draw_collapsed_detail_title(r, content_area, hit_len_before_chrome);
-            }
+            self.draw_collapsed_detail_title(r, content_area, hit_len_before_chrome);
             if compact && !viz_fullscreen {
                 self.draw_compact_dock(r, win_rect);
             } else {

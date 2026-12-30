@@ -523,6 +523,9 @@ pub struct AppUi {
     downloads_rev: u64,
     detail_task_abort: Option<tokio::task::AbortHandle>,
     track_motion_task_abort: Option<(String, tokio::task::AbortHandle)>,
+    /// Large title of the page as drawn last, and where its middle is. Empty without one.
+    page_title: String,
+    page_title_y: f32,
     home_in_flight: std::sync::Arc<std::sync::atomic::AtomicU32>,
     browse_in_flight: std::sync::Arc<std::sync::atomic::AtomicU32>,
     radio_in_flight: std::sync::Arc<std::sync::atomic::AtomicU32>,

@@ -747,6 +747,7 @@ impl AppUi {
         route_tag: u8,
     ) -> f32 {
         let mut y = start_y;
+        self.note_page_title(heading, y);
         r.draw_text(
             heading,
             RectF::new(x0, y, w, 38.0),

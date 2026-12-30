@@ -26,7 +26,13 @@ fn tab_of(route: &PageRoute) -> Option<usize> {
 }
 
 impl AppUi {
-    pub(super) fn draw_compact_content(&mut self, r: &mut D2DRenderer, win: RectF) {
+    pub(super) fn draw_compact_content(
+        &mut self,
+        r: &mut D2DRenderer,
+        win: RectF,
+        over_picture: bool,
+    ) {
+        self.page_title.clear();
         self.sidebar_nav_rect = RectF::default();
         self.local_master_rect = RectF::default();
         self.local_filter_rect = RectF::default();
@@ -56,7 +62,10 @@ impl AppUi {
         };
         let pushed_trans = ease < 0.996 && r.push_opacity_layer(win, 0.20 + 0.80 * ease);
         // Scrolled content dissolves on its way below the top controls instead of colliding with them.
-        let pushed_edge = r.push_scroll_box_fade_layer(win, self.scroll_y.clamp(0.0, top).round(), 0.0);
+        // The search field needs more room, and over a picture the page itself has to fade.
+        let fade_page = search || over_picture;
+        let pushed_edge = fade_page
+            && r.push_scroll_box_fade_layer(win, self.scroll_y.clamp(0.0, top).round(), 0.0);
         let origin = top - self.scroll_y;
         let mut y = origin;
         let custom = matches!(route, PageRoute::Home | PageRoute::Browse)
@@ -65,12 +74,13 @@ impl AppUi {
             && !custom
             && !matches!(route, PageRoute::ContainerDetail { .. } | PageRoute::Settings)
         {
+            let title = if route == PageRoute::LibPlaylists {
+                "资料库".to_owned()
+            } else {
+                self.minimal_route_title(&route)
+            };
+            self.note_page_title(&title, y);
             if y + 42.0 >= win.y && y <= win.bottom() {
-                let title = if route == PageRoute::LibPlaylists {
-                    "资料库".to_owned()
-                } else {
-                    self.minimal_route_title(&route)
-                };
                 r.draw_text(
                     &title,
                     RectF::new(22.0, y, win.w - 44.0, 42.0),
@@ -317,6 +327,9 @@ impl AppUi {
         }
         if pushed_edge {
             r.pop_layer();
+        }
+        if !fade_page {
+            self.draw_scroll_edge(r, win);
         }
         if pushed_trans {
             r.pop_layer();
@@ -634,6 +647,7 @@ impl AppUi {
             self.compact_art(r, detail.artwork_url.as_deref(), art);
         }
         y = art.bottom() + 12.0;
+        self.note_page_title(&detail.title, y - 6.0);
         if y + 28.0 >= clip.y && y <= clip.bottom() {
             r.draw_text(
                 &detail.title,

@@ -249,6 +249,7 @@ impl AppUi {
         let is_light = Theme::is_light();
 
         // Page Header
+        self.note_page_title("自定义音源", y);
         r.draw_text(
             "自定义音源",
             RectF::new(cx, y, (cw - 190.0).max(160.0), 38.0),
