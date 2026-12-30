@@ -737,7 +737,8 @@ where
     let mut resumable = total_bytes.is_some();
     on_progress(0, total_bytes);
 
-    let mut staged: Option<(StagedFile, BufWriter<fs::File>)> = None;
+    // The writer comes first, so that it is closed before the claim deletes the file.
+    let mut staged: Option<(BufWriter<fs::File>, StagedFile)> = None;
     let mut received: u64 = 0;
     let mut fruitless_resumes = 0u32;
     loop {
@@ -748,14 +749,14 @@ where
                     continue;
                 }
                 crate::perf_monitor::record_net_rx(chunk.len() as u64);
-                let (_, file) = match staged {
+                let (file, _) = match staged {
                     Some(ref mut s) => s,
                     None => {
                         let ext = sniff_audio_ext(&chunk)
                             .filter(|found| (*found, declared_ext.as_str()) != ("ogg", "opus"))
                             .unwrap_or(&declared_ext);
                         let (claim, file) = StagedFile::create(target_dir, artist, title, ext)?;
-                        staged.insert((claim, BufWriter::with_capacity(256 * 1024, file)))
+                        staged.insert((BufWriter::with_capacity(256 * 1024, file), claim))
                     }
                 };
                 file.write_all(&chunk)
@@ -801,7 +802,7 @@ where
                         }
                         // The server only sends whole files: start over, once.
                         resumable = false;
-                        if let Some((_, ref mut file)) = staged {
+                        if let Some((ref mut file, _)) = staged {
                             rewind(file).map_err(|e| format!("写入本地文件失败: {e}"))?;
                         }
                         received = 0;
@@ -819,7 +820,7 @@ where
         }
     }
 
-    let Some((claim, file)) = staged else {
+    let Some((file, claim)) = staged else {
         return Err("下载内容为空（0 字节）".to_string());
     };
     // Closes the handle before tagging, rename, or cleanup (required on Windows!)
