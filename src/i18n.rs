@@ -208,7 +208,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ("1080P 高清", ["1080P 高畫質", "1080P HD", "1080P 高画質", "1080P 고화질"]),
         ("投币", ["投幣", "Give Coin", "コイン投入", "코인 주기"]),
         ("投出 1 枚硬币？", ["投出 1 枚硬幣？", "Give 1 Coin?", "コインを 1 枚投入しますか？", "코인 1개를 줄까요?"]),
-        ("硬币投出后无法撤回。", ["硬幣投出後無法收回。", "Coins cannot be taken back.", "投入したコインは取り消せません。", "준 코인은 되돌릴 수 없습니다."]),
+        ("硬币投出后无法撤回。", ["硬幣投出後無法收回。", "Coins can't be taken back.", "投入したコインは取り消せません。", "준 코인은 되돌릴 수 없습니다."]),
         ("已为该视频投过币", ["已為該影片投過幣", "You already gave this video a coin", "この動画にはコインを投入済みです", "이미 이 동영상에 코인을 주었습니다"]),
         ("从所有收藏夹移除？", ["從所有收藏夾移除？", "Remove from All Folders?", "すべてのフォルダから削除しますか？", "모든 폴더에서 제거할까요?"]),
         ("全部移除", ["全部移除", "Remove All", "すべて削除", "모두 제거"]),
@@ -305,7 +305,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
             "넷이즈/QQ 스트림 · NCM 복호화 · FLAC→ALAC · 자동 추가 폴더에 저장"
         ]),
         ("打开导入目录", ["開啟匯入目錄", "Open Import Folder", "追加フォルダを開く", "가져오기 폴더 열기"]),
-        ("上传本地音频", ["上傳本地音訊", "Upload Audio", "ローカル追加", "로컬 오디오 업로드"]),
+        ("上传本地音频", ["上傳本機音訊", "Upload Audio", "ローカル追加", "로컬 오디오 업로드"]),
         ("推送至 Apple Music", ["推送至 Apple Music", "Send to Apple Music", "Apple Music へ送信", "Apple Music으로 전송"]),
         ("同步至 Apple Music", ["同步至 Apple Music", "Sync to Apple Music", "Apple Music と同期", "Apple Music에 동기화"]),
         ("同步资料库", ["同步資料庫", "Sync Library", "ライブラリを同期", "보관함 동기화"]),
@@ -415,7 +415,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ("新发行", ["新發行", "New Release", "ニューリリース", "신규 발매"]),
         ("Apple Music 艺人", ["Apple Music 藝人", "Apple Music Artist", "Apple Music アーティスト", "Apple Music 아티스트"]),
         ("正在载入曲目列表...", ["正在載入曲目清單…", "Loading tracklist…", "トラックを読み込み中…", "트랙 목록 불러오는 중…"]),
-        ("未能载入内容，请点击右上角刷新重试。", ["未能載入內容，請點擊右上角重新整理重試。", "Failed to load content. Click Refresh to retry.", "読み込みに失敗しました。更新ボタンを押して再試行してください。", "콘텐츠를 불러오지 못했습니다. 새로고침을 눌러 다시 시도하세요."]),
+        ("未能载入内容，请点击右上角刷新重试。", ["未能載入內容，請點擊右上角重新整理重試。", "Couldn't load this page. Click Refresh to try again.", "読み込みに失敗しました。更新ボタンを押して再試行してください。", "콘텐츠를 불러오지 못했습니다. 새로고침을 눌러 다시 시도하세요."]),
         ("暂无内容或正在加载中...", ["暫無內容或正在載入中…", "Loading or no items available…", "読み込み中、または項目がありません…", "항목이 없거나 불러오는 중…"]),
         ("未在播放", ["未在播放", "Not Playing", "停止中", "재생 중이 아님"]),
         ("前往设置", ["前往設定", "Open Settings", "設定を開く", "설정으로 이동"]),
@@ -488,7 +488,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ("原装客户端账号", ["原裝用戶端帳號", "Official Account", "公式アカウント", "공식 계정"]),
         ("未检测到桌面版 Apple Music 登录记录", [
             "未偵測到桌面版 Apple Music 登入紀錄",
-            "Official Apple Music login not detected",
+            "No Account Found in the Apple Music App",
             "公式 Apple Music のログイン未検出",
             "데스크톱 Apple Music 로그인 기록 없음"
         ]),
@@ -622,7 +622,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
 
         ("外观、性能与内存", ["外觀、效能與記憶體", "Appearance, Performance & Memory", "外観・パフォーマンス・メモリ", "외관, 성능 및 메모리"]),
         ("沉浸式窗口边框圆角", ["沉浸式視窗邊框圓角", "Window Corner Radius", "ウィンドウ角丸半径", "창 모서리 둥글기"]),
-        ("液态玻璃材质", ["液態玻璃材質", "Liquid Glass Material", "リキッドガラス質感", "리퀴드 글래스 재질"]),
+        ("液态玻璃材质", ["液態玻璃材質", "Liquid Glass Material", "Liquid Glass 素材", "리퀴드 글래스 재질"]),
         ("液态玻璃风格", ["液態玻璃風格", "Liquid Glass Style", "Liquid Glass のスタイル", "리퀴드 글래스 스타일"]),
         ("自适应", ["自適應", "Adaptive", "自動", "자동"]),
         ("清澈通透", ["清澈通透", "Clear", "クリア", "투명"]),
@@ -703,7 +703,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
             "點擊「檢查更新」向 GitHub Releases 查詢最新版本",
             "Click 'Check Updates' to query the latest release on GitHub Releases",
             "「更新確認」をクリックして GitHub Releases の最新版を確認",
-            "'업데이트 확인'을 눌러 GitHub Releases의 최신 버전을 확인하세요"
+            "‘업데이트 확인’을 눌러 GitHub Releases의 최신 버전을 확인하세요"
         ]),
         ("歌词动效与同步参考了 LyricsBlossom 及其作者分享的资料", [
             "歌詞動效與同步參考了 LyricsBlossom 及其作者分享的資料",
@@ -866,7 +866,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ]),
         ("若原版 Apple Music 出现无法播放或秒切，可点击「一键修复」备份并清理重定向", [
             "若原版 Apple Music 出現無法播放或秒切，可點擊「一鍵修復」備份並清理重新導向",
-            "If official Apple Music cannot play or skips tracks, click 1-Click Repair to back up and clear redirections",
+            "If official Apple Music can't play or skips tracks, click 1-Click Repair to back up and clear redirections",
             "公式 Apple Music が再生できない場合、「ワンクリック修復」でリダイレクトをバックアップ・解除してください",
             "공식 Apple Music이 재생되지 않거나 건너뛰면 ‘원클릭 복구’로 리디렉션을 백업 후 정리하세요"
         ]),
@@ -901,7 +901,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
             "暫無私訊邀請 · 可點擊「建立一起聽房間」產生邀請連結發給好友",
             "No inbox invites yet — click Create Room to generate a share link for friends",
             "DM 招待はありません。「ルーム作成」で友達への招待リンクを作成できます",
-            "받은 초대가 없습니다. '방 만들기'로 초대 링크를 생성해 친구에게 공유하세요."
+            "받은 초대가 없습니다. ‘방 만들기’로 초대 링크를 생성해 친구에게 공유하세요."
         ]),
         ("等待好友通过邀请链接加入房间...", [
             "等待好友透過邀請連結加入房間…",
@@ -1086,7 +1086,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ("将此项目移到回收站？", ["將此項目移到資源回收筒？", "Move This Item to the Recycle Bin?", "この項目をごみ箱に移動しますか？", "이 항목을 휴지통으로 이동하시겠습니까?"]),
         ("可从 Windows 回收站还原。", ["可從 Windows 資源回收筒還原。", "You can restore it from the Windows Recycle Bin.", "Windows のごみ箱から元に戻せます。", "Windows 휴지통에서 복원할 수 있습니다."]),
         ("移到回收站", ["移到資源回收筒", "Move to Recycle Bin", "ごみ箱に移動", "휴지통으로 이동"]),
-        ("无法移到回收站，文件未删除", ["無法移到資源回收筒，檔案未刪除", "Couldn’t move to the Recycle Bin. The file was not deleted.", "ごみ箱に移動できませんでした。ファイルは削除されていません。", "휴지통으로 이동할 수 없습니다. 파일은 삭제되지 않았습니다."]),
+        ("无法移到回收站，文件未删除", ["無法移到資源回收筒，檔案未刪除", "Couldn't move to the Recycle Bin. The file was not deleted.", "ごみ箱に移動できませんでした。ファイルは削除されていません。", "휴지통으로 이동할 수 없습니다. 파일은 삭제되지 않았습니다."]),
         ("添加到本地音乐？", ["加入本機音樂？", "Add to Local Music?", "ローカルミュージックに追加しますか？", "로컬 음악에 추가하시겠습니까?"]),
         ("添加后将扫描文件夹中的歌曲。", ["加入後將掃描資料夾中的歌曲。", "The folder will be scanned for songs.", "追加すると、フォルダ内の曲がスキャンされます。", "추가하면 폴더의 노래를 스캔합니다."]),
         ("粘贴的内容不是有效的 Media-User-Token，未保存", ["貼上的內容不是有效的 Media-User-Token，未儲存", "The pasted text is not a valid Media-User-Token and was not saved", "貼り付けた内容は有効な Media-User-Token ではないため、保存されませんでした", "붙여넣은 내용이 유효한 Media-User-Token이 아니므로 저장하지 않았습니다"]),
@@ -1188,7 +1188,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
             "暫時無法載入 B 站 Hi-Res 無損專區，請檢查網路後重試",
             "Couldn't load the Bilibili Hi-Res section. Check your connection and try again.",
             "Bilibili Hi-Res 特集を読み込めません。ネットワークを確認して再試行してください",
-            "지금은 Bilibili Hi-Res 존을 불러올 수 없습니다. 네트워크를 확인한 뒤 다시 시도해 주세요"
+            "지금은 Bilibili Hi-Res 존을 불러올 수 없습니다. 네트워크를 확인한 뒤 다시 시도하세요"
         ]),
         ("歌词来源", ["歌詞來源", "Lyrics Source", "歌詞ソース", "가사 소스"]),
         ("页面缓存", ["頁面快取", "Page Cache", "ページキャッシュ", "페이지 캐시"]),
@@ -1204,12 +1204,12 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ("默认开启；侧栏与浮层启用 iOS 26 光学折射液态玻璃材质", [
             "預設開啟；側欄與浮層啟用 iOS 26 光學折射液態玻璃材質",
             "On by default; applies iOS 26 optical refractive Liquid Glass to sidebar & floating controls",
-            "既定オン。サイドバーと浮遊UIに iOS 26 光学屈折リキッドガラスを適用",
+            "既定オン。サイドバーと浮遊UIに iOS 26 光学屈折 Liquid Glass を適用",
             "기본 켜짐. 사이드바와 플로팅 UI에 iOS 26 광학 굴절 리퀴드 글래스를 적용합니다"
         ]),
         ("未能载入内容，请按 F5 或前往设置刷新重试。", [
             "未能載入內容，請按 F5 或前往設定重新整理重試。",
-            "Failed to load content. Press F5 or refresh from Settings to retry.",
+            "Couldn't load this page. Press F5 to try again.",
             "読み込みに失敗しました。F5 キーまたは設定から更新して再試行してください。",
             "콘텐츠를 불러오지 못했습니다. F5 키를 누르거나 설정에서 새로고침하세요."
         ]),
@@ -1652,7 +1652,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ("浅色模式描边", ["淺色模式描邊", "Light Mode Border", "ライトモード枠線", "라이트 모드 테두리"]),
         ("本地与 NAS 歌曲", ["本機與 NAS 歌曲", "Local & NAS Songs", "ローカル & NAS の曲", "로컬 및 NAS 노래"]),
         ("B 站音频列表", ["B 站音訊清單", "Bilibili Audio Tracks", "Bilibili 音声トラック", "Bilibili 오디오 트랙"]),
-        ("本地与 NAS · 添加目录", ["本地與 NAS · 新增目錄", "Local & NAS · Add Folder", "ローカル & NAS・フォルダ追加", "로컬 및 NAS · 폴더 추가"]),
+        ("本地与 NAS · 添加目录", ["本機與 NAS · 新增目錄", "Local & NAS · Add Folder", "ローカル & NAS・フォルダ追加", "로컬 및 NAS · 폴더 추가"]),
         ("B 站音频 · 设置", ["B 站音訊 · 設定", "Bilibili Audio · Settings", "Bilibili 音声・設定", "Bilibili 오디오 · 설정"]),
         ("搜索本地与 NAS 歌曲、专辑、艺人、目录", [
             "搜尋本機與 NAS 歌曲、專輯、藝人、目錄",
@@ -1674,10 +1674,10 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ]),
 
         // --- Local / NAS Source Manager ---
-        ("本地与 NAS 音乐源", ["本地與 NAS 音樂來源", "Local & NAS Music Sources", "ローカル & NAS 音源", "로컬 및 NAS 음악 소스"]),
+        ("本地与 NAS 音乐源", ["本機與 NAS 音樂來源", "Local & NAS Music Sources", "ローカル & NAS 音源", "로컬 및 NAS 음악 소스"]),
         ("曲库源管理", ["曲庫來源管理", "Library Sources", "ライブラリ音源管理", "보관함 소스 관리"]),
         ("尚未添加音乐源（点击下方按钮添加本地文件夹或 NAS）", [
-            "尚未新增音樂來源（點擊下方按鈕新增本地資料夾或 NAS）",
+            "尚未新增音樂來源（點擊下方按鈕新增本機資料夾或 NAS）",
             "No music sources added yet (add a local folder or NAS below)",
             "音源が未登録です（下のボタンからローカルフォルダまたはNASを追加）",
             "추가된 음악 소스가 없습니다 (아래에서 로컬 폴더 또는 NAS를 추가하세요)"
@@ -1717,7 +1717,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
             "ローカル・SMB/UNC・WebDAV・Subsonic/Navidrome対応。ネイティブ再生・埋込アートワーク・同階層.lrc/.ttml歌詞を自動読込。",
             "로컬 드라이브, SMB/UNC, WebDAV 및 Subsonic/Navidrome 지원. 내장 앨범 아트 및 .lrc/.ttml 자막 가사를 자동 로드합니다."
         ]),
-        ("开始聆听本地与 NAS 音乐", ["開始聆聽本地與 NAS 音樂", "Start Listening to Local & NAS Music", "ローカル＆NAS音楽を再生", "로컬 및 NAS 음악 감상 시작"]),
+        ("开始聆听本地与 NAS 音乐", ["開始聆聽本機與 NAS 音樂", "Start Listening to Local & NAS Music", "ローカル＆NAS音楽を再生", "로컬 및 NAS 음악 감상 시작"]),
         ("添加本机音乐文件夹、直接打开音频文件，或连接家中的 SMB / WebDAV / Subsonic NAS 曲库。", [
             "新增本機音樂資料夾、直接開啟音訊檔案，或連接家中的 SMB / WebDAV / Subsonic NAS 曲庫。",
             "Add a local music folder, open audio files directly, or connect your SMB / WebDAV / Subsonic NAS library.",
@@ -1864,13 +1864,13 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ("1. 安装并登录原装客户端", [
             "1. 安裝並登入原裝用戶端",
             "1. Install & Sign In to Official App",
-            "1. 公式アプリをインストールしてサインイン",
+            "1. 公式アプリをインストールしてログイン",
             "1. 공식 앱 설치 및 로그인"
         ]),
         ("从 Microsoft Store 安装 Apple Music（推荐 >= 1.1792），登录已订阅账号并任选曲目播放 1 秒激活本机权限。", [
             "從 Microsoft Store 安裝 Apple Music（推薦 >= 1.1792），登入已訂閱帳號並任選曲目播放 1 秒啟用本機權限。",
             "Install Apple Music (>= 1.1792 recommended) from Microsoft Store, sign in with your subscribed account, and play any song for 1 second to activate local entitlement.",
-            "Microsoft Store から Apple Music（1.1792 以上推奨）をインストールし、契約済みアカウントでサインイン後、任意の曲を1秒再生してローカル権限を有効化します。",
+            "Microsoft Store から Apple Music（1.1792 以上推奨）をインストールし、契約済みアカウントでログイン後、任意の曲を1秒再生してローカル権限を有効化します。",
             "Microsoft Store에서 Apple Music(1.1792 이상 권장)을 설치하고 구독 계정으로 로그인한 뒤, 아무 곡이나 1초간 재생해 로컬 권한을 활성화하세요."
         ]),
         ("2. 同步原装端账号与地区", [
@@ -1883,7 +1883,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
             "點擊右側「同步原裝端」自動讀取訂閱狀態與內容地區。",
             "Click \"Sync Client\" on the right to detect your subscription status and storefront region automatically.",
             "右側の「公式端同期」をクリックすると、サブスクリプション状態と地域を自動取得します。",
-            "오른쪽 '클라이언트 동기화'를 클릭해 구독 상태와 콘텐츠 지역을 자동으로 불러오세요."
+            "오른쪽 ‘클라이언트 동기화’를 클릭해 구독 상태와 콘텐츠 지역을 자동으로 불러오세요."
         ]),
         ("3. 配置个人资料库 Token", [
             "3. 設定個人資料庫 Token",
@@ -1894,8 +1894,8 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ("点击「打开网页端」登录 music.apple.com，按 F12 → Application → Cookies 复制 media-user-token 并点「粘贴保存」。", [
             "點擊「開啟網頁端」登入 music.apple.com，按 F12 → Application → Cookies 複製 media-user-token 並點「貼上儲存」。",
             "Click \"Open Web\" to sign in at music.apple.com, press F12 → Application → Cookies, copy media-user-token, then click \"Paste & Save\".",
-            "「Webを開く」から music.apple.com にサインインし、F12 → Application → Cookies で media-user-token をコピーして「貼付して保存」を押します。",
-            "'웹 열기'로 music.apple.com에 로그인한 뒤 F12 → Application → Cookies에서 media-user-token을 복사해 '붙여넣기 저장'을 누르세요."
+            "「Webを開く」から music.apple.com にログインし、F12 → Application → Cookies で media-user-token をコピーして「貼付して保存」を押します。",
+            "‘웹 열기’로 music.apple.com에 로그인한 뒤 F12 → Application → Cookies에서 media-user-token을 복사해 ‘붙여넣기 저장’을 누르세요."
         ]),
         ("4. 播放异常 / 点歌秒切修复", [
             "4. 播放異常 / 點歌秒切修復",
@@ -1907,7 +1907,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
             "若出現無聲或秒切，點擊「重新檢測」或下方「一鍵修復」處理 Anisette / DRM 權限。",
             "If tracks stay silent or skip immediately, click \"Re-check\" or \"One-Click Fix\" below to repair Anisette / DRM permissions.",
             "無音や即スキップが発生する場合は、「再診断」または下の「ワンクリック修復」で Anisette / DRM 権限を修復してください。",
-            "무음이거나 곡이 즉시 넘어가면 '다시 검사' 또는 아래 '원클릭 복구'로 Anisette / DRM 권한을 복구하세요."
+            "무음이거나 곡이 즉시 넘어가면 ‘다시 검사’ 또는 아래 ‘원클릭 복구’로 Anisette / DRM 권한을 복구하세요."
         ]),
         ("仅启用像素等效优化，保留完整液态玻璃与高精度极光", [
             "僅啟用像素等效最佳化，保留完整液態玻璃與高精度極光",
@@ -1941,7 +1941,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
             "目前系統未安裝 OGG/Vorbis 解碼器（可在 Microsoft Store 安裝「Web 媒體延伸模組」），無法播放此 .ogg 檔案",
             "OGG/Vorbis decoder is not installed on this system (install \"Web Media Extensions\" from Microsoft Store) - unable to play this .ogg file",
             "このシステムには OGG/Vorbis デコーダーがインストールされていません（Microsoft Store で「Web メディア拡張機能」をインストールしてください）。この .ogg ファイルを再生できません",
-            "이 시스템에 OGG/Vorbis 디코더가 설치되어 있지 않아 이 .ogg 파일을 재생할 수 없습니다 (Microsoft Store에서 '웹 미디어 확장'을 설치하세요)"
+            "이 시스템에 OGG/Vorbis 디코더가 설치되어 있지 않아 이 .ogg 파일을 재생할 수 없습니다 (Microsoft Store에서 ‘웹 미디어 확장’을 설치하세요)"
         ]),
 
         // --- NetEase Heartbeat Mode & Infinite Personal FM ---
@@ -2024,7 +2024,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ]),
         ("打开 Spotify 登录窗口", [
             "開啟 Spotify 登入視窗",
-            "Open Spotify Login",
+            "Open Spotify Sign-In",
             "Spotify ログインを開く",
             "Spotify 로그인 창 열기"
         ]),
@@ -2042,9 +2042,9 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ]),
         ("Spotify 网页引擎未启动（点击下方「打开 Spotify 登录窗口」一键启动）", [
             "Spotify 網頁引擎未啟動（點擊下方「開啟 Spotify 登入視窗」一鍵啟動）",
-            "Spotify Web engine stopped (click Open Spotify Login below to launch)",
+            "Spotify Web engine stopped (click Open Spotify Sign-In below to launch)",
             "Spotify Web エンジン停止中（下の「Spotify ログインを開く」から起動）",
-            "Spotify 웹 엔진 중지됨 (아래 'Spotify 로그인 창 열기'를 눌러 실행)"
+            "Spotify 웹 엔진 중지됨 (아래 ‘Spotify 로그인 창 열기’를 눌러 실행)"
         ]),
         ("使用独立 Edge 配置文件运行 open.spotify.com（支持 Widevine 完整曲库播放），登录后自动捕获令牌并同步进度。", [
             "使用獨立 Edge 設定檔執行 open.spotify.com（支援 Widevine 完整曲庫播放），登入後自動擷取權杖並同步進度。",
@@ -2081,7 +2081,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
             "播放啟動逾時，已自動恢復介面，請在設定檢視日誌",
             "Playback startup timed out; UI recovered automatically. Check logs in Settings.",
             "再生の開始がタイムアウトしたため UI を自動復帰しました。設定からログをご確認ください",
-            "재생 시작 시간이 초과되어 UI를 자동 복구했습니다. 설정에서 로그를 확인해 주세요."
+            "재생 시작 시간이 초과되어 UI를 자동 복구했습니다. 설정에서 로그를 확인하세요."
         ]),
         ("正在关闭 Spotify 网页引擎...", [
             "正在關閉 Spotify 網頁引擎…",
@@ -2128,7 +2128,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ]),
         ("支持 Spotify 令牌 / sp_dc 登录、个人资料库、每日歌单与完整曲库流式播放", [
             "支援 Spotify 權杖 / sp_dc 登入、個人資料庫、每日歌單與完整曲庫串流播放",
-            "Supports Spotify token / sp_dc login, personal library, daily mixes & full-catalog streaming",
+            "Supports Spotify token / sp_dc sign-in, personal library, daily mixes & full-catalog streaming",
             "Spotify トークン / sp_dc ログイン、マイライブラリ、デイリーミックス、フルカタログ再生に対応",
             "Spotify 토큰 / sp_dc 로그인, 개인 보관함, 데일리 믹스 및 전체 카탈로그 스트리밍 지원"
         ]),
@@ -2196,7 +2196,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
             "Spotify 暫不支援直接寫入雲端歌單，請在 Spotify 網頁視窗中收藏",
             "Direct cloud playlist writes are not yet supported on Spotify; save tracks in the Spotify web window",
             "Spotify のクラウドプレイリスト直接書き込みは現在未対応です。Spotify ウェブウィンドウから追加してください",
-            "Spotify 클라우드 플레이리스트 직접 쓰기는 아직 지원되지 않습니다. Spotify 웹 창에서 저장해 주세요"
+            "Spotify 클라우드 플레이리스트 직접 쓰기는 아직 지원되지 않습니다. Spotify 웹 창에서 저장하세요"
         ]),
         ("Spotify 音质", [
             "Spotify 音質",
@@ -2514,7 +2514,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
             "폴더"
         ]),
         ("筛选本地歌曲、艺人或专辑...", [
-            "篩選本地歌曲、藝人或專輯…",
+            "篩選本機歌曲、藝人或專輯…",
             "Filter local songs, artists, or albums…",
             "ローカル曲・アーティスト・アルバムを絞り込み…",
             "로컬 노래, 아티스트 또는 앨범 필터링…"
@@ -2532,7 +2532,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
             "로컬 음악 스캔 중…"
         ]),
         ("未找到匹配的本地艺人", [
-            "未找到符合的本地藝人",
+            "未找到符合的本機藝人",
             "No matching local artists",
             "一致するローカルアーティストが見つかりません",
             "일치하는 로컬 아티스트가 없습니다"
@@ -2920,15 +2920,15 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ]),
         ("正在刷新歌单，请稍候…", [
             "正在重新整理歌單，請稍候…",
-            "Refreshing playlists, please wait…",
+            "Refreshing playlists…",
             "プレイリストを更新しています…",
             "플레이리스트를 새로고침하는 중입니다…"
         ]),
         ("刷新过于频繁，请稍候再试（已规避风控）", [
             "重新整理過於頻繁，請稍候再試（已規避風控）",
-            "Refreshing too frequently, please wait a moment (rate-limit protection)",
+            "Refreshed too often. Wait a moment, then try again.",
             "更新が頻繁すぎます。しばらくしてから再試行してください（制限回避）",
-            "새로고침이 너무 잦습니다. 잠시 후 다시 시도해 주세요 (요청 제한 보호)"
+            "새로고침이 너무 잦습니다. 잠시 후 다시 시도하세요 (요청 제한 보호)"
         ]),
         ("正在刷新当前歌单曲目…", [
             "正在重新整理目前歌單曲目…",
@@ -4726,7 +4726,7 @@ mod tests {
                 "目前系統未安裝 OGG/Vorbis 解碼器（可在 Microsoft Store 安裝「Web 媒體延伸模組」），無法播放此 .ogg 檔案",
                 "OGG/Vorbis decoder is not installed on this system (install \"Web Media Extensions\" from Microsoft Store) - unable to play this .ogg file",
                 "このシステムには OGG/Vorbis デコーダーがインストールされていません（Microsoft Store で「Web メディア拡張機能」をインストールしてください）。この .ogg ファイルを再生できません",
-                "이 시스템에 OGG/Vorbis 디코더가 설치되어 있지 않아 이 .ogg 파일을 재생할 수 없습니다 (Microsoft Store에서 '웹 미디어 확장'을 설치하세요)",
+                "이 시스템에 OGG/Vorbis 디코더가 설치되어 있지 않아 이 .ogg 파일을 재생할 수 없습니다 (Microsoft Store에서 ‘웹 미디어 확장’을 설치하세요)",
             ),
         ];
 
