@@ -1207,6 +1207,7 @@ impl AppUi {
                 let url = self.custom_source_ui.url_input.trim().to_string();
                 if url.is_empty() {
                     let msg = "请先输入在线 .js 音源脚本链接 (http:// 或 https://)".to_string();
+                    self.custom_source_ui.url_focused = true;
                     self.custom_source_ui.status_msg = Some((msg.clone(), true));
                     self.set_banner(msg, true);
                 } else if !self.custom_source_ui.importing {
@@ -1264,7 +1265,7 @@ impl AppUi {
                             self.try_handover_queue_to_custom_source(prev_playing, true);
                         if let Some(act) = self.custom_source_ui.registry.active_source() {
                             let msg = format!("已切换当前音源为「{}」", act.meta.name);
-                            self.custom_source_ui.status_msg = Some((msg.clone(), false));
+                            self.custom_source_ui.status_msg = None;
                             if !handed_over {
                                 self.set_banner(msg, false);
                             }
@@ -1280,20 +1281,11 @@ impl AppUi {
                 match crate::custom_sources::set_source_enabled(&id, enabled) {
                     Ok(reg) => {
                         self.custom_source_ui.registry = reg;
-                        let handed_over = if enabled {
+                        // The switch itself says that it worked.
+                        self.custom_source_ui.status_msg = None;
+                        if enabled {
                             let prev_playing = self.effective_playing_backend();
-                            self.try_handover_queue_to_custom_source(prev_playing, true)
-                        } else {
-                            false
-                        };
-                        let msg = if enabled {
-                            "已启用自定义音源".to_string()
-                        } else {
-                            "已停用自定义音源".to_string()
-                        };
-                        self.custom_source_ui.status_msg = Some((msg.clone(), false));
-                        if !handed_over {
-                            self.set_banner(msg, false);
+                            self.try_handover_queue_to_custom_source(prev_playing, true);
                         }
                     }
                     Err(e) => {
@@ -1319,7 +1311,7 @@ impl AppUi {
                     Ok(reg) => {
                         self.custom_source_ui.registry = reg;
                         let msg = "已移除自定义音源".to_string();
-                        self.custom_source_ui.status_msg = Some((msg.clone(), false));
+                        self.custom_source_ui.status_msg = None;
                         self.set_banner(msg, false);
                     }
                     Err(e) => {

@@ -201,6 +201,8 @@ pub(in crate::app_ui) enum TextFieldId {
     DanmakuBlocklistInput,
     NetEaseMessage,
     NetEasePlaylistName,
+    /// A field on the plugin page.
+    Plugin { key: u64, secret: bool },
 }
 
 impl TextFieldId {
@@ -214,6 +216,7 @@ impl TextFieldId {
             Self::DanmakuBlocklistInput => 128,
             Self::NetEaseMessage => 280,
             Self::NetEasePlaylistName => 40,
+            Self::Plugin { .. } => page_plugins::MAX_FIELD_INPUT_BYTES,
         }
     }
 
@@ -235,7 +238,7 @@ impl TextFieldId {
     }
 
     fn is_secret(self) -> bool {
-        self == Self::Nas(2)
+        matches!(self, Self::Nas(2) | Self::Plugin { secret: true, .. })
     }
 }
 
@@ -490,8 +493,11 @@ impl AppUi {
         if let Some(id) = self.ne_inbox.focused_text_field() {
             return Some(id);
         }
-        if self.language_picker_focused() || self.plugins_ui.focused_input.is_some() {
+        if self.language_picker_focused() {
             return None;
+        }
+        if self.plugins_ui.focused_input.is_some() {
+            return self.plugins_ui.focused_text_field();
         }
         if let Some((target, _)) = self.network_proxy_editor.as_ref() {
             return Some(TextFieldId::Proxy(*target));
@@ -551,6 +557,7 @@ impl AppUi {
             TextFieldId::DanmakuBlocklistInput => &mut self.bili_video_stage.dm_block_input,
             TextFieldId::NetEaseMessage => &mut self.ne_inbox.composer_text,
             TextFieldId::NetEasePlaylistName => &mut self.ne_inbox.create_playlist_name,
+            TextFieldId::Plugin { .. } => self.plugins_ui.focused_text()?,
             TextFieldId::Nas(_) | TextFieldId::SettingsSearch => return None,
         };
         Some(run(&mut self.field_edit, text))
@@ -559,6 +566,9 @@ impl AppUi {
     fn after_text_field_edit(&mut self, id: TextFieldId, edited: bool) {
         if edited && id == TextFieldId::LocalFilter {
             self.page_filter_changed();
+        }
+        if edited && matches!(id, TextFieldId::Plugin { .. }) {
+            self.plugins_ui.bump_rev();
         }
     }
 

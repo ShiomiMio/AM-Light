@@ -426,6 +426,54 @@ const SCENES: &[(&str, SceneFn)] = &[
     ("settings_cache", |s| s.settings_detail(SettingsDetailPage::Cache)),
     ("settings_custom_sources", |s| s.settings_detail(SettingsDetailPage::CustomSources)),
     ("settings_plugins", |s| s.settings_detail(SettingsDetailPage::Plugins)),
+    ("plugins_none", |s| s.settings_window(SettingsDetailPage::Plugins)),
+    ("plugins_list", |s| s.plugins(None)),
+    ("plugins_open", |s| s.plugins(Some("com.example.demo"))),
+    ("plugins_open_native", |s| s.plugins(Some("com.example.native-rpc"))),
+    ("plugins_loading", |s| {
+        s.settings_window(SettingsDetailPage::Plugins);
+        s.ui.plugins_ui.scanning = true;
+    }),
+    ("plugins_failed", |s| {
+        s.plugins(None);
+        s.ui.plugins_ui.url_input = "https://example.com/plugins/aurora.zip".into();
+        s.ui.handle_plugin_imported(Err(
+            "unsupported plugin URL file 'aurora.zip': expected .js, .amtheme.json, .amlyrics.json, or .clap".into(),
+        ));
+    }),
+    ("plugins_safe_mode", |s| {
+        s.plugins(None);
+        s.ui.plugins_ui.safe_mode_override = Some(crate::plugins::SafeModePolicy::active_with(
+            crate::plugins::SafeModeReason::BootCrashLoop { unclean_starts: 3, window_sec: 60 },
+        ));
+        for p in &mut s.ui.plugins_ui.plugins {
+            p.status = crate::plugins::PluginRuntimeStatus::BypassedSafeMode;
+        }
+        s.ui.plugins_ui.bump_rev();
+    }),
+    ("plugins_remove", |s| {
+        s.plugins(None);
+        s.act(UiAction::AskBefore(Box::new(UiAction::PluginRemove("com.example.demo".into()))));
+    }),
+    ("plugins_trust", |s| {
+        s.plugins(None);
+        s.act(UiAction::AskBefore(Box::new(UiAction::PluginTrust("com.example.native-rpc".into()))));
+    }),
+    ("sources_none", |s| s.settings_window(SettingsDetailPage::CustomSources)),
+    ("sources_list", |s| s.sources()),
+    ("sources_failed", |s| {
+        s.sources();
+        s.ui.custom_source_ui.url_input = "https://example.com/source.js".into();
+        s.ui.custom_source_ui.status_msg = Some(("在线音源下载失败：HTTP 404".into(), true));
+    }),
+    ("sources_home", |s| {
+        s.ui.settings.playback_backend = PlaybackBackend::CustomSource;
+        s.route(PageRoute::Home);
+        s.ui.custom_source_ui.registry = page_custom_sources::tests::demo_registry();
+        crate::custom_sources::downloader::set_tasks_for_preview(
+            page_custom_sources::tests::demo_tasks(),
+        );
+    }),
     ("settings_bili", |s| s.settings_detail(SettingsDetailPage::BiliPlayback)),
     ("settings_proxy", |s| s.settings_detail(SettingsDetailPage::Proxy)),
     ("settings_diagnostics", |s| s.settings_detail(SettingsDetailPage::Diagnostics)),
@@ -1051,6 +1099,58 @@ impl Stage {
         self.settings(SettingsSectionId::General);
         self.ui.settings_overlay_focus_search();
         self.ui.settings_overlay_paste(text);
+    }
+
+    /// A second-level page in the settings over the main window.
+    fn settings_window(&mut self, page: SettingsDetailPage) {
+        self.home();
+        self.frames(2);
+        self.ui.plugins_ui.test_only = true;
+        self.ui.pending_settings_detail = Some(page);
+        self.ui.open_settings_overlay(Some(page.parent()));
+    }
+
+    fn plugins(&mut self, open: Option<&str>) {
+        self.settings_window(SettingsDetailPage::Plugins);
+        let secret = ("com.example.demo".to_string(), "api_token".to_string());
+        let mut list = page_plugins::tests::demo_plugins_fixture();
+        let mut plain = list[2].clone();
+        plain.id = "com.example.theme".into();
+        plain.name = "Midnight Paper – a theme with a very long name that has to end somewhere".into();
+        plain.description = "深蓝纸张质感的主题包。".into();
+        plain.kind = crate::plugins::PluginKind::Theme;
+        plain.capabilities = vec![crate::plugins::PluginCapability::Theme];
+        plain.enabled = false;
+        plain.status = crate::plugins::PluginRuntimeStatus::Disabled;
+        let mut broken = plain.clone();
+        broken.id = "com.example.unreadable".into();
+        broken.name = broken.id.clone();
+        broken.version.clear();
+        broken.author.clear();
+        broken.description.clear();
+        broken.capabilities.clear();
+        broken.manifest = None;
+        broken.status = crate::plugins::PluginRuntimeStatus::InvalidManifest {
+            error: "invalid plugin.json: expected `,` or `}` at line 7 column 3".into(),
+        };
+        list.extend([plain, broken]);
+        self.ui.plugins_ui.apply_snapshot(list, Default::default(), [(secret, true)].into());
+        if let Some(id) = open {
+            self.act(UiAction::PluginToggleExpand(id.into()));
+        }
+    }
+
+    fn sources(&mut self) {
+        self.settings_window(SettingsDetailPage::CustomSources);
+        let mut registry = page_custom_sources::tests::demo_registry();
+        let mut off = registry.sources[1].clone();
+        off.id = "src_off".into();
+        off.meta.name = "A source whose name is far too long for one line of the list".into();
+        off.meta.author = "SomebodyWithALongName".into();
+        off.meta.format = crate::custom_sources::CustomSourceFormat::SimpleJs;
+        off.enabled = false;
+        registry.sources.push(off);
+        self.ui.custom_source_ui.registry = registry;
     }
 
     fn bili(&mut self, route: PageRoute) {
