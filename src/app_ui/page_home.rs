@@ -579,16 +579,9 @@ impl AppUi {
             Theme::text_primary(),
             align,
         );
-        r.draw_text(
-            card.subtitle,
-            RectF::new(cover.x, cover.bottom() + 27.0, cover.w, 17.0),
-            12.0,
-            400,
-            Theme::text_secondary(),
-            align,
-            true,
-            false,
-        );
+        let subtitle = RectF::new(cover.x, cover.bottom() + 27.0, cover.w, 17.0);
+        r.draw_text(card.subtitle, subtitle, 12.0, 400, Theme::text_secondary(), align, true, false);
+        self.tip_cut_text(r, subtitle, card.subtitle, 12.0, 400);
         let open = card.open_action(cover, radius, card.motion.filter(|_| !card.artist));
         self.push_card_hits(
             page,
@@ -605,7 +598,7 @@ impl AppUi {
     /// Song names are never translated, other card titles may be ours.
     #[allow(clippy::too_many_arguments)]
     fn draw_card_text(
-        &self,
+        &mut self,
         r: &mut D2DRenderer,
         card: &ShelfCard,
         rect: RectF,
@@ -616,8 +609,13 @@ impl AppUi {
     ) {
         if card.track.is_some() || is_direct_song_kind(card.kind) {
             r.draw_text_raw(card.title, rect, size, weight, color, align, true, false);
+            self.tip_cut_text(r, rect, card.title, size, weight);
         } else {
             r.draw_text(card.title, rect, size, weight, color, align, true, false);
+            if rect.contains(self.mouse_pos.0, self.mouse_pos.1) {
+                let title = i18n::translate_ui_text(card.title);
+                self.tip_cut_text(r, rect, &title, size, weight);
+            }
         }
     }
 
@@ -844,9 +842,11 @@ impl AppUi {
         line: bool,
         hov: CardHover,
     ) {
+        // The cover stands on the margin like all others, so the highlight reaches out of it.
+        let row = RectF::new(rect.x - 6.0, rect.y, rect.w + 12.0, rect.h);
         if hov.t > 0.008 {
             r.fill_rounded_rect(
-                rect,
+                row,
                 9.0,
                 Theme::row_hover().with_alpha(Theme::row_hover().a * (hov.t + 0.6 * hov.press)),
             );
@@ -855,43 +855,32 @@ impl AppUi {
             Some(tr) => (tr.name.as_str(), tr.artist_name.as_str()),
             None => (card.title, card.subtitle),
         };
-        let art = RectF::new(rect.x + 6.0, rect.y + 5.0, 48.0, 48.0);
+        let art = RectF::new(rect.x, rect.y + 5.0, 48.0, 48.0);
         let current = self.shelf_card_current(card);
         self.draw_row_cover(r, card.art, art, current, hov.t);
         let tx = art.right() + 12.0;
         // The menu button keeps its place, so names do not reflow under the pointer.
         let tw = (rect.right() - tx - 40.0).max(40.0);
         let accent = Theme::accent();
-        r.draw_text_raw(
-            title,
-            RectF::new(tx, rect.y + 9.0, tw, 20.0),
-            13.8,
-            500,
-            if current.is_some() { accent } else { Theme::text_primary() },
-            TextAlign::Left,
-            true,
-            false,
-        );
-        r.draw_text_raw(
-            subtitle,
-            RectF::new(tx, rect.y + 31.0, tw, 17.0),
-            12.0,
-            400,
-            Theme::text_secondary(),
-            TextAlign::Left,
-            true,
-            false,
-        );
+        let lines = [
+            (title, 9.0, 20.0, 13.8, 500, if current.is_some() { accent } else { Theme::text_primary() }),
+            (subtitle, 31.0, 17.0, 12.0, 400, Theme::text_secondary()),
+        ];
+        for (text, top, h, size, weight, color) in lines {
+            let at = RectF::new(tx, rect.y + top, tw, h);
+            r.draw_text_raw(text, at, size, weight, color, TextAlign::Left, true, false);
+            self.tip_cut_text(r, at, text, size, weight);
+        }
         if line {
             let ly = rect.bottom() + 1.5;
-            r.draw_line(tx, ly, rect.right() - 8.0, ly, Theme::separator(), 1.0);
+            r.draw_line(tx, ly, rect.right(), ly, Theme::separator(), 1.0);
         }
         if card.id.is_empty() {
             return;
         }
-        push_hit(&mut self.hit_regions, page.area, rect, play);
+        push_hit(&mut self.hit_regions, page.area, row, play);
         if current.is_some() {
-            push_hit(&mut self.hit_regions, page.area, rect, UiAction::TogglePlayPause);
+            push_hit(&mut self.hit_regions, page.area, row, UiAction::TogglePlayPause);
         }
         self.draw_row_menu_button(r, page.area, rect, hov.t, accent, || {
             card.as_track().map(|tr| (card.id, tr))
@@ -1442,16 +1431,6 @@ impl AppUi {
                 ),
                 None => (card.title, card.subtitle, "", 0.0),
             };
-            r.draw_text_raw(
-                title,
-                RectF::new(tx, ry + 7.0, tw, 20.0),
-                13.8,
-                500,
-                if current.is_some() { accent } else { Theme::text_primary() },
-                TextAlign::Left,
-                true,
-                false,
-            );
             let joined;
             let second_line = if album.is_empty() {
                 artist
@@ -1459,16 +1438,15 @@ impl AppUi {
                 joined = format!("{artist} · {album}");
                 &joined
             };
-            r.draw_text_raw(
-                second_line,
-                RectF::new(tx, ry + 29.0, tw, 17.0),
-                12.0,
-                400,
-                Theme::text_secondary(),
-                TextAlign::Left,
-                true,
-                false,
-            );
+            let lines = [
+                (title, 7.0, 20.0, 13.8, 500, if current.is_some() { accent } else { Theme::text_primary() }),
+                (second_line, 29.0, 17.0, 12.0, 400, Theme::text_secondary()),
+            ];
+            for (text, top, h, size, weight, color) in lines {
+                let at = RectF::new(tx, ry + top, tw, h);
+                r.draw_text_raw(text, at, size, weight, color, TextAlign::Left, true, false);
+                self.tip_cut_text(r, at, text, size, weight);
+            }
             if !badge.is_empty() {
                 r.draw_text(
                     &i18n::ui_label(badge),
@@ -1893,11 +1871,13 @@ impl AppUi {
             let mid_x = art_r.right() + 12.0;
             let mid_w = (right_edge - right_w - mid_x - 8.0).max(90.0);
 
+            let name_r = RectF::new(mid_x, ry + 8.0, mid_w, 20.0);
+            let name_weight = if is_playing_row { 600 } else { 500 };
             r.draw_text_raw(
                 &tr.name,
-                RectF::new(mid_x, ry + 8.0, mid_w, 20.0),
+                name_r,
                 14.0,
-                if is_playing_row { 600 } else { 500 },
+                name_weight,
                 if is_playing_row {
                     accent
                 } else {
@@ -1907,6 +1887,7 @@ impl AppUi {
                 true,
                 false,
             );
+            self.tip_cut_text(r, name_r, &tr.name, 14.0, name_weight);
             let mut sub_parts: Vec<&str> = Vec::with_capacity(3);
             if !tr.artist_name.is_empty() {
                 sub_parts.push(tr.artist_name.as_str());
@@ -1914,15 +1895,15 @@ impl AppUi {
             if !tr.album_name.is_empty() {
                 sub_parts.push(tr.album_name.as_str());
             }
-            if let Some(ref rsn) = entry.reason {
-                if !rsn.trim().is_empty() {
-                    sub_parts.push(rsn.trim());
-                }
-            }
+            // Only the reason is a text of ours.
+            let reason = entry.reason.as_deref().map(|t| i18n::translate_ui_text(t.trim()));
+            sub_parts.extend(reason.as_deref().filter(|t| !t.is_empty()));
             let sub_line = sub_parts.join(" · ");
-            r.draw_text(
+            let sub_r = RectF::new(mid_x, ry + 30.0, mid_w, 17.0);
+            self.tip_cut_text(r, sub_r, &sub_line, 12.0, 400);
+            r.draw_text_raw(
                 &sub_line,
-                RectF::new(mid_x, ry + 30.0, mid_w, 17.0),
+                sub_r,
                 12.0,
                 400,
                 Theme::text_secondary(),
@@ -1955,14 +1936,16 @@ impl AppUi {
                 );
             }
 
-            r.draw_line(
-                mid_x,
-                row_r.bottom(),
-                row_r.right() - 8.0,
-                row_r.bottom(),
-                Theme::separator(),
-                1.0,
-            );
+            if idx + 1 < total {
+                r.draw_line(
+                    mid_x,
+                    row_r.bottom(),
+                    row_r.right() - 8.0,
+                    row_r.bottom(),
+                    Theme::separator(),
+                    1.0,
+                );
+            }
             self.hit_regions.push(HitRegion {
                 rect: row_r,
                 action: UiAction::PlayHistoryTrackList {
