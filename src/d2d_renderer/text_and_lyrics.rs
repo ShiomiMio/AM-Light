@@ -3019,48 +3019,10 @@ impl D2DRenderer {
             self.glass_capture_bmp = None;
             self.glass_cap_w = 0;
             self.glass_cap_h = 0;
-            self.glass_local_half_blurred = None;
-            self.glass_local_half_w = 0;
-            self.glass_local_half_h = 0;
-            unsafe {
-                if let Some(ref e) = self.sidebar_reflect_blur_effect {
-                    e.SetInput(0, None::<&ID2D1Image>, true);
-                }
-            }
-            self.sidebar_reflect_cap_bmp = None;
-            self.sidebar_reflect_cap_w = 0;
-            self.sidebar_reflect_cap_h = 0;
-            self.sidebar_reflect_down_bmp = None;
-            self.sidebar_reflect_down_w = 0;
-            self.sidebar_reflect_down_h = 0;
-            self.sidebar_reflect_baked_bmp = None;
-            self.sidebar_reflect_baked_w = 0;
-            self.sidebar_reflect_baked_h = 0;
-            self.sidebar_reflect_baked_key = None;
-            self.glass_frame_snapshot = None;
-            self.glass_snap_w = 0;
-            self.glass_snap_h = 0;
-            self.glass_blurred_snapshot = None;
-            self.glass_half_w = 0;
-            self.glass_half_h = 0;
-            self.glass_top_snap = None;
-            self.glass_top_snap_w = 0;
-            self.glass_top_snap_h = 0;
-            self.glass_top_blurred = None;
-            self.glass_top_half_w = 0;
-            self.glass_top_half_h = 0;
-            self.glass_bot_snap = None;
-            self.glass_bot_snap_w = 0;
-            self.glass_bot_snap_h = 0;
-            self.glass_bot_blurred = None;
-            self.glass_bot_half_w = 0;
-            self.glass_bot_half_h = 0;
-            self.glass_snapshot_active = false;
-            self.glass_snapshot_strip_mode = false;
+            self.release_glass_surfaces();
             if let Some(ref mut gpu) = self.liquid_glass_gpu {
                 gpu.release_surfaces(true);
             }
-            self.invalidate_glass_snapshot_cache();
             self.glass_disp_maps.clear();
             self.linear_grad_cache.borrow_mut().clear();
             self.radial_glow_cache.borrow_mut().clear();
@@ -3108,9 +3070,7 @@ impl D2DRenderer {
     pub fn trim_gpu_memory(&mut self) {
         self.trim_gpu_caches_lightweight();
         self.release_soft_content();
-        self.modal_blur_cap_bmp = None;
-        self.modal_blur_half_bmp = None;
-        self.modal_blur_cap_size = (0, 0);
+        self.release_modal_blur();
         #[cfg(feature = "full-app")]
         self.release_danmaku_sprite_cache();
         if let Some(ref mut gpu) = self.viz_shaders_gpu {

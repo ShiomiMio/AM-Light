@@ -5192,6 +5192,7 @@ mod win_app {
                                     ctx.ui.viz_state.release_all_resources();
                                     ctx.renderer.release_visualizer_gpu_resources();
                                     ctx.renderer.release_row_fx_surfaces();
+                                    ctx.renderer.trim_for_hidden_window();
                                     ctx.renderer.trim_gpu_staging_if_dirty();
                                 } else {
                                     idle_wake_ms = ctx.ui.next_idle_wake_ms();

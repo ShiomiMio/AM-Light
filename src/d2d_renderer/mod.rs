@@ -427,6 +427,8 @@ pub struct D2DRenderer {
     modal_blur_cap_bmp: Option<ID2D1Bitmap1>,
     modal_blur_half_bmp: Option<ID2D1Bitmap1>,
     modal_blur_cap_size: (u32, u32),
+    modal_blur_drawn: bool,
+    trimmed_while_hidden: bool,
     pub dwrite: IDWriteFactory,
     custom_font_collection: Option<IDWriteFontCollection>,
     system_font_fallback: Option<IDWriteFontFallback>,
@@ -667,6 +669,8 @@ pub struct D2DRenderer {
     custom_bg_static_frame_fp: Cell<Option<u64>>,
     motion_textures: HashMap<String, MotionTextureEntry>,
     motion_lru_clock: u64,
+    /// When unused surfaces were dropped last, and `motion_lru_clock` then.
+    unused_sweep: (std::time::Instant, u64),
     // Reusable GPU resources for YouTube-style video bottom ambient glow (zero CPU readback!)
     #[cfg_attr(not(feature = "full-app"), allow(dead_code))]
     video_ambient_bmp: Option<ID2D1Bitmap1>,

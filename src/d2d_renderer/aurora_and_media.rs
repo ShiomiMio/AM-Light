@@ -2828,6 +2828,24 @@ impl D2DRenderer {
         }
     }
 
+    /// Drops motion covers and page backgrounds that no frame drew for a few seconds. A motion
+    /// cover keeps up to four decoder pictures alive, a background is as large as the window.
+    pub(in crate::d2d_renderer) fn drop_unused_surfaces(&mut self) {
+        const SWEEP_EVERY: std::time::Duration = std::time::Duration::from_secs(4);
+        if self.unused_sweep.0.elapsed() < SWEEP_EVERY {
+            return;
+        }
+        let since = self.unused_sweep.1;
+        let covers = self.motion_textures.len();
+        self.motion_textures.retain(|_, entry| entry.last_used_frame > since);
+        let mut released = self.motion_textures.len() < covers;
+        if let Some(ref mut gpu) = self.liquid_glass_gpu {
+            released |= gpu.release_unused_dither_surfaces();
+        }
+        self.gpu_staging_dirty |= released;
+        self.unused_sweep = (std::time::Instant::now(), self.motion_lru_clock);
+    }
+
     #[cfg(feature = "full-app")]
     pub(in crate::d2d_renderer) fn evict_motion_textures_if_full(&mut self, incoming_key: &str) {
         if self.motion_textures.contains_key(incoming_key) {
@@ -6338,24 +6356,6 @@ pub(in crate::d2d_renderer) fn extract_quadrant_palette(bgra: &[u8], w: u32, h: 
 }
 
 #[cfg(test)]
-mod aurora_veil_tests {
-    use super::*;
-
-    #[test]
-    fn only_bright_covers_get_a_darker_veil() {
-        let flat = |v: f32| [Color { r: v, g: v, b: v, a: 1.0 }; 4];
-        assert_eq!(aurora_bright_veil(&flat(0.10)), 0.0);
-        assert_eq!(aurora_bright_veil(&flat(0.45)), 0.0);
-        let light = aurora_bright_veil(&flat(0.60));
-        let capped = aurora_bright_veil(&flat(0.72));
-        let white = aurora_bright_veil(&flat(1.0));
-        assert!(light > 0.05 && light < capped, "{light} {capped}");
-        assert!(capped > 0.22 && capped < 0.25, "{capped}");
-        assert!(white > 0.46 && white <= 0.481, "{white}");
-        // Dark border + bright white center must still darken aggressively.
-        let eff = aurora_effective_cover_luma(0.44, 1.0);
-        assert!(eff > 0.72, "eff={eff}");
-#[cfg(test)]
 mod artwork_budget_tests {
     use super::artwork_over_budget;
 
@@ -6376,6 +6376,24 @@ mod artwork_budget_tests {
     }
 }
 
+#[cfg(test)]
+mod aurora_veil_tests {
+    use super::*;
+
+    #[test]
+    fn only_bright_covers_get_a_darker_veil() {
+        let flat = |v: f32| [Color { r: v, g: v, b: v, a: 1.0 }; 4];
+        assert_eq!(aurora_bright_veil(&flat(0.10)), 0.0);
+        assert_eq!(aurora_bright_veil(&flat(0.45)), 0.0);
+        let light = aurora_bright_veil(&flat(0.60));
+        let capped = aurora_bright_veil(&flat(0.72));
+        let white = aurora_bright_veil(&flat(1.0));
+        assert!(light > 0.05 && light < capped, "{light} {capped}");
+        assert!(capped > 0.22 && capped < 0.25, "{capped}");
+        assert!(white > 0.46 && white <= 0.481, "{white}");
+        // Dark border + bright white center must still darken aggressively.
+        let eff = aurora_effective_cover_luma(0.44, 1.0);
+        assert!(eff > 0.72, "eff={eff}");
     }
 }
 

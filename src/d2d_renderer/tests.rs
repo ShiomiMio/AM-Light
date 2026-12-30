@@ -2620,15 +2620,14 @@ fn single_line_text_shares_one_baseline_across_scripts() {
     }
 }
 
-#[test]
-fn renderer_draws_again_in_the_same_window_after_device_loss() {
+fn small_test_window() -> HWND {
     unsafe extern "system" fn test_wnd_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
         DefWindowProcW(h, m, w, l)
     }
-    let hwnd = unsafe {
+    unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let hinst: HINSTANCE = GetModuleHandleW(None).unwrap_or_default().into();
-        let cls = w!("AMLightDeviceLossTestHost");
+        let cls = w!("AMLightSmallRendererTestHost");
         let wc = WNDCLASSW {
             lpfnWndProc: Some(test_wnd_proc),
             hInstance: hinst,
@@ -2637,11 +2636,16 @@ fn renderer_draws_again_in_the_same_window_after_device_loss() {
         };
         let _ = RegisterClassW(&wc);
         CreateWindowExW(
-            WS_EX_NOREDIRECTIONBITMAP, cls, w!("AM Light Device Loss Test"), WS_POPUP, 0, 0, 160,
-            120, None, None, Some(hinst), None,
+            WS_EX_NOREDIRECTIONBITMAP, cls, w!("AM Light Renderer Test"), WS_POPUP, 0, 0, 160, 120,
+            None, None, Some(hinst), None,
         )
         .expect("CreateWindowExW")
-    };
+    }
+}
+
+#[test]
+fn renderer_draws_again_in_the_same_window_after_device_loss() {
+    let hwnd = small_test_window();
     let mut r = D2DRenderer::new(hwnd, 160, 120, 1.0).expect("D2DRenderer::new");
     let premultiplied = r.premultiplied_swapchain;
     let frame = |r: &mut D2DRenderer, c: Color| {
@@ -2680,6 +2684,75 @@ fn renderer_draws_again_in_the_same_window_after_device_loss() {
         assert_eq!(frame(&mut r, Color::rgb(color[0], color[1], color[2])), color);
     }
     assert!(r.lyrics_font_revision() > fonts, "text laid out on the old renderer must go");
+    drop(r);
+    unsafe {
+        let _ = DestroyWindow(hwnd);
+    }
+}
+
+#[test]
+fn window_sized_copies_and_old_covers_are_not_kept() {
+    let hwnd = small_test_window();
+    let mut r = D2DRenderer::new(hwnd, 160, 120, 1.0).expect("D2DRenderer::new");
+    let win = RectF::new(0.0, 0.0, 160.0, 120.0);
+    let frame = |r: &mut D2DRenderer, dialog: bool| {
+        r.begin_draw(Color::rgb(30, 60, 90));
+        if dialog {
+            assert!(r.draw_window_backdrop_blur(win, 11.0, 1.0));
+        }
+        r.end_draw_and_present(false);
+        assert_eq!(r.total_d2d_end_draw_errors(), 0);
+    };
+    frame(&mut r, true);
+    assert!(r.modal_blur_cap_bmp.is_some(), "kept from frame to frame while a dialog is open");
+    frame(&mut r, false);
+    assert!(r.modal_blur_cap_bmp.is_none(), "given back once it is closed");
+
+    const DIM: u32 = MAX_UNCOMPRESSED_HERO_DECODE_DIM;
+    for i in 0..12 {
+        let cover = DecodedArtworkCpu {
+            pixels: vec![120; (DIM * DIM * 4) as usize],
+            width: DIM,
+            height: DIM,
+            palette: [Color::rgb(1, 2, 3); 4],
+        };
+        assert!(r.upload_decoded_artwork(format!("cover{i}"), cover, true));
+        let bytes: u64 = r.hero_cache.values().map(|c| c.gpu_bytes()).sum();
+        assert!(bytes <= MAX_HERO_CACHE_BYTES, "{bytes} bytes of large covers");
+    }
+    assert!(r.has_artwork("cover11", true) && !r.has_artwork("cover0", true));
+
+    let motion = |key: &str| crate::motion_art::MotionFrameSnapshot {
+        key: key.to_string(),
+        width: 8,
+        height: 8,
+        bgra: std::sync::Arc::new(vec![90; 8 * 8 * 4]),
+        frame_seq: 1,
+        dxgi_texture: None,
+        _dxgi_lease: None,
+        target_dim: 8,
+    };
+    let (gone, shown) = (motion("gone"), motion("shown"));
+    let motion_frame = |r: &mut D2DRenderer, covers: &[&crate::motion_art::MotionFrameSnapshot]| {
+        r.unused_sweep.0 -= std::time::Duration::from_secs(5);
+        r.begin_draw(Color::rgb(30, 60, 90));
+        for cover in covers {
+            assert!(r.draw_motion_artwork(cover, RectF::new(8.0, 8.0, 64.0, 64.0), 6.0, 1.0));
+        }
+        r.end_draw_and_present(false);
+    };
+    motion_frame(&mut r, &[&gone, &shown]);
+    motion_frame(&mut r, &[&shown]);
+    motion_frame(&mut r, &[&shown]);
+    assert!(r.motion_textures.contains_key("shown") && !r.motion_textures.contains_key("gone"));
+
+    frame(&mut r, true);
+    r.trim_for_hidden_window();
+    assert!(r.modal_blur_cap_bmp.is_none());
+    assert_eq!(r.glass_snapshot_allocated_bytes(), 0);
+    assert!(r.has_artwork("cover11", true), "the cover in view stays");
+    assert_eq!(r.hero_cache.len(), 3);
+    frame(&mut r, true);
     drop(r);
     unsafe {
         let _ = DestroyWindow(hwnd);

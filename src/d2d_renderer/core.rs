@@ -115,7 +115,7 @@ impl D2DRenderer {
             let dxgi_device: IDXGIDevice = d3d_device
                 .cast()
                 .map_err(|e| format!("IDXGIDevice cast 失败: {e}"))?;
-            // Eliminate DXGI's default 3-frame render-ahead queue -> 1-frame input/scroll latency!
+            // DXGI queues 3 frames by default. Two still bridge a slow frame and answer input sooner.
             if let Ok(dxgi_dev1) = dxgi_device.cast::<IDXGIDevice1>() {
                 let _ = dxgi_dev1.SetMaximumFrameLatency(2);
             }
@@ -1243,6 +1243,8 @@ impl D2DRenderer {
                 modal_blur_cap_bmp: None,
                 modal_blur_half_bmp: None,
                 modal_blur_cap_size: (0, 0),
+                modal_blur_drawn: false,
+                trimmed_while_hidden: false,
                 dwrite,
                 custom_font_collection,
                 system_font_fallback,
@@ -1472,6 +1474,7 @@ impl D2DRenderer {
                 custom_bg_static_frame_fp: Cell::new(None),
                 motion_textures: HashMap::new(),
                 motion_lru_clock: 0,
+                unused_sweep: (std::time::Instant::now(), 0),
                 video_ambient_bmp: None,
                 video_ambient_baked_bmp: None,
                 video_ambient_mask_brush: None,
@@ -2540,6 +2543,72 @@ impl D2DRenderer {
         }
     }
 
+    /// Drops every picture behind glass and the frosted sidebar. The next frame that needs one
+    /// takes it again.
+    pub(in crate::d2d_renderer) fn release_glass_surfaces(&mut self) {
+        self.invalidate_glass_snapshot_cache();
+        self.unbind_glass_effect_inputs();
+        self.glass_local_half_blurred = None;
+        self.glass_local_half_w = 0;
+        self.glass_local_half_h = 0;
+        self.sidebar_reflect_cap_bmp = None;
+        self.sidebar_reflect_cap_w = 0;
+        self.sidebar_reflect_cap_h = 0;
+        self.sidebar_reflect_down_bmp = None;
+        self.sidebar_reflect_down_w = 0;
+        self.sidebar_reflect_down_h = 0;
+        self.sidebar_reflect_baked_bmp = None;
+        self.sidebar_reflect_baked_w = 0;
+        self.sidebar_reflect_baked_h = 0;
+        self.sidebar_reflect_baked_key = None;
+        self.glass_frame_snapshot = None;
+        self.glass_snap_w = 0;
+        self.glass_snap_h = 0;
+        self.glass_blurred_snapshot = None;
+        self.glass_half_w = 0;
+        self.glass_half_h = 0;
+        self.glass_top_snap = None;
+        self.glass_top_snap_w = 0;
+        self.glass_top_snap_h = 0;
+        self.glass_top_blurred = None;
+        self.glass_top_half_w = 0;
+        self.glass_top_half_h = 0;
+        self.glass_bot_snap = None;
+        self.glass_bot_snap_w = 0;
+        self.glass_bot_snap_h = 0;
+        self.glass_bot_blurred = None;
+        self.glass_bot_half_w = 0;
+        self.glass_bot_half_h = 0;
+        self.glass_snapshot_active = false;
+        self.glass_snapshot_strip_mode = false;
+        if let Some(ref mut gpu) = self.liquid_glass_gpu {
+            gpu.release_surfaces(false);
+        }
+    }
+
+    /// While nobody sees the window, keeps only what its first frame back would have to load or
+    /// decode again: the most recent covers, but no copies of the window or its glass.
+    pub fn trim_for_hidden_window(&mut self) {
+        const THUMBS: usize = 110;
+        const HEROES: usize = 8;
+        const HERO_BYTES: u64 = 24 * 1024 * 1024;
+        let covers = self.thumb_cache.len() + self.hero_cache.len();
+        trim_artwork_cache(&mut self.thumb_cache, THUMBS, u64::MAX);
+        trim_artwork_cache(&mut self.hero_cache, HEROES, HERO_BYTES);
+        self.gpu_staging_dirty |= self.thumb_cache.len() + self.hero_cache.len() < covers;
+        if std::mem::replace(&mut self.trimmed_while_hidden, true) {
+            return;
+        }
+        self.clear_crossfade_snapshot();
+        self.release_modal_blur();
+        self.release_glass_surfaces();
+        self.motion_textures.clear();
+        self.glass_capture_bmp = None;
+        self.glass_cap_w = 0;
+        self.glass_cap_h = 0;
+        self.gpu_staging_dirty = true;
+    }
+
     pub(in crate::d2d_renderer) fn recreate_backbuffer_target(&mut self) -> Result<(), String> {
         self.invalidate_glass_snapshot_cache();
         self.unbind_glass_effect_inputs();
@@ -2547,9 +2616,7 @@ impl D2DRenderer {
         self.in_lyrics_transition_sheet = false;
         self.crossfade_bmp = None;
         self.live.reset();
-        self.modal_blur_cap_bmp = None;
-        self.modal_blur_half_bmp = None;
-        self.modal_blur_cap_size = (0, 0);
+        self.release_modal_blur();
         self.backbuffer_rotated_after_present.set(false);
         unsafe {
             self.dc.SetTarget(None);
@@ -2599,7 +2666,6 @@ impl D2DRenderer {
         let new_scale = dpi_scale.max(1.0);
         let dpi_changed = (new_scale - self.dpi_scale).abs() > 0.01;
         if dpi_changed {
-            self.invalidate_glass_snapshot_cache();
             self.clear_lyrics_line_cache();
             self.text_layout_cache.clear();
             self.marquee_layout_cache.clear();
@@ -2614,43 +2680,7 @@ impl D2DRenderer {
             self.glass_capture_bmp = None;
             self.glass_cap_w = 0;
             self.glass_cap_h = 0;
-            self.glass_local_half_blurred = None;
-            self.glass_local_half_w = 0;
-            self.glass_local_half_h = 0;
-            self.sidebar_reflect_cap_bmp = None;
-            self.sidebar_reflect_cap_w = 0;
-            self.sidebar_reflect_cap_h = 0;
-            self.sidebar_reflect_down_bmp = None;
-            self.sidebar_reflect_down_w = 0;
-            self.sidebar_reflect_down_h = 0;
-            self.sidebar_reflect_baked_bmp = None;
-            self.sidebar_reflect_baked_w = 0;
-            self.sidebar_reflect_baked_h = 0;
-            self.sidebar_reflect_baked_key = None;
-            self.glass_frame_snapshot = None;
-            self.glass_snap_w = 0;
-            self.glass_snap_h = 0;
-            self.glass_blurred_snapshot = None;
-            self.glass_half_w = 0;
-            self.glass_half_h = 0;
-            self.glass_top_snap = None;
-            self.glass_top_snap_w = 0;
-            self.glass_top_snap_h = 0;
-            self.glass_top_blurred = None;
-            self.glass_top_half_w = 0;
-            self.glass_top_half_h = 0;
-            self.glass_bot_snap = None;
-            self.glass_bot_snap_w = 0;
-            self.glass_bot_snap_h = 0;
-            self.glass_bot_blurred = None;
-            self.glass_bot_half_w = 0;
-            self.glass_bot_half_h = 0;
-            self.glass_snapshot_active = false;
-            self.glass_snapshot_strip_mode = false;
-            self.unbind_glass_effect_inputs();
-            if let Some(ref mut gpu) = self.liquid_glass_gpu {
-                gpu.release_surfaces(false);
-            }
+            self.release_glass_surfaces();
             if let Some(ref mut gpu) = self.viz_shaders_gpu {
                 gpu.release_surfaces();
             }
@@ -2699,50 +2729,13 @@ impl D2DRenderer {
         self.width_px = w;
         self.height_px = h;
         self.corner_cutout_geom = None;
-        self.glass_frame_snapshot = None;
-        self.glass_snap_w = 0;
-        self.glass_snap_h = 0;
-        self.glass_blurred_snapshot = None;
-        self.glass_half_w = 0;
-        self.glass_half_h = 0;
-        self.glass_top_snap = None;
-        self.glass_top_snap_w = 0;
-        self.glass_top_snap_h = 0;
-        self.glass_top_blurred = None;
-        self.glass_top_half_w = 0;
-        self.glass_top_half_h = 0;
-        self.glass_bot_snap = None;
-        self.glass_bot_snap_w = 0;
-        self.glass_bot_snap_h = 0;
-        self.glass_bot_blurred = None;
-        self.glass_bot_half_w = 0;
-        self.glass_bot_half_h = 0;
-        self.glass_local_half_blurred = None;
-        self.glass_local_half_w = 0;
-        self.glass_local_half_h = 0;
-        self.sidebar_reflect_cap_bmp = None;
-        self.sidebar_reflect_cap_w = 0;
-        self.sidebar_reflect_cap_h = 0;
-        self.sidebar_reflect_down_bmp = None;
-        self.sidebar_reflect_down_w = 0;
-        self.sidebar_reflect_down_h = 0;
-        self.sidebar_reflect_baked_bmp = None;
-        self.sidebar_reflect_baked_w = 0;
-        self.sidebar_reflect_baked_h = 0;
-        self.sidebar_reflect_baked_key = None;
-        self.glass_snapshot_active = false;
-        self.glass_snapshot_strip_mode = false;
-        if let Some(ref mut gpu) = self.liquid_glass_gpu {
-            gpu.release_surfaces(false);
-        }
         if let Some(ref mut gpu) = self.viz_shaders_gpu {
             gpu.release_surfaces();
         }
         if let Some(ref mut gpu) = self.audiolink_gpu {
             gpu.release_surfaces();
         }
-        self.invalidate_glass_snapshot_cache();
-        self.unbind_glass_effect_inputs();
+        self.release_glass_surfaces();
         self.release_lyrics_transition_surfaces();
         unsafe {
             self.dc.SetTarget(None);
@@ -2999,6 +2992,8 @@ impl D2DRenderer {
 
     pub fn begin_draw(&mut self, clear_color: Color) {
         self.live.reset();
+        self.trimmed_while_hidden = false;
+        self.drop_unused_surfaces();
         self.reset_per_frame_glass_stats();
         self.line_blur_slot_cursor.set(0);
         self.glass_local_fallback_pending_flush.set(false);
@@ -3054,6 +3049,8 @@ impl D2DRenderer {
         }
 
         self.live.reset();
+        self.trimmed_while_hidden = false;
+        self.drop_unused_surfaces();
         self.reset_per_frame_glass_stats();
         self.line_blur_slot_cursor.set(0);
         self.glass_local_fallback_pending_flush.set(false);
@@ -3272,6 +3269,10 @@ impl D2DRenderer {
                 self.invalidate_dirty_history_full();
             } else if let Some(cap_path) = self.pending_capture_path.take() {
                 let _ = self.save_backbuffer_to_png(&cap_path);
+            }
+            // A window-sized copy is only worth its memory while a dialog is open.
+            if !std::mem::take(&mut self.modal_blur_drawn) && self.modal_blur_cap_bmp.is_some() {
+                self.release_modal_blur();
             }
             self.glass_snapshot_active = false;
             self.glass_snapshot_strip_mode = false;
@@ -3667,6 +3668,7 @@ impl D2DRenderer {
                 self.modal_blur_half_bmp = Some(half_bmp);
                 self.modal_blur_cap_size = (w, h);
             }
+            self.modal_blur_drawn = true;
             let (Some(cap_bmp), Some(half_bmp), Some(blur)) = (
                 self.modal_blur_cap_bmp.clone(),
                 self.modal_blur_half_bmp.clone(),
@@ -3774,6 +3776,12 @@ impl D2DRenderer {
             self.resume_dirty_clip();
             true
         }
+    }
+
+    pub(in crate::d2d_renderer) fn release_modal_blur(&mut self) {
+        self.modal_blur_cap_bmp = None;
+        self.modal_blur_half_bmp = None;
+        self.modal_blur_cap_size = (0, 0);
     }
 
     /// Reads back the finished DXGI swapchain backbuffer via a D3D11 staging texture into an
