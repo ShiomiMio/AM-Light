@@ -1243,7 +1243,7 @@ fn right_click_on_back_leads_to_any_earlier_page() {
     assert!(ui.on_right_click(20.0, 20.0));
     let menu = ui.context_menu.as_ref().unwrap();
     assert!(matches!(menu.target, ContextMenuTarget::BackHistory));
-    assert_eq!(menu.anchor, back);
+    assert!(menu.is_at_pointer() && menu.anchor.x == back.x && menu.anchor.y > back.bottom());
 
     ui.execute_action(UiAction::NavigateBackBy(2));
     assert!(ui.context_menu.is_none());

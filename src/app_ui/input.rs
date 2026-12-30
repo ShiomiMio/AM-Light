@@ -2692,8 +2692,10 @@ impl AppUi {
         }
         let top = self.hit_regions.iter().rev().find(|h| h.rect.contains(x, y));
         if let Some(back) = top.filter(|h| matches!(h.action, UiAction::NavigateBack)) {
-            let target = ContextMenuTarget::BackHistory;
-            self.context_menu = Some(ContextMenuState::new(back.rect, target, false));
+            // Below the button and to the right: to the left there is only the sidebar.
+            let anchor = RectF::new(back.rect.x, back.rect.bottom() + 6.0, 1.0, 1.0);
+            self.context_menu =
+                Some(ContextMenuState::new(anchor, ContextMenuTarget::BackHistory, false));
             self.context_submenu_open_spring.snap(0.0);
             Self::trigger_open_spring(
                 &mut self.context_menu_open_spring,
