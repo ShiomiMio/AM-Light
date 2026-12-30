@@ -843,7 +843,7 @@ const SONGS: [&str; 20] = [
     "静かな機械", "Velvet Room", "Signal Lost", "雨停之前", "Crimson Arcade", "Low Tide", "Outro",
 ];
 
-fn track(i: usize) -> AgentTrackInput {
+pub(super) fn track(i: usize) -> AgentTrackInput {
     let (album, artist) = ALBUMS[i % COVERS];
     let traits: &[&str] = [&["lossless"][..], &["hi-res-lossless", "atmos"], &[], &["lossless", "atmos"]][i % 4];
     AgentTrackInput {
@@ -1047,7 +1047,7 @@ fn devices() -> Vec<AudioOutputDevice> {
     vec![dev(0, "扬声器 (Realtek(R) Audio)"), dev(1, "WH-1000XM5"), dev(2, "DELL U2723QE (NVIDIA High Definition Audio)")]
 }
 
-fn transfer(tracks: Vec<AgentTrackInput>, done: bool) -> PlaylistTransferState {
+pub(super) fn transfer(tracks: Vec<AgentTrackInput>, done: bool) -> PlaylistTransferState {
     let n = tracks.len();
     PlaylistTransferState {
         source_title: "Late Night Study · 深夜自习室".into(),

@@ -5559,11 +5559,7 @@ impl AppUi {
                             && !self.bili_video_stage.danmaku_items.is_empty())),
                 self.settings.reduce_motion,
             )
-            || (self.settings.playback_backend == PlaybackBackend::Bilibili
-                && (self.bili_home.feed_loading
-                    || self.bili_social.msg_loading
-                    || self.bili_social.dyn_loading
-                    || self.bili_social.fav_loading))
+            || self.bili_page_is_loading()
         {
             return true;
         }
@@ -5786,6 +5782,35 @@ impl AppUi {
                 && (self.smtc.status == "Playing" || self.eq_bars_smooth.iter().any(|&v| v > 0.015)))
     }
 
+    /// Whether a spinner of a job that goes on in the background is on screen. Its progress comes
+    /// with messages, and each of those draws a frame.
+    pub(in crate::app_ui) fn background_job_moves(&self) -> bool {
+        if self.show_lyrics_overlay && self.lyrics_open_spring.value >= 0.996 {
+            return false;
+        }
+        let syncing = self.am_sync_running
+            && matches!(
+                self.route,
+                PageRoute::LibSongs | PageRoute::LibDownloads | PageRoute::ContainerDetail { .. }
+            );
+        // The ring in the sidebar turns until the first songs are done.
+        let ring_turns = !self.settings.reduce_motion
+            && self.sidebar_open_spring.value > 0.003
+            && self.active_playlist_transfer_progress().is_some_and(|(done, _)| done <= 0.02);
+        syncing || ring_turns
+    }
+
+    fn bili_page_is_loading(&self) -> bool {
+        self.settings.playback_backend == PlaybackBackend::Bilibili
+            && match self.route {
+                PageRoute::Home => self.bili_home.feed_loading,
+                PageRoute::BiliMessages => self.bili_social.msg_loading,
+                PageRoute::BiliDynamic => self.bili_social.dyn_loading,
+                PageRoute::BiliFavorites => self.bili_social.fav_loading,
+                _ => false,
+            }
+    }
+
     /// Anything that needs further frames, apart from the spectrum icons and playback progress.
     pub(in crate::app_ui) fn moves_besides_playback(&self) -> bool {
         if self.is_window_minimized {
@@ -5811,10 +5836,7 @@ impl AppUi {
             || self
                 .alpha_index
                 .is_animating(matches!(self.active_drag, Some(ActiveDrag::AlphaIndexScrub(_))))
-            || self.am_sync_running
-            || self.is_playlist_transfer_in_flight()
-            || self.active_playlist_transfer_progress().is_some()
-            || self.update_modal.as_ref().is_some_and(|m| m.downloading)
+            || self.background_job_moves()
         {
             return true;
         }
@@ -5893,11 +5915,7 @@ impl AppUi {
                             && !self.bili_video_stage.danmaku_items.is_empty())),
                 self.settings.reduce_motion,
             )
-            || (self.settings.playback_backend == PlaybackBackend::Bilibili
-                && (self.bili_home.feed_loading
-                    || self.bili_social.msg_loading
-                    || self.bili_social.dyn_loading
-                    || self.bili_social.fav_loading))
+            || self.bili_page_is_loading()
         {
             return true;
         }
