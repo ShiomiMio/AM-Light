@@ -277,6 +277,13 @@ impl ShelfGrid {
             HomeSectionLayout::CircularArtists => wide(190.0, gap),
             HomeSectionLayout::SquareShelf | HomeSectionLayout::RadioStationRow => wide(205.0, gap),
         });
+        // Songs that end before the last column of a wide window share its width instead.
+        let cols = if layout == HomeSectionLayout::TrackGrid && cols > 3 && n > 0 {
+            let rows = n.div_ceil(cols).min(if expanded { n } else { max_rows.max(1) });
+            cols.min(n.div_ceil(rows)).max(3)
+        } else {
+            cols
+        };
         let card_w = (w - gap * (cols - 1) as f32) / cols as f32;
         let (card_h, row_gap) = match layout {
             HomeSectionLayout::HomeTopPicks => ((card_w * 1.28).clamp(245.0, 415.0), 16.0),
@@ -710,6 +717,16 @@ mod tests {
                 last = n;
             }
         }
+    }
+
+    #[test]
+    fn a_dozen_songs_fill_a_wide_window() {
+        for expanded in [false, true] {
+            let g = ShelfGrid::new(HomeSectionLayout::TrackGrid, 2090.0, 12, 4, expanded);
+            assert_eq!((g.cols, g.rows, g.scrolls()), (4, 3, false));
+        }
+        let g = ShelfGrid::new(HomeSectionLayout::TrackGrid, 2090.0, 30, 4, false);
+        assert_eq!((g.cols, g.rows, g.scrolls()), (5, 4, true));
     }
 
     #[test]

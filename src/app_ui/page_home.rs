@@ -2,8 +2,11 @@ use super::shelf::{ShelfCard, ShelfGrid, ShelfItems, FEATURE_TEXT_H};
 use super::*;
 use std::borrow::Cow;
 
-/// Songs a chart shows before it is expanded.
-const RANKED_PREVIEW: usize = 10;
+/// Songs a chart shows before it is expanded: ten, or as many more as fill the last row.
+fn ranked_preview(cols: usize) -> usize {
+    10usize.next_multiple_of(cols)
+}
+
 /// Free space below a shelf.
 const SHELF_GAP: f32 = 30.0;
 const COVER_RADIUS: f32 = 12.0;
@@ -1268,7 +1271,7 @@ impl AppUi {
             let hidden = if self.is_bili_video_mode() {
                 total.max(sec.tracks.len()) > 12
             } else if sec.layout == HomeSectionLayout::RankedTracks {
-                total > RANKED_PREVIEW
+                total > ranked_preview(grid.cols)
             } else {
                 grid.scrolls()
             };
@@ -1326,7 +1329,7 @@ impl AppUi {
             }
             let ranked = sec.layout == HomeSectionLayout::RankedTracks;
             let closed_h = if ranked {
-                total.min(RANKED_PREVIEW).div_ceil(grid.cols) as f32 * grid.card_h
+                total.min(ranked_preview(grid.cols)).div_ceil(grid.cols) as f32 * grid.card_h
             } else {
                 ShelfGrid::new(sec.layout, w, total, rows, false).height()
             };
@@ -1378,7 +1381,7 @@ impl AppUi {
             let song = |c: &&PlatformCard| c.track_input.is_some() || is_direct_song_kind(&c.kind);
             sec.items.iter().filter(song).count()
         };
-        let shown = if expanded { count } else { count.min(RANKED_PREVIEW) };
+        let shown = if expanded { count } else { count.min(ranked_preview(grid.cols)) };
         let height = shown.div_ceil(grid.cols) as f32 * ROW_H;
         if y + height < -280.0 || y > page.win_h + 420.0 {
             return height;
