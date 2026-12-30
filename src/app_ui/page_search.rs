@@ -178,8 +178,8 @@ impl AppUi {
         };
         r.draw_text(
             &format!("“{query}” 的搜索结果"),
-            RectF::new(x0, y, (w - busy_w - 12.0).max(120.0), 36.0),
-            26.0,
+            RectF::new(x0, y, (w - busy_w - 12.0).max(120.0), 38.0),
+            28.0,
             700,
             Theme::text_primary(),
             TextAlign::Left,
@@ -485,7 +485,7 @@ impl AppUi {
         r.draw_text(
             title,
             RectF::new(x0, y, title_w, 26.0),
-            18.0,
+            20.0,
             700,
             Theme::text_primary(),
             TextAlign::Left,
@@ -843,7 +843,7 @@ impl AppUi {
         r.draw_text(
             "最近搜索",
             RectF::new(x0, y, w - clear_w - 12.0, 26.0),
-            18.0,
+            20.0,
             700,
             Theme::text_primary(),
             TextAlign::Left,

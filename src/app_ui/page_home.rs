@@ -134,7 +134,7 @@ impl AppUi {
         r.draw_text(
             heading,
             RectF::new(x0, y, w, 40.0),
-            30.0,
+            28.0,
             700,
             Theme::text_primary(),
             TextAlign::Left,

@@ -127,8 +127,8 @@ impl AppUi {
         if y + 40.0 >= -40.0 && y <= view_h + 40.0 {
             r.draw_text(
                 "设置",
-                RectF::new(cx + 4.0, y, cw - 8.0, 36.0),
-                24.0,
+                RectF::new(cx + 4.0, y - 1.0, cw - 8.0, 38.0),
+                28.0,
                 700,
                 Theme::text_primary(),
                 TextAlign::Left,
@@ -492,7 +492,7 @@ impl AppUi {
                     let top_r = RectF::new(kr.x + 1.0, kr.y + 4.0, kr.w - 2.0, 16.0);
                     let bot_r = RectF::new(kr.x + 1.0, kr.y + 20.0, kr.w - 2.0, 15.0);
                     r.draw_text(key.label, top_r, 11.2, 600, fg, TextAlign::Center, true, false);
-                    r.draw_text(slot.short_label(), bot_r, 9.2, 500, sub_fg, TextAlign::Center, true, false);
+                    r.draw_text(slot.short_label(), bot_r, 10.0, 500, sub_fg, TextAlign::Center, true, false);
                 } else {
                     r.draw_text(key.label, kr, 11.2, 500, fg, TextAlign::Center, true, false);
                 }

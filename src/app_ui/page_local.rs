@@ -1661,14 +1661,14 @@ impl AppUi {
         // Left bold title `本地音乐`
         let title_tr = i18n::translate_ui_text("本地音乐");
         let measured_title_w = r
-            .measure_single_line_text_width(title_tr.as_ref(), 24.0, 700)
+            .measure_single_line_text_width(title_tr.as_ref(), 28.0, 700)
             .ceil();
         let max_title_w = (pick_dir_r.x - x0 - 16.0).max(96.0);
         let title_w = (measured_title_w + 4.0).min(max_title_w);
         r.draw_text(
             "本地音乐",
-            RectF::new(x0, header_y, title_w, header_h),
-            24.0,
+            RectF::new(x0, header_y - 2.0, title_w, header_h + 4.0),
+            28.0,
             700,
             Theme::text_primary(),
             TextAlign::Left,
@@ -3157,7 +3157,7 @@ impl AppUi {
                     r.draw_text(
                         "SQ",
                         badge_r,
-                        9.4,
+                        10.0,
                         700,
                         badge_col,
                         TextAlign::Center,

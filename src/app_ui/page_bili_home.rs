@@ -1877,13 +1877,13 @@ impl AppUi {
             }
             if badge > 0 {
                 let badge_str = format_unread_badge(badge);
-                let bw = (r.measure_single_line_text_width(&badge_str, 8.8, 700) + 6.0).max(13.0);
-                let br = RectF::new(qr.right() - bw + 2.0, qr.y + 1.0, bw, 13.0);
-                r.fill_rounded_rect(br, 6.5, BILI_PINK);
+                let bw = (r.measure_single_line_text_width(&badge_str, 10.0, 700) + 8.0).max(16.0);
+                let br = RectF::new(qr.right() - bw + 3.0, qr.y - 1.0, bw, 16.0);
+                r.fill_rounded_rect(br, 8.0, BILI_PINK);
                 r.draw_text(
                     &badge_str,
                     br,
-                    8.8,
+                    10.0,
                     700,
                     Color::rgb(255, 255, 255),
                     TextAlign::Center,
@@ -1916,16 +1916,7 @@ impl AppUi {
                 BILI_PINK.with_alpha(if is_light { 0.14 } else { 0.24 }),
             );
             r.stroke_circle(av_r.center_x(), av_r.center_y(), av_sz * 0.5, BILI_PINK.with_alpha(0.55), 1.0);
-            r.draw_text(
-                &ui_label("登录"),
-                av_r,
-                9.5,
-                700,
-                bili_pink_text(is_light),
-                TextAlign::Center,
-                true,
-                false,
-            );
+            r.draw_icon(SfIcon::PersonSquare, av_r.inset(6.5, 6.5), bili_pink_text(is_light));
         }
         self.hit_regions.push(HitRegion {
             rect: av_r,
@@ -2205,7 +2196,7 @@ impl AppUi {
         r.draw_text(
             &ui_label(&heading),
             RectF::new(x0, y, (w - ref_w - back_w - 20.0).max(120.0), 30.0),
-            19.0,
+            20.0,
             700,
             bili_text_primary(is_light),
             TextAlign::Left,
@@ -2973,7 +2964,7 @@ impl AppUi {
         let muted = bili_text_muted(is_light);
         let up_r = RectF::new(mx, meta_r.y + 2.0, 20.0, 14.0);
         r.stroke_rounded_rect(up_r, 3.0, muted.with_alpha(0.65), 1.0);
-        r.draw_text("UP", up_r, 8.8, 600, muted, TextAlign::Center, true, false);
+        r.draw_text("UP", up_r, 10.0, 600, muted, TextAlign::Center, true, false);
         mx += 24.0;
 
         let rem_w = (meta_r.right() - mx).max(0.0);

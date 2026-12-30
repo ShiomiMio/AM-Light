@@ -1866,7 +1866,7 @@ impl AppUi {
             r.draw_mono_text(
                 &pct_txt,
                 ring_btn,
-                8.2,
+                10.0,
                 600,
                 Theme::text_primary(),
                 TextAlign::Center,
@@ -6114,7 +6114,7 @@ impl AppUi {
                 // Sized for the longest value so the line keeps its ends while time ticks.
                 let mut labels = None;
                 if self.settings.player_bar_show_progress_time {
-                    let left_w = format_dur(self.smtc.duration_sec).len() as f32 * 5.8 + 4.0;
+                    let left_w = format_dur(self.smtc.duration_sec).len() as f32 * 6.1 + 4.0;
                     let right_w = left_w + 5.0;
                     if meta_rect.w >= MINI_META_MIN_W && pb.w - left_w - right_w >= MINI_META_MIN_W
                     {

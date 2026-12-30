@@ -107,12 +107,12 @@ fn draw_ne_heading(
     refresh_action: Option<UiAction>,
 ) -> f32 {
     let tr_title = i18n::translate_ui_text(title);
-    let tw = (r.measure_single_line_text_width(&tr_title, 19.0, 700).ceil() + 2.0)
+    let tw = (r.measure_single_line_text_width(&tr_title, 20.0, 700).ceil() + 2.0)
         .min((w - 56.0).max(80.0));
     r.draw_text(
         title,
         RectF::new(x0, y, tw, 28.0),
-        19.0,
+        20.0,
         700,
         Theme::text_primary(),
         TextAlign::Left,
@@ -1093,7 +1093,7 @@ impl AppUi {
             );
             let mut sub_x = tx;
             if let Some(qtag) = ne_quality_badge(tr) {
-                let qw = r.measure_single_line_text_width(&i18n::ui_label(qtag), 9.6, 600).ceil() + 8.0;
+                let qw = r.measure_single_line_text_width(&i18n::ui_label(qtag), 10.0, 600).ceil() + 8.0;
                 let pill = RectF::new(sub_x, rect.y + 34.0, qw, 16.0);
                 let gold = if Theme::is_light() {
                     Color::rgb(176, 114, 18)
@@ -1104,7 +1104,7 @@ impl AppUi {
                 r.draw_text(
                     qtag,
                     pill,
-                    9.4,
+                    10.0,
                     600,
                     gold,
                     TextAlign::Center,
