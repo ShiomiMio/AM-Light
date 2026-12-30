@@ -3017,6 +3017,13 @@ mod win_app {
                                 let _ = cancel_pending_minimize_in_ctx(ctx);
                             } else {
                                 ctx.ui.on_window_focus_lost();
+                                // Global hotkeys are off while one is being recorded, and the keys
+                                // for it now go elsewhere.
+                                if ctx.ui.recording_global_hotkey.is_some() {
+                                    ctx.ui.handle_global_hotkey_record_key(
+                                        VK_ESCAPE.0, false, false, false, false,
+                                    );
+                                }
                                 // P1-6: Restrict heavy SetProcessWorkingSetSize / IDXGIDevice3::Trim()
                                 // to minimized state; visible unfocused windows (e.g. second-monitor
                                 // Lyrics) only run zero-stall lightweight cache shrink!
