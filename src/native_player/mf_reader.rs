@@ -1,6 +1,7 @@
 //! Media Foundation as a [`PcmReader`]: MP3, AAC, ALAC, WMA and whatever else Windows decodes.
 
 use super::decode_ahead::PcmReader;
+use super::encoder_gaps::{self, EncoderGaps};
 use super::*;
 use crate::ogg_decoder::OggReadChunk;
 use windows::Win32::Media::MediaFoundation::IMFMediaBuffer;
@@ -18,7 +19,23 @@ pub(super) struct MfPcmReader {
     ch_positions: Vec<u32>,
     source_url_or_path: String,
     stream: ResolvedAudioStream,
+    cut: CutState,
 }
+
+/// Takes the encoder's silence off.
+struct CutState {
+    gaps: Option<EncoderGaps>,
+    /// Decoded frame that comes next, from the start of the file; unknown after a seek.
+    next_frame: Option<u64>,
+    /// Off when `next_frame` is too vague to tell the last notes from the silence behind them.
+    end_known: bool,
+    /// What came behind the end of the song so far.
+    behind_end: Vec<f32>,
+    src_ch: usize,
+}
+
+/// Louder than this it is not the encoder's silence, which has some noise of the song in it.
+const SILENCE: f32 = 0.05;
 
 // SAFETY: the reader is created in the multithreaded apartment, whose objects may be called from
 // all of its threads, and `attach_thread` puts the decoder's thread into it.
@@ -43,15 +60,75 @@ impl Drop for MfThread {
     }
 }
 
+impl CutState {
+    fn new(gaps: Option<EncoderGaps>, src_ch: usize) -> Self {
+        Self { gaps, next_frame: Some(0), end_known: true, behind_end: Vec::new(), src_ch }
+    }
+
+    /// After a seek to `target_sec` of the song.
+    fn moved(&mut self, target_sec: f64) {
+        let from_start = target_sec <= 0.0;
+        self.next_frame = from_start.then_some(0);
+        self.end_known = from_start || self.gaps.is_some_and(|g| g.exact_seeks);
+        self.behind_end.clear();
+    }
+
+    /// Takes the encoder's silence off `out`, whose first frame belongs at `start_sec` of the
+    /// file. Returns where what is left belongs in the song, `None` when nothing is.
+    fn cut_gaps(&mut self, start_sec: f64, out: &mut Vec<f32>) -> Option<f64> {
+        let Some(gaps) = self.gaps else {
+            return Some(start_sec);
+        };
+        let ch = self.src_ch;
+        let start = match self.next_frame {
+            Some(n) => n,
+            None if start_sec >= 0.0 => (start_sec * f64::from(gaps.rate)).round() as u64,
+            None => {
+                self.gaps = None;
+                return Some(start_sec);
+            }
+        };
+        let frames = (out.len() / ch) as u64;
+        self.next_frame = Some(start + frames);
+        let song_end = if self.end_known { gaps.lead + gaps.valid } else { u64::MAX };
+        let end = song_end.saturating_sub(start).min(frames) as usize;
+        let lead = gaps.lead.saturating_sub(start).min(end as u64) as usize;
+        // Right before a loud start the encoder's silence is not silent any more.
+        let quiet = (gaps.lead * 2 / 3).saturating_sub(start).min(lead as u64) as usize;
+        if out[..quiet * ch].iter().any(|s| s.abs() > SILENCE) {
+            // Not what the file says: play it as it is.
+            self.gaps = None;
+            return Some(start_sec);
+        }
+        self.behind_end.extend_from_slice(&out[end * ch..]);
+        out.truncate(end * ch);
+        let mut at = start + lead as u64;
+        if self.behind_end.len() / ch > gaps.rate as usize / 4 {
+            // Joined or edited without a new header: the song goes on.
+            self.gaps = None;
+            at = at.min(song_end);
+            out.append(&mut self.behind_end);
+        }
+        out.drain(..lead * ch);
+        (!out.is_empty()).then(|| at.saturating_sub(gaps.lead) as f64 / f64::from(gaps.rate))
+    }
+}
+
 impl MfPcmReader {
     pub(super) fn new(
         reader: IMFSourceReader,
         (src_sr, src_ch): (u32, usize),
         ch_positions: Vec<u32>,
+        file_dur_sec: f64,
         source_url_or_path: &str,
         stream: &ResolvedAudioStream,
     ) -> Self {
+        let gaps = find_gaps(source_url_or_path).filter(|g| {
+            let expected = (g.lead + g.valid) as f64 / f64::from(g.rate);
+            g.rate == src_sr && (file_dur_sec - expected).abs() < 0.5
+        });
         Self {
+            cut: CutState::new(gaps, src_ch),
             reader,
             held: None,
             src_sr,
@@ -60,6 +137,15 @@ impl MfPcmReader {
             source_url_or_path: source_url_or_path.to_string(),
             stream: stream.clone(),
         }
+    }
+
+    /// Length of the song itself, where its file says how much silence is around it.
+    pub(super) fn duration_without_gaps(&self) -> Option<f64> {
+        self.cut.gaps.map(|g| g.valid as f64 / f64::from(g.rate))
+    }
+
+    fn lead_sec(&self) -> f64 {
+        self.cut.gaps.map_or(0.0, |g| g.lead as f64 / f64::from(g.rate))
     }
 
     fn read_error(&self, hr: u32, detail: &str) -> String {
@@ -95,14 +181,19 @@ impl MfPcmReader {
         if (sr, ch) == (self.src_sr, self.src_ch) {
             return None;
         }
+        if sr != self.src_sr {
+            self.cut.gaps = None;
+        }
+        self.cut.src_ch = ch;
+        self.cut.behind_end.clear();
         (self.src_sr, self.src_ch) = (sr, ch);
         self.ch_positions.clear();
         Some((sr, ch))
     }
 
-    /// Copies the samples of `buf`; `None` when it holds no whole frame.
+    /// Copies the samples of `buf`; `None` when there is nothing to play in it.
     unsafe fn take_samples(
-        &self,
+        &mut self,
         buf: &IMFMediaBuffer,
         sample_start_sec: f64,
         out: &mut Vec<f32>,
@@ -119,8 +210,12 @@ impl MfPcmReader {
             ));
         }
         let _ = buf.Unlock();
-        (frames > 0).then_some(OggReadChunk::Data {
-            frames,
+        if frames == 0 {
+            return None;
+        }
+        let sample_start_sec = self.cut.cut_gaps(sample_start_sec, out)?;
+        Some(OggReadChunk::Data {
+            frames: out.len() / self.src_ch,
             src_sr: self.src_sr,
             src_ch: self.src_ch,
             sample_start_sec,
@@ -183,6 +278,16 @@ impl MfPcmReader {
     }
 }
 
+fn find_gaps(source_url_or_path: &str) -> Option<EncoderGaps> {
+    if is_http_media_url(Path::new(source_url_or_path)) {
+        let mut source =
+            crate::ogg_decoder::LoopbackHttpRangeMediaSource::open(source_url_or_path).ok()?;
+        encoder_gaps::find(&mut source)
+    } else {
+        encoder_gaps::find(&mut std::io::BufReader::new(File::open(source_url_or_path).ok()?))
+    }
+}
+
 impl PcmReader for MfPcmReader {
     fn attach_thread(&self) -> Option<Box<dyn std::any::Any>> {
         unsafe {
@@ -198,13 +303,15 @@ impl PcmReader for MfPcmReader {
     }
 
     fn seek(&mut self, target_sec: f64) -> Result<(), String> {
-        let ticks = (target_sec * TICKS_PER_SEC).round() as i64;
+        let file_sec = if target_sec > 0.0 { target_sec + self.lead_sec() } else { 0.0 };
+        let ticks = (file_sec * TICKS_PER_SEC).round() as i64;
         unsafe {
             self.reader
                 .SetCurrentPosition(&GUID_NULL, &make_i64_propvariant(ticks))
                 .map_err(|e| e.to_string())?;
         }
         self.held = None;
+        self.cut.moved(target_sec);
         Ok(())
     }
 
@@ -262,6 +369,7 @@ mod tests {
             reader,
             (44_100, 2),
             Vec::new(),
+            0.0,
             &url,
             &stream,
         ))
@@ -294,5 +402,107 @@ mod tests {
         }
         drop(ahead);
         let _ = fs::remove_file(path);
+    }
+
+    /// Runs `file`, which is mono, through `state` in parts of 100 frames.
+    fn cut(state: &mut CutState, rate: f64, from: usize, file: &[f32]) -> (f64, Vec<f32>) {
+        let (mut song, mut first) = (Vec::new(), None);
+        for (i, part) in file[from..].chunks(100).enumerate() {
+            let mut part = part.to_vec();
+            if let Some(at) = state.cut_gaps((from + i * 100) as f64 / rate, &mut part) {
+                first.get_or_insert(at);
+                song.extend(part);
+            }
+        }
+        (first.unwrap(), song)
+    }
+
+    #[test]
+    fn only_silence_and_only_a_little_is_cut_off() {
+        let gaps = EncoderGaps { rate: 8_000, lead: 150, valid: 1_000, exact_seeks: true };
+        let state = || CutState::new(Some(gaps), 1);
+        // The song is 1.0, silence 0.0.
+        let file = |lead: usize, song: usize, tail: usize| {
+            [vec![0.0f32; lead], vec![1.0; song], vec![0.0; tail]].concat()
+        };
+        let whole = file(150, 1_000, 330);
+        assert_eq!(cut(&mut state(), 8_000.0, 0, &whole), (0.0, vec![1.0; 1_000]));
+        // The song starts much sooner than the header says.
+        assert_eq!(cut(&mut state(), 8_000.0, 0, &file(20, 1_000, 0)).1.len(), 1_020);
+        // Much more follows than the header knows of.
+        let joined = file(150, 5_000, 0);
+        assert_eq!(cut(&mut state(), 8_000.0, 0, &joined), (0.0, vec![1.0; 5_000]));
+
+        let mut sought = state();
+        sought.moved(0.05);
+        assert_eq!(cut(&mut sought, 8_000.0, 550, &whole), (0.05, vec![1.0; 600]));
+        // Where the place is only roughly known, nothing is taken off the end.
+        let mut sought = CutState::new(Some(EncoderGaps { exact_seeks: false, ..gaps }), 1);
+        sought.moved(0.05);
+        assert_eq!(cut(&mut sought, 8_000.0, 550, &whole).1.len(), 930);
+        sought.moved(0.0);
+        assert_eq!(cut(&mut sought, 8_000.0, 0, &whole), (0.0, vec![1.0; 1_000]));
+    }
+
+    /// 12,000 frames of a tone that starts and ends at full level, as LAME and FFmpeg wrote them.
+    #[test]
+    fn mp3_and_aac_songs_begin_and_end_where_the_recording_did() {
+        const FRAMES: usize = 12_000;
+        let tone = |n: usize| (n as f64 * 440.0 / 44_100.0 * std::f64::consts::TAU).cos() * 0.5;
+        let _thread = MfThread {
+            com: unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok(),
+            mf: unsafe { MFStartup(MF_VERSION, MFSTARTUP_FULL) }.is_ok(),
+        };
+        let files: [(&str, &[u8]); 2] = [
+            ("mp3", include_bytes!("testdata/tone.mp3")),
+            ("m4a", include_bytes!("testdata/tone.m4a")),
+        ];
+        for (kind, bytes) in files {
+            let path =
+                std::env::temp_dir().join(format!("amlight_gaps_{}.{kind}", std::process::id()));
+            fs::write(&path, bytes).unwrap();
+            let url = path.to_string_lossy().into_owned();
+            let opened = unsafe { open_mf_source_reader(&url, &ResolvedAudioStream::default()) };
+            let Ok(mut opened) = opened else {
+                eprintln!("no decoder for {kind} here");
+                continue;
+            };
+            let ch = opened.src_ch;
+            assert_eq!((opened.file_dur_sec * 44_100.0).round() as usize, FRAMES, "{kind}");
+            let rest = |reader: &mut DecodeAhead| {
+                let (mut first, mut all, mut buf) = (None, Vec::new(), Vec::new());
+                loop {
+                    match reader.read(&mut buf, || true).unwrap().unwrap() {
+                        OggReadChunk::Data { frames, sample_start_sec, .. } => {
+                            first.get_or_insert((sample_start_sec * 44_100.0).round() as usize);
+                            all.extend(buf[..frames * ch].iter().step_by(ch).copied());
+                        }
+                        _ => return (first.unwrap(), all),
+                    }
+                }
+            };
+            let off = |all: &[f32], first: usize, part: std::ops::Range<usize>| {
+                let n = part.len() as f64;
+                let sum: f64 =
+                    part.map(|i| (f64::from(all[i]) - tone(first + i)).powi(2)).sum::<f64>();
+                (sum / n).sqrt()
+            };
+            let (first, all) = rest(&mut opened.reader);
+            assert_eq!((first, all.len()), (0, FRAMES), "{kind}");
+            for part in [0..200, 200..11_800, 11_800..FRAMES] {
+                let off = off(&all, 0, part.clone());
+                assert!(off < 0.1, "{kind} {part:?}: {off}");
+            }
+            opened.reader.seek_to(0.1).unwrap();
+            let (first, all) = rest(&mut opened.reader);
+            let off = off(&all, first, 2_500..5_000);
+            println!("{kind}: a seek to 4410 gives {first}, {} frames, off by {off}", all.len());
+            assert!(first <= 4_410 && first + all.len() >= FRAMES, "{kind}");
+            opened.reader.seek_to(0.0).unwrap();
+            let (first, all) = rest(&mut opened.reader);
+            assert_eq!((first, all.len()), (0, FRAMES), "{kind}");
+            drop(opened);
+            let _ = fs::remove_file(path);
+        }
     }
 }

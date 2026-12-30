@@ -46,6 +46,7 @@ use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 mod bitperfect;
 mod declick;
 mod decode_ahead;
+mod encoder_gaps;
 mod handover;
 mod mf_reader;
 mod stream_address;
@@ -8285,14 +8286,20 @@ unsafe fn open_mf_source_reader(
         }
     }
 
+    let decoder = mf_reader::MfPcmReader::new(
+        reader,
+        (src_sr, src_ch),
+        ch_positions.clone(),
+        file_dur_sec,
+        source_url_or_path,
+        stream,
+    );
+    if let Some(sec) = decoder.duration_without_gaps() {
+        file_dur_sec = sec;
+    }
+
     Ok(OpenedMfReader {
-        reader: DecodeAhead::new(mf_reader::MfPcmReader::new(
-            reader,
-            (src_sr, src_ch),
-            ch_positions.clone(),
-            source_url_or_path,
-            stream,
-        ))?,
+        reader: DecodeAhead::new(decoder)?,
         seeks_may_drift: true,
         src_sr,
         src_ch,
