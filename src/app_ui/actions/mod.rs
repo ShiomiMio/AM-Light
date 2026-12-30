@@ -412,10 +412,7 @@ impl AppUi {
                         c.new_msg_count = 0;
                     }
                 }
-                self.ne_inbox.active_thread = Some((peer_uid, nickname, avatar_url));
-                self.ne_inbox.thread_messages.clear();
-                self.ne_inbox.scroll_y = 0.0;
-                self.ne_inbox.composer_focused = true;
+                self.ne_inbox.open_thread(peer_uid, nickname, avatar_url);
                 self.dispatch_netease_inbox_thread_fetch(peer_uid);
             }
             UiAction::NetEaseInboxBackToList => {
@@ -427,19 +424,19 @@ impl AppUi {
                 self.ne_inbox.composer_focused = true;
             }
             UiAction::NetEaseInboxSend => {
-                if let Some((peer_uid, _, _)) = self.ne_inbox.active_thread.as_ref().map(|t| (t.0, (), ())) {
-                    let text = self.ne_inbox.composer_text.trim().to_string();
-                    let ck = self.settings.netease_cookie.clone();
-                    if !text.is_empty() && netease_api::has_music_u_cookie(&ck) && !self.ne_inbox.sending {
-                        self.ne_inbox.sending = true;
-                        let tx = self.tx.clone();
-                        let hwnd = self.wake_hwnd;
-                        self.rt.spawn(async move {
-                            let res = netease_api::send_private_message(&ck, peer_uid, &text).await;
-                            let _ = tx.send(AsyncMsg::NetEaseInboxSendFinished { peer_uid, text, res });
-                            Self::post_ui_wake(hwnd);
-                        });
-                    }
+                let ck = self.settings.netease_cookie.clone();
+                let message = netease_api::has_music_u_cookie(&ck)
+                    .then(|| self.ne_inbox.take_message())
+                    .flatten();
+                if let Some((peer_uid, text)) = message {
+                    let account = self.ne_inbox.account;
+                    let tx = self.tx.clone();
+                    let hwnd = self.wake_hwnd;
+                    self.rt.spawn(async move {
+                        let res = netease_api::send_private_message(&ck, peer_uid, &text).await;
+                        let _ = tx.send(AsyncMsg::NetEaseInboxSendFinished { account, peer_uid, text, res });
+                        Self::post_ui_wake(hwnd);
+                    });
                 }
             }
             UiAction::NetEaseInboxMarkAllRead => {
@@ -1062,6 +1059,7 @@ impl AppUi {
             }
             UiAction::OpenDownloadsFolder => {
                 let tx = self.tx.clone();
+                let hwnd = self.wake_hwnd;
                 self.rt.spawn(async move {
                     let res = tokio::task::spawn_blocking(|| {
                         let hint = am_agent::get_cached_library_url();
@@ -1070,6 +1068,7 @@ impl AppUi {
                     .await;
                     if let Ok(Err(e)) = res {
                         let _ = tx.send(AsyncMsg::BannerError(e));
+                        Self::post_ui_wake(hwnd);
                     }
                 });
             }
@@ -1464,12 +1463,14 @@ impl AppUi {
             UiAction::TogglePauseDownloads(pause) => {
                 self.downloads_paused = pause;
                 let tx = self.tx.clone();
+                let hwnd = self.wake_hwnd;
                 self.rt.spawn(async move {
                     if let Ok(Err(e)) =
                         tokio::task::spawn_blocking(move || am_agent::control_downloads_queue(pause))
                             .await
                     {
                         let _ = tx.send(AsyncMsg::BannerError(e));
+                        Self::post_ui_wake(hwnd);
                     }
                 });
             }
@@ -1738,13 +1739,7 @@ impl AppUi {
                 self.spotify_status.logged_in = false;
                 self.spotify_status.token_captured = false;
                 self.spotify_status.window_visible = false;
-                self.playlist_cache.clear_sidebar_for(PlaybackBackend::Spotify);
-                self.save_playlist_cache_async();
-                if self.settings.playback_backend == PlaybackBackend::Spotify {
-                    self.sidebar_playlists.clear();
-                    self.recent_history_bundle = PlayHistoryBundle::default();
-                    self.recent_history_rev = self.recent_history_rev.wrapping_add(1);
-                }
+                self.forget_account_pages(PlaybackBackend::Spotify, true);
                 if self.wake_hwnd != 0 {
                     let tx = self.tx.clone();
                     let hwnd = self.wake_hwnd;
@@ -1767,11 +1762,18 @@ impl AppUi {
                 self.save_settings();
             }
             UiAction::StartNetEaseQrLogin => {
+                use std::sync::atomic::Ordering::Relaxed;
+                let seq = self.netease_qr_seq.fetch_add(1, Relaxed).wrapping_add(1);
+                let active_seq = std::sync::Arc::clone(&self.netease_qr_seq);
                 let tx = self.tx.clone();
                 let hwnd = self.wake_hwnd;
                 self.set_banner("正在生成二维码…".to_string(), false);
                 self.rt.spawn(async move {
-                    match netease_api::start_qr_login().await {
+                    let started = netease_api::start_qr_login().await;
+                    if active_seq.load(Relaxed) != seq {
+                        return;
+                    }
+                    match started {
                         Ok(qr) => {
                             let key = qr.unikey.clone();
                             let _ = tx.send(AsyncMsg::NetEaseQrStarted(qr));
@@ -1779,7 +1781,11 @@ impl AppUi {
                             // Poll QR status cleanly in background (up to ~120s)
                             for _ in 0..75 {
                                 tokio::time::sleep(std::time::Duration::from_millis(1600)).await;
-                                match netease_api::poll_qr_login(&key).await {
+                                let polled = netease_api::poll_qr_login(&key).await;
+                                if active_seq.load(Relaxed) != seq {
+                                    return;
+                                }
+                                match polled {
                                     Ok(res) => {
                                         let done = res.code == 800 || res.code == 803;
                                         let _ = tx.send(AsyncMsg::NetEaseQrPolled {
@@ -1790,12 +1796,20 @@ impl AppUi {
                                         });
                                         Self::post_ui_wake(hwnd);
                                         if done {
-                                            break;
+                                            return;
                                         }
                                     }
                                     Err(_) => {}
                                 }
                             }
+                            // Nobody asks about this code any more, so it must not look usable.
+                            let _ = tx.send(AsyncMsg::NetEaseQrPolled {
+                                unikey: key,
+                                code: 800,
+                                message: "二维码已过期，请点击刷新".to_string(),
+                                cookie: None,
+                            });
+                            Self::post_ui_wake(hwnd);
                         }
                         Err(e) => {
                             let _ = tx.send(AsyncMsg::BannerError(e));
@@ -1813,7 +1827,7 @@ impl AppUi {
                 self.qr_zoom_open = false;
             }
             UiAction::CancelNetEaseQrLogin => {
-                self.netease_qr = None;
+                self.end_netease_qr();
                 self.qr_zoom_open = false;
             }
             UiAction::PasteNetEaseCookie => {
@@ -1827,6 +1841,7 @@ impl AppUi {
             }
             UiAction::ClearNetEaseAuth => {
                 self.settings.netease_cookie.clear();
+                self.ne_inbox.reset();
                 self.settings.netease_uid = 0;
                 self.settings.netease_nickname.clear();
                 self.settings.netease_avatar_url.clear();
@@ -1835,7 +1850,7 @@ impl AppUi {
                 self.settings.netease_is_vip = false;
                 self.bump_sidebar_epoch();
                 self.save_settings();
-                self.netease_qr = None;
+                self.end_netease_qr();
                 self.netease_account = netease_api::NetEaseAccountInfo {
                     logged_in: false,
                     message: "已退出登录".to_string(),
@@ -1849,11 +1864,7 @@ impl AppUi {
                 self.listen_together.mutual_friends.clear();
                 self.listen_together.inbox_invites.clear();
                 self.listen_together.vip_warning = None;
-                self.playlist_cache.clear_sidebar_for(PlaybackBackend::NetEase);
-                self.save_playlist_cache_async();
-                if self.settings.playback_backend == PlaybackBackend::NetEase {
-                    self.sidebar_playlists.clear();
-                }
+                self.forget_account_pages(PlaybackBackend::NetEase, true);
                 self.set_banner("已退出登录".to_string(), false);
             }
             UiAction::SetNetEaseQuality(q) => {
@@ -1927,11 +1938,7 @@ impl AppUi {
                     message: "已退出登录".to_string(),
                     ..Default::default()
                 };
-                self.playlist_cache.clear_sidebar_for(PlaybackBackend::QQMusic);
-                self.save_playlist_cache_async();
-                if self.settings.playback_backend == PlaybackBackend::QQMusic {
-                    self.sidebar_playlists.clear();
-                }
+                self.forget_account_pages(PlaybackBackend::QQMusic, true);
                 self.set_banner("已退出登录".to_string(), false);
             }
             UiAction::SetQQQuality(q) => {
@@ -2110,7 +2117,6 @@ impl AppUi {
             }
             UiAction::ClearLocalFilter => {
                 self.local_filter_query.clear();
-                self.local_lib_rev = self.local_lib_rev.wrapping_add(1);
             }
             UiAction::ToggleLocalSourcesChips => {
                 self.local_sources_panel_open = !self.local_sources_panel_open;
@@ -2361,19 +2367,30 @@ impl AppUi {
                 self.nas_editor.focused_field = Some(0);
             }
             UiAction::StartKuGouQrLogin(mode) => {
+                use std::sync::atomic::Ordering::Relaxed;
                 self.kugou_qr_mode = mode;
+                let seq = self.kugou_qr_seq.fetch_add(1, Relaxed).wrapping_add(1);
+                let active_seq = std::sync::Arc::clone(&self.kugou_qr_seq);
                 let tx = self.tx.clone();
                 let hwnd = self.wake_hwnd;
                 self.set_banner("正在生成二维码…".to_string(), false);
                 self.rt.spawn(async move {
-                    match kugou_api::generate_qr_login_with_mode(mode).await {
+                    let started = kugou_api::generate_qr_login_with_mode(mode).await;
+                    if active_seq.load(Relaxed) != seq {
+                        return;
+                    }
+                    match started {
                         Ok(qr) => {
                             let key = qr.unikey.clone();
                             let _ = tx.send(AsyncMsg::KuGouQrStarted(qr));
                             Self::post_ui_wake(hwnd);
                             for _ in 0..90 {
                                 tokio::time::sleep(std::time::Duration::from_millis(1600)).await;
-                                if let Ok(res) = kugou_api::poll_qr_login_with_mode(&key, mode).await {
+                                let polled = kugou_api::poll_qr_login_with_mode(&key, mode).await;
+                                if active_seq.load(Relaxed) != seq {
+                                    return;
+                                }
+                                if let Ok(res) = polled {
                                     let done = res.code == 4 || res.code == 0;
                                     let _ = tx.send(AsyncMsg::KuGouQrPolled {
                                         unikey: key.clone(),
@@ -2381,10 +2398,19 @@ impl AppUi {
                                     });
                                     Self::post_ui_wake(hwnd);
                                     if done {
-                                        break;
+                                        return;
                                     }
                                 }
                             }
+                            let _ = tx.send(AsyncMsg::KuGouQrPolled {
+                                unikey: key,
+                                res: kugou_api::KuGouQrPollResult {
+                                    code: 0,
+                                    message: "二维码已过期，请点击刷新".to_string(),
+                                    ..Default::default()
+                                },
+                            });
+                            Self::post_ui_wake(hwnd);
                         }
                         Err(e) => {
                             let _ = tx.send(AsyncMsg::BannerError(e));
@@ -2394,7 +2420,7 @@ impl AppUi {
                 });
             }
             UiAction::CancelKuGouQrLogin => {
-                self.kugou_qr = None;
+                self.end_kugou_qr();
                 self.qr_zoom_open = false;
             }
             UiAction::PasteKuGouCookie => {
@@ -2418,6 +2444,9 @@ impl AppUi {
                 }
             }
             UiAction::ClearKuGouAuth => {
+                if kugou_api::parse_kugou_cookie(&self.settings.kugou_cookie).is_lite() {
+                    self.settings.kugou_dfid.clear();
+                }
                 self.settings.kugou_cookie.clear();
                 self.settings.kugou_uid = 0;
                 self.settings.kugou_nickname.clear();
@@ -2425,17 +2454,13 @@ impl AppUi {
                 self.bump_sidebar_epoch();
                 sync_backend_runtime_globals(&self.settings);
                 self.save_settings();
-                self.kugou_qr = None;
+                self.end_kugou_qr();
                 self.kugou_account = kugou_api::KuGouAccountInfo {
                     logged_in: false,
                     message: "已退出登录".to_string(),
                     ..Default::default()
                 };
-                self.playlist_cache.clear_sidebar_for(PlaybackBackend::KuGou);
-                self.save_playlist_cache_async();
-                if self.settings.playback_backend == PlaybackBackend::KuGou {
-                    self.sidebar_playlists.clear();
-                }
+                self.forget_account_pages(PlaybackBackend::KuGou, true);
                 self.set_banner("已退出登录".to_string(), false);
             }
             UiAction::SetKuGouQuality(q) => {
@@ -2584,11 +2609,7 @@ impl AppUi {
                     message: "已退出登录".to_string(),
                     ..Default::default()
                 };
-                self.playlist_cache.clear_sidebar_for(PlaybackBackend::Bilibili);
-                self.save_playlist_cache_async();
-                if self.settings.playback_backend == PlaybackBackend::Bilibili {
-                    self.sidebar_playlists.clear();
-                }
+                self.forget_account_pages(PlaybackBackend::Bilibili, true);
                 self.set_banner("已退出登录".to_string(), false);
             }
             UiAction::SetBiliQuality(q) => {
@@ -2872,23 +2893,10 @@ impl AppUi {
                 self.settings.token_cleared_by_user = true;
                 web_am_player::set_seed_user_token("");
                 self.save_settings();
-                self.playlist_cache
-                    .clear_sidebar_for(PlaybackBackend::AppleMusicNative);
-                self.playlist_cache.details.retain(|_, d| {
-                    !is_sidebar_playlist_kind_for_backend(
-                        &d.kind,
-                        PlaybackBackend::AppleMusicNative,
-                    )
-                });
-                self.save_playlist_cache_async();
                 if self.settings.playback_backend.is_apple_music() {
                     self.bump_sidebar_epoch();
-                    self.sidebar_playlists.clear();
-                    self.lib_cards.clear();
-                    self.lib_songs.clear();
-                    self.lib_cards_rev = self.lib_cards_rev.wrapping_add(1);
-                    self.lib_songs_rev = self.lib_songs_rev.wrapping_add(1);
                 }
+                self.forget_account_pages(PlaybackBackend::AppleMusicNative, true);
                 self.auth_result = None;
                 self.set_banner("已清除授权".to_string(), false);
             }
@@ -4763,12 +4771,12 @@ impl AppUi {
                         let tx = self.tx.clone();
                         let hwnd = self.wake_hwnd;
                         self.rt.spawn(async move {
-                            let cards = netease_api::fetch_category_playlists(&cat_s, ck.as_deref(), 24)
-                                .await
-                                .unwrap_or_default();
+                            let res =
+                                netease_api::fetch_category_playlists(&cat_s, ck.as_deref(), 24)
+                                    .await;
                             let _ = tx.send(AsyncMsg::NetEaseBrowseCategoryLoaded {
                                 category: cat_s,
-                                cards,
+                                res,
                             });
                             Self::post_ui_wake(hwnd);
                         });
@@ -6377,6 +6385,7 @@ impl AppUi {
                     timestamp: now_ts,
                     text: msg.clone(),
                     advanced: None,
+                    own: true,
                 };
                 if self.wake_hwnd == 0 {
                     crate::bili_danmaku::insert_danmaku_sorted(
@@ -7022,7 +7031,8 @@ impl AppUi {
                                 preserve_existing: true,
                             },
                         )?;
-                        if export_lrc {
+                        // Lyrics the user already keeps beside the song stay theirs.
+                        if export_lrc && !path_for_write.with_extension("lrc").exists() {
                             if let Some(ref lrc_text) = lyrics_opt {
                                 match crate::audio_tags::write_sidecar_lrc(
                                     &path_for_write,

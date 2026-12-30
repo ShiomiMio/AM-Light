@@ -460,8 +460,7 @@ impl AppUi {
             official_account,
             netease_account: init_ne_account,
             netease_qr: None,
-            netease_qr_poll_in_flight: false,
-            netease_qr_last_poll: now,
+            netease_qr_seq: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
             qq_account: init_qq_account,
             qq_qr_session: None,
             qq_qr_poll_in_flight: false,
@@ -471,6 +470,7 @@ impl AppUi {
             qq_qr_create_seq: 0,
             kugou_account: init_kg_account,
             kugou_qr: None,
+            kugou_qr_seq: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
             kugou_qr_mode: kugou_api::KuGouQrLoginMode::Standard,
             local_home_summary: String::new(),
             local_scanning: false,
@@ -530,12 +530,12 @@ impl AppUi {
             spotify_token_box_focused: false,
             token_box_focused: false,
             token_box_rect: RectF::default(),
-            pending_art: HashSet::new(),
-            failed_art: HashSet::new(),
+            pending_art: HashMap::new(),
+            art_ranks: Default::default(),
+            failed_art: HashMap::new(),
             art_attempted_dims: HashMap::with_capacity(64),
             art_epoch: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(1)),
             pending_art_uploads: std::collections::VecDeque::with_capacity(16),
-            pending_art_bytes: std::collections::VecDeque::with_capacity(8),
             enriched_adam_ids: HashSet::new(),
             smtc_catalog_cache: HashMap::new(),
             settings_save_gen: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
@@ -633,6 +633,7 @@ impl AppUi {
             lyrics_fetched_with_dur: 0.0,
             lyrics_manual_override_key: String::new(),
             lyrics_req_seq: 0,
+            lyrics_task_abort: None,
             eq_bars_smooth: [0.0; 5],
             hover_alphas: HashMap::with_capacity(64),
             hover_backdrop_bands: HashMap::with_capacity(64),
@@ -959,6 +960,16 @@ impl AppUi {
             native_player::set_next_song_callback(std::sync::Arc::new(move |tag, track, gen| {
                 warm_rt.spawn(async move { prepare_next_native_track(&tag, &track, gen).await });
             }));
+            let renew_rt = rt_handle.clone();
+            native_player::set_stream_renew_callback(std::sync::Arc::new(move |tag, track| {
+                let (found, address) = tokio::sync::oneshot::channel();
+                renew_rt.spawn(async move {
+                    if let Some(stream) = renew_native_stream(&tag, &track).await {
+                        let _ = found.send(stream);
+                    }
+                });
+                address
+            }));
             let adv_tx = ui.tx.clone();
             let adv_hwnd = wake_hwnd;
             native_player::set_auto_advance_gen_callback(std::sync::Arc::new(
@@ -1026,16 +1037,6 @@ impl AppUi {
                 },
             ));
             ui.fetch_initial_data();
-            if let Some(arg_os) = std::env::args_os().nth(1) {
-                let p = PathBuf::from(arg_os);
-                let is_lyr = p
-                    .extension()
-                    .and_then(|e| e.to_str())
-                    .is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "ttml" | "lrc" | "yrc"));
-                if is_lyr && p.is_file() {
-                    let _ = ui.import_lyrics_from_path(&p);
-                }
-            }
         }
         ui
     }
@@ -1391,6 +1392,7 @@ impl AppUi {
         let lyrics_dirs = self.settings.lyrics_library_dirs.clone();
         let tx = self.tx.clone();
         let hwnd = self.wake_hwnd;
+        local_media::set_device_notify_window(hwnd as isize);
         self.rt.spawn(async move {
             let sources_idx = sources.clone();
             let lyrics_idx = lyrics_dirs.clone();
@@ -1417,6 +1419,105 @@ impl AppUi {
                 );
             })
             .await;
+        });
+    }
+
+    /// Has everything that failed while the internet was away loaded again once it is back. The
+    /// name lookup can lag a little behind the connection, hence the second look.
+    fn watch_internet(&self) {
+        let (tx, hwnd, rt) = (self.tx.clone(), self.wake_hwnd, self.rt.handle().clone());
+        crate::win_compat::watch_internet(move || {
+            let tx = tx.clone();
+            rt.spawn(async move {
+                for wait_sec in [2, 8] {
+                    tokio::time::sleep(std::time::Duration::from_secs(wait_sec)).await;
+                    let _ = tx.send(AsyncMsg::BackOnline);
+                    Self::post_ui_wake(hwnd);
+                }
+            });
+        });
+    }
+
+    /// Loads what is missing. Pages that have content are left alone.
+    pub(in crate::app_ui) fn on_back_online(&mut self) {
+        self.failed_art.clear();
+        let backend = self.settings.playback_backend;
+        match backend {
+            PlaybackBackend::NetEase if !self.settings.netease_cookie.is_empty() => {
+                self.verify_netease_account_async(self.settings.netease_cookie.clone());
+            }
+            PlaybackBackend::QQMusic
+                if !self.qq_account.logged_in && !self.settings.qq_cookie.is_empty() =>
+            {
+                self.verify_qq_account_async(self.settings.qq_cookie.clone(), false);
+            }
+            PlaybackBackend::KuGou
+                if !self.kugou_account.logged_in && !self.settings.kugou_cookie.is_empty() =>
+            {
+                self.verify_kugou_account_async(self.settings.kugou_cookie.clone(), false);
+            }
+            PlaybackBackend::Bilibili
+                if !self.bili_account.logged_in && !self.settings.bili_cookie.is_empty() =>
+            {
+                self.verify_bili_account_async(self.settings.bili_cookie.clone(), false);
+            }
+            PlaybackBackend::Spotify
+                if !self.spotify_account.as_ref().is_some_and(|a| a.logged_in)
+                    && (!self.settings.spotify_token.trim().is_empty()
+                        || spotify_api::has_saved_session()) =>
+            {
+                self.verify_spotify_account_async(self.settings.spotify_token.clone(), false);
+            }
+            _ => {}
+        }
+        if backend != PlaybackBackend::Local {
+            if self.home_albums.is_empty()
+                && self.home_playlists.is_empty()
+                && self.home_sections.is_empty()
+                && !Self::is_counter_active(&self.home_in_flight)
+            {
+                self.fetch_home_charts();
+            }
+            if self.sidebar_playlists.is_empty() {
+                self.fetch_sidebar_playlists();
+            }
+        } else if !self.local_scanning && local_media::has_unreached_server() {
+            self.start_local_scan(local_media::LocalScan::Folders);
+        }
+        let page_failed = match &self.route {
+            PageRoute::ContainerDetail { .. } => self.detail_error.is_some() && !self.detail_loading,
+            PageRoute::Search => self.search_error.is_some() && !self.search_loading,
+            PageRoute::Radio => self.radio_shelves.is_empty() && self.radio_cards.is_empty(),
+            route => {
+                Self::route_to_lib_key(route).is_some() && !self.library_page_has_content(route)
+            }
+        };
+        if page_failed && !self.is_showing_loading_skeleton() {
+            self.execute_action(UiAction::RefreshCurrentView);
+        }
+    }
+
+    /// A drive was plugged in. Songs on it may have changed, and nobody watches its folders yet.
+    pub fn on_drives_added(&mut self, drive_mask: u32) {
+        if !local_media::has_source_on_drives(&self.settings.local_sources, drive_mask) {
+            return;
+        }
+        if self.local_scanning {
+            self.local_rescan_queued = true;
+        } else {
+            self.start_local_scan(local_media::LocalScan::Folders);
+        }
+        self.sync_local_library_watcher_and_lyrics_index();
+    }
+
+    /// Stops watching all folders so that a drive can be ejected, and watches those that are still
+    /// there a little later.
+    pub fn release_drive(&self) {
+        let (tx, hwnd) = (self.tx.clone(), self.wake_hwnd);
+        self.rt.spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+            let _ = tx.send(AsyncMsg::LocalFoldersUnwatched);
+            Self::post_ui_wake(hwnd);
         });
     }
 
@@ -2122,7 +2223,14 @@ impl AppUi {
                 let left = self.banner_duration_ms.max(1500) as u128;
                 left.saturating_sub(shown_at.elapsed().as_millis()) as u32 + 1
             });
-        [self.marquee_next_wake_ms(), self.tooltip.wake_ms(), banner_ends]
+        let covers_wait = (!self.local_viewport_cover_pending.is_empty()
+            && !self.local_viewport_cover_inflight
+            && !self.is_window_minimized)
+            .then(|| {
+                let rest = fetch::VIEWPORT_COVER_PAUSE.saturating_sub(self.local_viewport_cover_last_flush.elapsed());
+                rest.as_millis() as u32 + 1
+            });
+        [self.marquee_next_wake_ms(), self.tooltip.wake_ms(), banner_ends, covers_wait]
             .into_iter()
             .flatten()
             .min()
@@ -2385,6 +2493,7 @@ impl AppUi {
         // Detect official Apple Music desktop account & legacy credentials asynchronously
         // off the UI thread so cold start never blocks on `%LOCALAPPDATA%\...\INetCache` walks!
         if self.wake_hwnd != 0 {
+            self.watch_internet();
             let tx_hist = self.tx.clone();
             let hwnd_hist = self.wake_hwnd;
             self.rt.spawn(async move {
@@ -2548,6 +2657,7 @@ impl AppUi {
                         .unwrap_or_default()
                 };
                 let is_playing = state.status == "Playing";
+                crate::plugins::companion_gateway::publish_monitored_state(&state);
                 if prev.as_ref() != Some(&state) {
                     let _ = tx.send(AsyncMsg::PlaybackUpdated(state.clone()));
                     prev = Some(state);
@@ -2937,6 +3047,14 @@ impl AppUi {
             offset_y: self.settings.custom_bg_offset_y,
         }
         .sanitized()
+    }
+
+    /// Drops what the interface keeps on the graphics device, before the renderer moves to another.
+    pub fn release_device_resources(&mut self, r: &mut D2DRenderer) {
+        self.lyrics_view.release_gpu_caches(r);
+        self.viz_state.release_all_resources();
+        self.viz_state.set_custom_viz_cover_srv(None);
+        self.attach_dxgi_device_manager(None, None);
     }
 
     pub fn attach_dxgi_device_manager(
@@ -3350,7 +3468,6 @@ impl AppUi {
 
         let dynamic_dirty = r.has_active_artwork_fade()
             || !self.pending_art_uploads.is_empty()
-            || !self.pending_art_bytes.is_empty()
             || self.art_fading_until.is_some_and(|t| Instant::now() < t)
             || (!self.settings.reduce_motion && self.is_showing_loading_skeleton())
             || self.shelves.is_revealing()
@@ -4468,11 +4585,12 @@ impl AppUi {
     }
 
     pub(in crate::app_ui) fn has_any_visible_overlay_or_closing(&self) -> bool {
+        self.queue_popover_visible() || self.has_visible_overlay_besides_queue()
+    }
+
+    pub(in crate::app_ui) fn has_visible_overlay_besides_queue(&self) -> bool {
         self.show_settings_overlay
             || self.settings_overlay_open_t > 0.012
-            || self.show_queue_popover
-            || self.queue_popover_open_spring.value > 0.012
-            || self.queue_popover_anim_t > 0.008
             || self.show_more_popover
             || self.more_popover_open_spring.value > 0.012
             || self.more_popover_anim_t > 0.008
@@ -4859,6 +4977,73 @@ impl AppUi {
         self.save_playlist_cache_async();
     }
 
+    /// NetEase's liked songs are read again the next time they are opened.
+    pub(in crate::app_ui) fn forget_liked_songs_page(&mut self) {
+        let backend = PlaybackBackend::NetEase;
+        self.lib_route_fetched_at.remove(&Self::lib_route_cache_key(backend, "songs"));
+        let liked = self
+            .sidebar_playlists
+            .iter()
+            .find(|c| c.kind == "ne-playlist" && netease_api::is_liked_music_playlist(&c.title, None))
+            .map(|c| (c.kind.clone(), c.id.clone()));
+        if let Some((kind, id)) = liked {
+            self.invalidate_container_detail_cache(backend, &kind, &id);
+        }
+    }
+
+    /// Drops the pages that were loaded for an account that has signed out or was replaced. They
+    /// would otherwise be shown to the next one for as long as they count as fresh. The page on
+    /// screen is loaded again, except Home after a sign-in, which every sign-in loads by itself.
+    pub(in crate::app_ui) fn forget_account_pages(
+        &mut self,
+        backend: PlaybackBackend,
+        signed_out: bool,
+    ) {
+        self.clear_source_playlist_cache(backend);
+        self.search_cache.clear();
+        self.liked_track_ids_optimistic.clear();
+        let is_same = |be: PlaybackBackend| {
+            be == backend || (be.is_apple_music() && backend.is_apple_music())
+        };
+        if !is_same(self.settings.playback_backend) {
+            return;
+        }
+        self.lib_route_fetched_at.clear();
+        self.lib_cards.clear();
+        self.lib_songs.clear();
+        self.recent_history_bundle = PlayHistoryBundle::default();
+        self.home_shelves.clear();
+        self.home_sections.clear();
+        self.home_albums.clear();
+        self.home_playlists.clear();
+        self.home_songs.clear();
+        self.browse_shelves.clear();
+        self.browse_sections.clear();
+        self.radio_shelves.clear();
+        self.radio_cards.clear();
+        for rev in [
+            &mut self.lib_cards_rev,
+            &mut self.lib_songs_rev,
+            &mut self.recent_history_rev,
+            &mut self.home_shelves_rev,
+            &mut self.home_fallback_rev,
+            &mut self.browse_shelves_rev,
+            &mut self.radio_shelves_rev,
+            &mut self.radio_cards_rev,
+        ] {
+            *rev = rev.wrapping_add(1);
+        }
+        if self.wake_hwnd == 0 {
+            return;
+        }
+        match self.route.clone() {
+            PageRoute::Home | PageRoute::Browse if signed_out => self.fetch_home_charts(),
+            PageRoute::Radio => self.fetch_radio_mixes(),
+            route if Self::route_to_lib_key(&route).is_some() => self.fetch_library_route(&route),
+            _ => {}
+        }
+    }
+
     pub(in crate::app_ui) fn invalidate_container_detail_cache(
         &mut self,
         backend: PlaybackBackend,
@@ -5151,9 +5336,10 @@ impl AppUi {
                 PlaybackBackend::NetEase => {
                     let ck_opt = non_empty_opt(&ne_ck);
                     let radio_fut = netease_api::fetch_radio_shelves(ck_opt.as_deref());
+                    // The songs of a signed-in user are loaded with their page: they can be thousands.
                     let songs_fut = async {
                         if !ne_ck.is_empty() {
-                            netease_api::fetch_daily_songs(&ne_ck).await.ok()
+                            None
                         } else {
                             netease_api::fetch_container_detail(
                                 "ne-playlist",
@@ -5198,7 +5384,7 @@ impl AppUi {
                         });
                     }
                     if let Some(songs) = s_res {
-                        let _ = tx.send(AsyncMsg::LibrarySongsLoaded { backend, songs });
+                        let _ = tx.send(AsyncMsg::LibrarySongsLoaded { epoch: sidebar_epoch, backend, songs });
                     }
                     if let Some(pls) = p_res {
                         let mapped: Vec<MediaCardItem> = pls
@@ -5226,12 +5412,15 @@ impl AppUi {
                 PlaybackBackend::QQMusic => {
                     let ck_opt = non_empty_opt(&qq_ck);
                     let radio_fut = qq_api::fetch_radio_shelves(ck_opt.as_deref());
-                    let songs_fut = qq_api::fetch_container_detail(
-                        "qq-toplist",
-                        "26",
-                        "QQ 热歌榜",
-                        ck_opt.as_deref(),
-                    );
+                    let songs_fut = async {
+                        if qq_ck.trim().is_empty() {
+                            qq_api::fetch_container_detail("qq-toplist", "26", "QQ 热歌榜", None)
+                                .await
+                                .ok()
+                        } else {
+                            None
+                        }
+                    };
                     let pls_fut = async {
                         if !qq_ck.trim().is_empty() {
                             qq_api::fetch_user_playlists(&qq_ck).await.ok()
@@ -5263,8 +5452,9 @@ impl AppUi {
                             cards: mapped,
                         });
                     }
-                    if let Ok(det) = s_res {
+                    if let Some(det) = s_res {
                         let _ = tx.send(AsyncMsg::LibrarySongsLoaded {
+                            epoch: sidebar_epoch,
                             backend,
                             songs: det.tracks,
                         });
@@ -5438,7 +5628,7 @@ impl AppUi {
                         });
                     }
                     if let Ok(songs) = s_res {
-                        let _ = tx.send(AsyncMsg::LibrarySongsLoaded { backend, songs });
+                        let _ = tx.send(AsyncMsg::LibrarySongsLoaded { epoch: sidebar_epoch, backend, songs });
                     }
                     Self::post_ui_wake(hwnd);
                 }
@@ -5453,6 +5643,11 @@ impl AppUi {
     }
 
     pub(in crate::app_ui) fn has_active_ui_motion_excluding_motion_fade(&self) -> bool {
+        self.ui_moves(true)
+    }
+
+    /// `video` tells whether a playing Bilibili video counts.
+    fn ui_moves(&self, video: bool) -> bool {
         if self.playback_loading
             || self.active_drag.is_some()
             || self.playlist_diff_anim.is_some()
@@ -5554,17 +5749,14 @@ impl AppUi {
             || self.has_active_listen_together_scroll()
             || self.comments_modal.is_animating()
             || self.bili_video_stage.is_animating(
-                self.smtc.status == "Playing"
+                video
+                    && self.smtc.status == "Playing"
                     && (self.bili_video_engine.is_active()
                         || (self.bili_video_stage.danmaku_enabled
                             && !self.bili_video_stage.danmaku_items.is_empty())),
                 self.settings.reduce_motion,
             )
-            || (self.settings.playback_backend == PlaybackBackend::Bilibili
-                && (self.bili_home.feed_loading
-                    || self.bili_social.msg_loading
-                    || self.bili_social.dyn_loading
-                    || self.bili_social.fav_loading))
+            || self.bili_page_is_loading()
         {
             return true;
         }
@@ -5584,7 +5776,6 @@ impl AppUi {
             .art_fading_until
             .is_some_and(|t| Instant::now() < t)
             || !self.pending_art_uploads.is_empty()
-            || !self.pending_art_bytes.is_empty()
         {
             return true;
         }
@@ -5675,8 +5866,19 @@ impl AppUi {
                 self.settings.viz_custom_fps,
             );
         }
-        if self.has_active_ui_motion() {
+        // Without danmaku only the picture moves: each decoded frame wakes the window by itself, so
+        // the page is not redrawn at the full rate of a fast monitor for a 30 fps video. At 60 Hz
+        // there is little to save, and every refresh keeps a 60 fps video even.
+        let picture_leads = mon > 72
+            && self.bili_video_stage.open
+            && !self.bili_video_stage.danmaku_on_screen
+            && self.smtc.status == "Playing"
+            && self.bili_video_engine.has_frame();
+        if self.has_settling_motion_fade || self.ui_moves(!picture_leads) {
             return resolve_cap_sync_and_hz(FpsCap::VSync, mon, 120);
+        }
+        if picture_leads {
+            return (0, 30, Some(33_000_000));
         }
         if self.has_active_custom_bg_animation {
             let adap_hz = resolve_adaptive_60_72_hz(mon);
@@ -5701,7 +5903,8 @@ impl AppUi {
             if self.smtc.status == "Playing" {
                 let sidebar_eq =
                     self.settings.live_eq_icon_spectrum && self.last_sidebar_eq_rect.is_some();
-                if (sidebar_eq || !self.shelves.bars.is_empty()) && !self.settings.reduce_motion {
+                let page_eq = !self.shelves.bars.is_empty() || self.show_queue_popover;
+                if (sidebar_eq || page_eq) && !self.settings.reduce_motion {
                     let cad_ms = self.motion_art.active_cadence_ms().clamp(33, 60);
                     let hz = ((1000.0 / (cad_ms as f32)).round() as u32).clamp(15, 60);
                     return (0, hz, Some(cad_ms * 1_000_000));
@@ -5714,6 +5917,7 @@ impl AppUi {
         // animated EQ icon is active!
         if !self.show_lyrics_overlay && self.route != PageRoute::Home {
             let needs_spinner_or_fx = self.playback_loading
+                || self.background_job_moves()
                 || self.playlist_diff_anim.is_some()
                 || self.cover_launch_anim.is_some()
                 || self.cover_return_anim.is_some()
@@ -5739,7 +5943,8 @@ impl AppUi {
                     && !self.settings.reduce_motion
                     && ((self.settings.live_eq_icon_spectrum
                         && self.last_sidebar_eq_rect.is_some())
-                        || self.last_visible_playing_row_rect.is_some());
+                        || self.last_visible_playing_row_rect.is_some()
+                        || self.show_queue_popover);
                 if eq_visible {
                     return (0, 24, Some(42_000_000));
                 }
@@ -5752,6 +5957,7 @@ impl AppUi {
     pub fn pause_motion_art_for_minimize(&mut self) {
         self.is_window_minimized = true;
         self.motion_art.set_global_enabled(false);
+        self.bili_video_engine.set_hidden(true);
         // The page is a process of its own that goes on animating unless told; the next frame after
         // a restore shows it again.
         self.lyrics_webview_host.set_visible(false);
@@ -5760,6 +5966,7 @@ impl AppUi {
 
     pub fn resume_from_minimize(&mut self) {
         self.is_window_minimized = false;
+        self.bili_video_engine.set_hidden(false);
         self.motion_art.set_global_enabled(
             self.effective_home_motion_enabled() || self.effective_lyrics_motion_enabled(),
         );
@@ -5790,6 +5997,35 @@ impl AppUi {
                 && (self.smtc.status == "Playing" || self.eq_bars_smooth.iter().any(|&v| v > 0.015)))
     }
 
+    /// Whether a spinner of a job that goes on in the background is on screen. Its progress comes
+    /// with messages, and each of those draws a frame.
+    pub(in crate::app_ui) fn background_job_moves(&self) -> bool {
+        if self.show_lyrics_overlay && self.lyrics_open_spring.value >= 0.996 {
+            return false;
+        }
+        let syncing = self.am_sync_running
+            && matches!(
+                self.route,
+                PageRoute::LibSongs | PageRoute::LibDownloads | PageRoute::ContainerDetail { .. }
+            );
+        // The ring in the sidebar turns until the first songs are done.
+        let ring_turns = !self.settings.reduce_motion
+            && self.sidebar_open_spring.value > 0.003
+            && self.active_playlist_transfer_progress().is_some_and(|(done, _)| done <= 0.02);
+        syncing || ring_turns
+    }
+
+    fn bili_page_is_loading(&self) -> bool {
+        self.settings.playback_backend == PlaybackBackend::Bilibili
+            && match self.route {
+                PageRoute::Home => self.bili_home.feed_loading,
+                PageRoute::BiliMessages => self.bili_social.msg_loading,
+                PageRoute::BiliDynamic => self.bili_social.dyn_loading,
+                PageRoute::BiliFavorites => self.bili_social.fav_loading,
+                _ => false,
+            }
+    }
+
     /// Anything that needs further frames, apart from the spectrum icons and playback progress.
     pub(in crate::app_ui) fn moves_besides_playback(&self) -> bool {
         if self.is_window_minimized {
@@ -5815,10 +6051,7 @@ impl AppUi {
             || self
                 .alpha_index
                 .is_animating(matches!(self.active_drag, Some(ActiveDrag::AlphaIndexScrub(_))))
-            || self.am_sync_running
-            || self.is_playlist_transfer_in_flight()
-            || self.active_playlist_transfer_progress().is_some()
-            || self.update_modal.as_ref().is_some_and(|m| m.downloading)
+            || self.background_job_moves()
         {
             return true;
         }
@@ -5897,11 +6130,7 @@ impl AppUi {
                             && !self.bili_video_stage.danmaku_items.is_empty())),
                 self.settings.reduce_motion,
             )
-            || (self.settings.playback_backend == PlaybackBackend::Bilibili
-                && (self.bili_home.feed_loading
-                    || self.bili_social.msg_loading
-                    || self.bili_social.dyn_loading
-                    || self.bili_social.fav_loading))
+            || self.bili_page_is_loading()
         {
             return true;
         }
@@ -5936,7 +6165,6 @@ impl AppUi {
             .art_fading_until
             .is_some_and(|t| Instant::now() < t)
             || !self.pending_art_uploads.is_empty()
-            || !self.pending_art_bytes.is_empty()
         {
             return true;
         }
@@ -6027,7 +6255,8 @@ impl AppUi {
         }
         if self.route == PageRoute::Visualizer
             && !self.show_lyrics_overlay
-            && !audio_viz::is_inspector_paused()
+            && !(self.viz_state.style == VizStyle::AudioInspector
+                && audio_viz::is_inspector_paused())
         {
             if audio_viz::is_audio_currently_active() || self.smtc.status == "Playing" {
                 return true;

@@ -290,6 +290,23 @@ pub const fn sanitize_tray_flags_no_guid(u_flags: u32) -> u32 {
 // Pure Global Hotkey Compatibility State Machines & Matchers
 // ============================================================================
 
+/// Takes the strip through which a hidden taskbar is called off the given edges (left, top, right,
+/// bottom).
+#[cfg(target_os = "windows")]
+fn leave_strips(
+    area: windows::Win32::Foundation::RECT,
+    hidden: [bool; 4],
+) -> windows::Win32::Foundation::RECT {
+    const STRIP: i32 = 2;
+    let [left, top, right, bottom] = hidden.map(|on| if on { STRIP } else { 0 });
+    windows::Win32::Foundation::RECT {
+        left: area.left + left,
+        top: area.top + top,
+        right: area.right - right,
+        bottom: area.bottom - bottom,
+    }
+}
+
 /// Fixed capacity of system-wide global hotkey slots (`RegisterHotKey` + `WH_KEYBOARD_LL`).
 pub const GLOBAL_HOTKEY_SLOT_COUNT: usize = 13;
 
@@ -570,7 +587,7 @@ mod win32_impl {
     use std::thread::JoinHandle;
     use windows::core::{s, w, BOOL, GUID, HRESULT, Interface, PCSTR, PCWSTR};
     use windows::Win32::Foundation::{
-        CloseHandle, GetLastError, HANDLE, HINSTANCE, HMODULE, HWND, LPARAM, LRESULT, WPARAM,
+        CloseHandle, GetLastError, HANDLE, HINSTANCE, HMODULE, HWND, LPARAM, LRESULT, RECT, WPARAM,
     };
     #[cfg(feature = "full-app")]
     use windows::Win32::Foundation::{SetLastError, WIN32_ERROR};
@@ -580,8 +597,8 @@ mod win32_impl {
     };
     use windows::Win32::Graphics::Dxgi::IDXGIDevice;
     use windows::Win32::Graphics::Gdi::{
-        GetDC, GetDeviceCaps, MonitorFromWindow, ReleaseDC, HMONITOR, LOGPIXELSX,
-        MONITOR_DEFAULTTONEAREST,
+        GetDC, GetDeviceCaps, GetMonitorInfoW, MonitorFromWindow, ReleaseDC, HMONITOR, LOGPIXELSX,
+        MONITORINFO, MONITOR_DEFAULTTONEAREST,
     };
     use windows::Win32::Media::MediaFoundation::IMFDXGIDeviceManager;
     use windows::Win32::System::LibraryLoader::{
@@ -602,7 +619,10 @@ mod win32_impl {
         GetAsyncKeyState, VK_CONTROL, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU,
         VK_RCONTROL, VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SHIFT,
     };
-    use windows::Win32::UI::Shell::{ExtractIconExW, NOTIFYICONDATAW};
+    use windows::Win32::UI::Shell::{
+        ExtractIconExW, SHAppBarMessage, ABE_BOTTOM, ABE_LEFT, ABE_RIGHT, ABE_TOP,
+        ABM_GETAUTOHIDEBAREX, ABM_GETSTATE, ABS_AUTOHIDE, APPBARDATA, NOTIFYICONDATAW,
+    };
     #[cfg(feature = "full-app")]
     use windows::Win32::UI::Shell::{
         Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIIF_INFO,
@@ -721,6 +741,19 @@ mod win32_impl {
         })
     }
 
+    /// `shcore!GetDpiForMonitor` (Windows 8.1 and later).
+    unsafe fn monitor_dpi(hmon: HMONITOR) -> Option<u32> {
+        let query = fn_get_dpi_for_monitor().filter(|_| !hmon.is_invalid())?;
+        let (mut dx, mut dy) = (0u32, 0u32);
+        // MDT_EFFECTIVE_DPI = 0
+        (query(hmon, 0, &mut dx, &mut dy).is_ok() && dx > 0).then_some(dx)
+    }
+
+    /// DPI of a monitor that no window of ours needs to be on yet.
+    pub unsafe fn get_dpi_for_monitor(hmon: HMONITOR) -> u32 {
+        monitor_dpi(hmon).unwrap_or_else(|| get_dpi_for_system())
+    }
+
     /// Queries per-window DPI without a static Win10 `GetDpiForWindow` import:
     /// `user32!GetDpiForWindow` -> `shcore!GetDpiForMonitor` -> GDI `LOGPIXELSX` -> `96`.
     pub unsafe fn get_dpi_for_window(hwnd: HWND) -> u32 {
@@ -730,16 +763,8 @@ mod win32_impl {
                 return dpi;
             }
         }
-        if let Some(f) = fn_get_dpi_for_monitor() {
-            let hmon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
-            if !hmon.is_invalid() {
-                let mut dx = 0u32;
-                let mut dy = 0u32;
-                // MDT_EFFECTIVE_DPI = 0
-                if f(hmon, 0, &mut dx, &mut dy).is_ok() && dx > 0 {
-                    return dx;
-                }
-            }
+        if let Some(dpi) = monitor_dpi(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST)) {
+            return dpi;
         }
         let hdc = GetDC(Some(hwnd));
         if !hdc.is_invalid() {
@@ -960,6 +985,82 @@ mod win32_impl {
         }
     }
 
+    static WAS_OFFLINE: AtomicBool = AtomicBool::new(false);
+    static BACK_ONLINE: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
+
+    /// Whether the internet is there again after it was not. `level` is a
+    /// `NL_NETWORK_CONNECTIVITY_LEVEL_HINT`: 1 none, 2 local only, 3 internet, 4 behind a sign-in
+    /// page; 0 and 5 say nothing.
+    pub(super) fn is_back_online(level: i32, was_offline: &AtomicBool) -> bool {
+        match level {
+            1 | 2 | 4 => {
+                was_offline.store(true, Ordering::Relaxed);
+                false
+            }
+            3 => was_offline.swap(false, Ordering::Relaxed),
+            _ => false,
+        }
+    }
+
+    /// Calls `back_online` on a thread of Windows whenever the internet comes back. Needs Windows 10
+    /// 2004; older versions never call it.
+    pub fn watch_internet(back_online: impl Fn() + Send + Sync + 'static) {
+        #[repr(C)]
+        struct ConnectivityHint {
+            level: i32,
+            cost: i32,
+            limits: [u8; 3],
+        }
+        type OnChange = unsafe extern "system" fn(*const c_void, ConnectivityHint);
+        type NotifyFn =
+            unsafe extern "system" fn(OnChange, *const c_void, u8, *mut *mut c_void) -> u32;
+        unsafe extern "system" fn on_change(_: *const c_void, hint: ConnectivityHint) {
+            if is_back_online(hint.level, &WAS_OFFLINE) {
+                if let Some(call) = BACK_ONLINE.get() {
+                    call();
+                }
+            }
+        }
+        if BACK_ONLINE.set(Box::new(back_online)).is_err() {
+            return;
+        }
+        let mut handle = std::ptr::null_mut();
+        unsafe {
+            let notify = loaded_or_load_module(w!("iphlpapi.dll"))
+                .and_then(|m| load_proc::<NotifyFn>(m, s!("NotifyNetworkConnectivityHintChange")));
+            if let Some(notify) = notify {
+                let _ = notify(on_change, std::ptr::null(), 1, &mut handle);
+            }
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum DriveChange {
+        /// A drive with a folder this app has open is about to be removed. The folder must be
+        /// closed before this message returns.
+        Leaving,
+        /// Bit 0 is `A:`.
+        Added(u32),
+    }
+
+    /// The news about drives in a `WM_DEVICECHANGE`.
+    pub unsafe fn drive_change(wparam: WPARAM, lparam: LPARAM) -> Option<DriveChange> {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            DBT_DEVICEARRIVAL, DBT_DEVICEQUERYREMOVE, DBT_DEVTYP_HANDLE, DBT_DEVTYP_VOLUME,
+            DEV_BROADCAST_HDR, DEV_BROADCAST_VOLUME,
+        };
+        let event = wparam.0 as u32;
+        if event != DBT_DEVICEARRIVAL && event != DBT_DEVICEQUERYREMOVE {
+            return None;
+        }
+        let kind = (lparam.0 as *const DEV_BROADCAST_HDR).as_ref()?.dbch_devicetype;
+        if event == DBT_DEVICEQUERYREMOVE {
+            return (kind == DBT_DEVTYP_HANDLE).then_some(DriveChange::Leaving);
+        }
+        (kind == DBT_DEVTYP_VOLUME)
+            .then(|| DriveChange::Added((*(lparam.0 as *const DEV_BROADCAST_VOLUME)).dbcv_unitmask))
+    }
+
     /// The display status in a `WM_POWERBROADCAST`, if it is about the session's display.
     pub unsafe fn session_display_status(wparam: WPARAM, lparam: LPARAM) -> Option<u32> {
         if wparam.0 != PBT_POWERSETTINGCHANGE {
@@ -1165,6 +1266,35 @@ mod win32_impl {
         }
     }
 
+    /// Client area of a maximised window without a frame: the work area, less a strip where a
+    /// taskbar hides itself. Such a taskbar takes no room of the work area, and it does not come out
+    /// while the window in front covers its whole edge.
+    pub unsafe fn maximized_client_area(hmon: HMONITOR) -> Option<RECT> {
+        let mut mi = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        if !GetMonitorInfoW(hmon, &mut mi).as_bool() {
+            return None;
+        }
+        let ask = |message, edge| {
+            let mut data = APPBARDATA {
+                cbSize: std::mem::size_of::<APPBARDATA>() as u32,
+                uEdge: edge,
+                rc: mi.rcMonitor,
+                ..Default::default()
+            };
+            SHAppBarMessage(message, &mut data)
+        };
+        let mut hidden = [false; 4];
+        if ask(ABM_GETSTATE, 0) & ABS_AUTOHIDE as usize != 0 {
+            for (hidden, edge) in hidden.iter_mut().zip([ABE_LEFT, ABE_TOP, ABE_RIGHT, ABE_BOTTOM]) {
+                *hidden = ask(ABM_GETAUTOHIDEBAREX, edge) != 0;
+            }
+        }
+        Some(super::leave_strips(mi.rcWork, hidden))
+    }
+
     /// Returns `true` when Explorer's taskbar window (`Shell_TrayWnd`) is currently present.
     pub unsafe fn is_shell_tray_window_present() -> bool {
         FindWindowW(w!("Shell_TrayWnd"), None).is_ok_and(|h| !h.is_invalid())
@@ -1285,6 +1415,25 @@ mod win32_impl {
         }
 
         load_system_fallback_icon()
+    }
+
+    /// The tray icon in the size the taskbar shows now. The first one was made for the scale Windows
+    /// had when the program started, and Explorer would stretch it on another.
+    pub unsafe fn tray_icon_for_taskbar(current: LoadedTrayIcon) -> LoadedTrayIcon {
+        let Ok(taskbar) = FindWindowW(w!("Shell_TrayWnd"), None) else {
+            return current;
+        };
+        let size = (16 * get_dpi_for_window(taskbar) as i32 + 48) / 96;
+        let own = GetModuleHandleW(None).ok().map(HINSTANCE::from);
+        // Not LR_SHARED, which hands out the size that was loaded first.
+        match LoadImageW(own, PCWSTR(1 as *const u16), IMAGE_ICON, size, size, LR_DEFAULTCOLOR) {
+            Ok(icon) => LoadedTrayIcon {
+                handle: HICON(icon.0),
+                owned: true,
+                source: "res_for_taskbar",
+            },
+            Err(_) => current,
+        }
     }
 
     #[cfg(feature = "full-app")]
@@ -1718,6 +1867,26 @@ pub use win32_impl::*;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::AtomicBool;
+
+    #[test]
+    fn the_internet_is_only_back_after_it_was_away() {
+        let was_offline = AtomicBool::new(false);
+        let seen = [3, 0, 3, 1, 5, 2, 0, 3, 3, 4, 3].map(|l| win32_impl::is_back_online(l, &was_offline));
+        let want = [false, false, false, false, false, false, false, true, false, false, true];
+        assert_eq!(seen, want);
+    }
+
+    #[test]
+    fn a_maximised_window_leaves_a_strip_for_a_hidden_taskbar() {
+        use windows::Win32::Foundation::RECT;
+        let area = RECT { left: -1920, top: 0, right: 0, bottom: 1080 };
+        assert_eq!(leave_strips(area, [false; 4]), area);
+        let bottom = leave_strips(area, [false, false, false, true]);
+        assert_eq!(bottom, RECT { bottom: 1078, ..area });
+        let left = leave_strips(area, [true, false, false, false]);
+        assert_eq!(left, RECT { left: -1918, ..area });
+    }
 
     #[test]
     fn tray_v3_and_v4_message_decoding_handles_both_protocols_cleanly() {

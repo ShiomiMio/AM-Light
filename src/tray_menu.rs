@@ -48,15 +48,16 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT, VK_ESCAPE,
+    GetKeyState, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT, VK_DOWN, VK_ESCAPE, VK_LEFT,
+    VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GetWindowLongPtrW, IsWindowVisible,
-    LoadCursorW, PostMessageW, RegisterClassExW, SetCursor, SetForegroundWindow,
-    SetWindowLongPtrW, SetWindowPos, ShowWindow, GWLP_USERDATA, HCURSOR, HWND_TOPMOST, IDC_ARROW,
-    IDC_HAND, SWP_NOACTIVATE, SW_HIDE, SW_SHOW, WA_INACTIVE, WM_ACTIVATE, WM_KEYDOWN,
-    WM_KILLFOCUS, WM_LBUTTONUP, WM_MOUSEMOVE, WM_NCHITTEST, WNDCLASSEXW,
-    WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, IsWindowVisible, LoadCursorW, PostMessageW,
+    RegisterClassExW, SetCursor, SetForegroundWindow, SetWindowPos, ShowWindow, HCURSOR,
+    HWND_TOPMOST, IDC_ARROW, IDC_HAND, SWP_NOACTIVATE, SW_HIDE, SW_SHOW, WA_INACTIVE, WM_ACTIVATE,
+    WM_DISPLAYCHANGE, WM_DPICHANGED, WM_KEYDOWN, WM_KILLFOCUS, WM_LBUTTONUP, WM_MOUSEMOVE,
+    WM_NCHITTEST, WM_SYSKEYDOWN, WNDCLASSEXW, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_POPUP,
 };
 use windows_numerics::Vector2;
 
@@ -239,6 +240,39 @@ impl TrayMenuLayout {
             .iter()
             .rev()
             .find(|h| h.enabled && h.rect.contains(x_dip, y_dip))
+            .map(|h| h.id)
+    }
+
+    /// Item the arrow keys lead to from `from`: `down` a row, or across the row it is in. Up and
+    /// down go round the ends. With nothing chosen yet the way starts at the top or the bottom.
+    pub fn step(&self, from: Option<TrayMenuItemId>, dx: i32, dy: i32) -> Option<TrayMenuItemId> {
+        let usable = || self.hits.iter().filter(|h| h.enabled);
+        let same_row = |a: f32, b: f32| (a - b).abs() < 2.0;
+        let current = usable().find(|h| Some(h.id) == from).map(|h| h.rect);
+        if dy == 0 {
+            let at = current?;
+            let ahead = |r: Rect| (r.cx() - at.cx()) * dx as f32;
+            return usable()
+                .filter(|h| same_row(h.rect.cy(), at.cy()) && ahead(h.rect) > 0.0)
+                .min_by(|a, b| ahead(a.rect).total_cmp(&ahead(b.rect)))
+                .map(|h| h.id)
+                .or(from);
+        }
+        let (at_x, at_y) = match current {
+            Some(r) => (r.cx(), r.cy()),
+            None => (self.width * 0.5, if dy > 0 { f32::MIN } else { f32::MAX }),
+        };
+        let down = |y: f32| y * dy as f32;
+        let next_row = |after: f32| {
+            usable()
+                .map(|h| h.rect.cy())
+                .filter(|&y| down(y) > down(after) && !same_row(y, after))
+                .min_by(|a, b| down(*a).total_cmp(&down(*b)))
+        };
+        let row = next_row(at_y).or_else(|| next_row(if dy > 0 { f32::MIN } else { f32::MAX }))?;
+        usable()
+            .filter(|h| same_row(h.rect.cy(), row))
+            .min_by(|a, b| (a.rect.cx() - at_x).abs().total_cmp(&(b.rect.cx() - at_x).abs()))
             .map(|h| h.id)
     }
 }
@@ -1151,7 +1185,9 @@ pub unsafe fn render_tray_menu(
 // ============================================================================
 
 struct PopupCbState {
-    owner_hwnd: HWND,
+    /// The main window, which gets what is chosen. It does not own the popup: an owner would come
+    /// to the front with it, and again when the popup closes.
+    main_hwnd: HWND,
     layout: TrayMenuLayout,
     dpi_scale: f32,
     hovered: Option<TrayMenuItemId>,
@@ -1177,7 +1213,7 @@ unsafe extern "system" fn tray_popup_wnd_proc(
         WM_MOUSEMOVE => {
             let x_px = (lparam.0 & 0xFFFF) as i16 as f32;
             let y_px = ((lparam.0 >> 16) & 0xFFFF) as i16 as f32;
-            let (changed, owner, need_track, cursor) = POPUP_STATES.with(|cell| {
+            let (changed, main, need_track, cursor) = POPUP_STATES.with(|cell| {
                 let mut map = cell.borrow_mut();
                 let Some(st) = map.get_mut(&key) else {
                     return (false, HWND::default(), false, HCURSOR::default());
@@ -1189,7 +1225,7 @@ unsafe extern "system" fn tray_popup_wnd_proc(
                 let need_track = !st.tracking_leave;
                 st.tracking_leave = true;
                 let cur = if hit.is_some() { st.cursor_hand } else { st.cursor_arrow };
-                (changed, st.owner_hwnd, need_track, cur)
+                (changed, st.main_hwnd, need_track, cur)
             });
             if !cursor.is_invalid() {
                 SetCursor(Some(cursor));
@@ -1203,41 +1239,41 @@ unsafe extern "system" fn tray_popup_wnd_proc(
                 };
                 let _ = TrackMouseEvent(&mut tme);
             }
-            if changed && !owner.0.is_null() {
-                let _ = PostMessageW(Some(owner), WM_APP_TRAY_POPUP_ACTION, WPARAM(0), LPARAM(1));
+            if changed && !main.0.is_null() {
+                let _ = PostMessageW(Some(main), WM_APP_TRAY_POPUP_ACTION, WPARAM(0), LPARAM(1));
             }
             LRESULT(0)
         }
         WM_MOUSELEAVE_MSG => {
-            let (changed, owner) = POPUP_STATES.with(|cell| {
+            let (changed, main) = POPUP_STATES.with(|cell| {
                 let mut map = cell.borrow_mut();
                 let Some(st) = map.get_mut(&key) else {
                     return (false, HWND::default());
                 };
                 st.tracking_leave = false;
                 let changed = st.hovered.take().is_some();
-                (changed, st.owner_hwnd)
+                (changed, st.main_hwnd)
             });
-            if changed && !owner.0.is_null() {
-                let _ = PostMessageW(Some(owner), WM_APP_TRAY_POPUP_ACTION, WPARAM(0), LPARAM(1));
+            if changed && !main.0.is_null() {
+                let _ = PostMessageW(Some(main), WM_APP_TRAY_POPUP_ACTION, WPARAM(0), LPARAM(1));
             }
             LRESULT(0)
         }
         WM_LBUTTONUP => {
             let x_px = (lparam.0 & 0xFFFF) as i16 as f32;
             let y_px = ((lparam.0 >> 16) & 0xFFFF) as i16 as f32;
-            let (hit, owner) = POPUP_STATES.with(|cell| {
+            let (hit, main) = POPUP_STATES.with(|cell| {
                 let map = cell.borrow();
                 let Some(st) = map.get(&key) else {
                     return (None, HWND::default());
                 };
                 let scale = st.dpi_scale.max(0.5);
-                (st.layout.hit_test(x_px / scale, y_px / scale), st.owner_hwnd)
+                (st.layout.hit_test(x_px / scale, y_px / scale), st.main_hwnd)
             });
             if let Some(id) = hit {
-                if !owner.0.is_null() {
+                if !main.0.is_null() {
                     let _ = PostMessageW(
-                        Some(owner),
+                        Some(main),
                         WM_APP_TRAY_POPUP_ACTION,
                         WPARAM(id.to_cmd_id()),
                         LPARAM(0),
@@ -1247,74 +1283,88 @@ unsafe extern "system" fn tray_popup_wnd_proc(
             LRESULT(0)
         }
         WM_KEYDOWN => {
-            if (wparam.0 as u16) == VK_ESCAPE.0 {
-                let owner = POPUP_STATES.with(|cell| {
-                    let mut map = cell.borrow_mut();
-                    map.get_mut(&key).map(|st| {
-                        st.visible = false;
-                        st.hovered = None;
-                        st.owner_hwnd
-                    })
-                });
-                let _ = ShowWindow(hwnd, SW_HIDE);
-                if let Some(o) = owner.filter(|h| !h.0.is_null()) {
-                    let _ = PostMessageW(Some(o), WM_APP_TRAY_POPUP_CLOSED, WPARAM(0), LPARAM(0));
-                }
+            let vk = wparam.0 as u16;
+            if vk == VK_ESCAPE.0 {
+                dismiss(hwnd);
                 return LRESULT(0);
             }
-            DefWindowProcW(hwnd, msg, wparam, lparam)
+            let shift = GetKeyState(VK_SHIFT.0 as i32) < 0;
+            let (dx, dy) = match vk {
+                v if v == VK_DOWN.0 || (v == VK_TAB.0 && !shift) => (0, 1),
+                v if v == VK_UP.0 || v == VK_TAB.0 => (0, -1),
+                v if v == VK_LEFT.0 => (-1, 0),
+                v if v == VK_RIGHT.0 => (1, 0),
+                v if v == VK_RETURN.0 || v == VK_SPACE.0 => (0, 0),
+                _ => return DefWindowProcW(hwnd, msg, wparam, lparam),
+            };
+            let post = POPUP_STATES.with(|cell| {
+                let mut map = cell.borrow_mut();
+                let st = map.get_mut(&key)?;
+                if (dx, dy) == (0, 0) {
+                    // Held down, the key must not run the command over and over.
+                    let repeated = lparam.0 & (1 << 30) != 0;
+                    let id = st.hovered.filter(|_| !repeated)?;
+                    return Some((st.main_hwnd, id.to_cmd_id(), 0));
+                }
+                let next = st.layout.step(st.hovered, dx, dy);
+                let changed = next != st.hovered;
+                st.hovered = next;
+                changed.then_some((st.main_hwnd, 0, 1))
+            });
+            if let Some((main, id, repaint)) = post {
+                let _ = PostMessageW(Some(main), WM_APP_TRAY_POPUP_ACTION, WPARAM(id), LPARAM(repaint));
+            }
+            LRESULT(0)
+        }
+        // Alt and F10 close a menu.
+        WM_SYSKEYDOWN => {
+            dismiss(hwnd);
+            LRESULT(0)
         }
         WM_ACTIVATE => {
             if (wparam.0 & 0xFFFF) == (WA_INACTIVE as usize) {
-                let owner = POPUP_STATES.with(|cell| {
-                    let mut map = cell.borrow_mut();
-                    map.get_mut(&key).and_then(|st| {
-                        if st.visible {
-                            st.visible = false;
-                            st.hovered = None;
-                            st.tracking_leave = false;
-                            Some(st.owner_hwnd)
-                        } else {
-                            None
-                        }
-                    })
-                });
-                if let Some(o) = owner {
-                    let _ = ShowWindow(hwnd, SW_HIDE);
-                    if !o.0.is_null() {
-                        let _ = PostMessageW(Some(o), WM_APP_TRAY_POPUP_CLOSED, WPARAM(0), LPARAM(0));
-                    }
-                }
+                dismiss(hwnd);
             }
-            LRESULT(0)
-        }
-        WM_KILLFOCUS => {
-            let owner = POPUP_STATES.with(|cell| {
-                let mut map = cell.borrow_mut();
-                map.get_mut(&key).and_then(|st| {
-                    if st.visible {
-                        st.visible = false;
-                        st.hovered = None;
-                        st.tracking_leave = false;
-                        Some(st.owner_hwnd)
-                    } else {
-                        None
-                    }
-                })
-            });
-            if let Some(o) = owner {
-                let _ = ShowWindow(hwnd, SW_HIDE);
-                if !o.0.is_null() {
-                    let _ = PostMessageW(Some(o), WM_APP_TRAY_POPUP_CLOSED, WPARAM(0), LPARAM(0));
-                }
-            }
-            LRESULT(0)
-        }
-        _ => {
-            let _ = GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+            // Gives the popup the keyboard when it becomes active.
             DefWindowProcW(hwnd, msg, wparam, lparam)
         }
+        WM_KILLFOCUS => {
+            dismiss(hwnd);
+            LRESULT(0)
+        }
+        // Placed for the screen as it was. Moving the hidden popup to another monitor sends the
+        // first one as well.
+        WM_DPICHANGED | WM_DISPLAYCHANGE => {
+            if IsWindowVisible(hwnd).as_bool() {
+                dismiss(hwnd);
+            }
+            LRESULT(0)
+        }
+        _ => DefWindowProcW(hwnd, msg, wparam, lparam),
     }
+}
+
+/// Hides the popup and tells the main window, once per time it is shown.
+unsafe fn dismiss(hwnd: HWND) {
+    let main = POPUP_STATES.with(|cell| {
+        let mut map = cell.borrow_mut();
+        let st = map.get_mut(&(hwnd.0 as usize)).filter(|st| st.visible)?;
+        st.visible = false;
+        st.hovered = None;
+        st.tracking_leave = false;
+        Some(st.main_hwnd)
+    });
+    if let Some(main) = main {
+        let _ = ShowWindow(hwnd, SW_HIDE);
+        let _ = PostMessageW(Some(main), WM_APP_TRAY_POPUP_CLOSED, WPARAM(0), LPARAM(0));
+    }
+}
+
+/// Puts a popup that [`TrayMenuWindow::prepare_at_cursor`] has drawn on the screen. This sends
+/// activation messages to the main window at once, so its state must not be borrowed.
+pub unsafe fn show(hwnd: HWND) {
+    let _ = ShowWindow(hwnd, SW_SHOW);
+    let _ = SetForegroundWindow(hwnd);
 }
 
 pub struct TrayMenuWindow {
@@ -1328,6 +1378,8 @@ pub struct TrayMenuWindow {
     swap_size_px: (u32, u32),
     last_state: TrayMenuState,
     last_layout: TrayMenuLayout,
+    last_has_cover: bool,
+    scale: f32,
     has_dwm_acrylic: bool,
 }
 
@@ -1353,7 +1405,7 @@ impl TrayMenuWindow {
     }
 
     pub unsafe fn create(
-        owner_hwnd: HWND,
+        main_hwnd: HWND,
         d2d_device: &ID2D1Device,
         dxgi_device: &IDXGIDevice,
         dcomp_device: &IDCompositionDevice,
@@ -1369,14 +1421,12 @@ impl TrayMenuWindow {
             0,
             268,
             360,
-            Some(owner_hwnd),
+            None,
             None,
             Some(hinst.into()),
             None,
         )
         .map_err(|e| format!("CreateWindowExW(tray popup): {e}"))?;
-        let _ = SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
-
         let dc = d2d_device
             .CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)
             .map_err(|e| format!("CreateDeviceContext(tray popup): {e}"))?;
@@ -1424,7 +1474,7 @@ impl TrayMenuWindow {
             cell.borrow_mut().insert(
                 hwnd.0 as usize,
                 PopupCbState {
-                    owner_hwnd,
+                    main_hwnd,
                     layout: layout.clone(),
                     dpi_scale: 1.0,
                     hovered: None,
@@ -1447,6 +1497,8 @@ impl TrayMenuWindow {
             swap_size_px: (268, 360),
             last_state: state,
             last_layout: layout,
+            last_has_cover: false,
+            scale: 1.0,
             has_dwm_acrylic: false,
         })
     }
@@ -1462,36 +1514,31 @@ impl TrayMenuWindow {
     }
 
     #[inline]
-    pub fn last_state(&self) -> &TrayMenuState {
-        &self.last_state
+    pub fn hwnd(&self) -> HWND {
+        self.hwnd
     }
 
-    pub unsafe fn hide(&mut self) {
-        POPUP_STATES.with(|cell| {
-            if let Some(st) = cell.borrow_mut().get_mut(&(self.hwnd.0 as usize)) {
-                st.visible = false;
-                st.hovered = None;
-                st.tracking_leave = false;
-            }
-        });
-        let _ = ShowWindow(self.hwnd, SW_HIDE);
+    /// Whether the popup shows something else than `state` and the cover at hand.
+    pub fn is_outdated(&self, state: &TrayMenuState, has_cover: bool) -> bool {
+        self.last_state != *state || self.last_has_cover != has_cover
     }
 
-    pub unsafe fn show_at_cursor(
+    /// Places and draws the popup, still hidden. [`show`] then opens it.
+    pub unsafe fn prepare_at_cursor(
         &mut self,
         cursor_px: (i32, i32),
         dwrite: &IDWriteFactory,
         state: TrayMenuState,
         cover_bmp: Option<&ID2D1Bitmap1>,
     ) -> Result<(), String> {
-        let dpi = win_compat::get_dpi_for_window(self.hwnd).max(96) as f32;
+        let pt = POINT { x: cursor_px.0, y: cursor_px.1 };
+        let hmon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
+        // The popup is still on the monitor it was last shown on.
+        let dpi = win_compat::get_dpi_for_monitor(hmon).max(96) as f32;
         let scale = (dpi / 96.0).clamp(1.0, 3.0);
         let layout = compute_tray_menu_layout(&state);
         let pw = (layout.width * scale).round().max(1.0) as u32;
         let ph = (layout.height * scale).round().max(1.0) as u32;
-
-        let pt = POINT { x: cursor_px.0, y: cursor_px.1 };
-        let hmon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
         let mut mi = MONITORINFO {
             cbSize: std::mem::size_of::<MONITORINFO>() as u32,
             ..Default::default()
@@ -1526,10 +1573,8 @@ impl TrayMenuWindow {
         });
         self.last_state = state;
         self.last_layout = layout;
-        self.paint_inner(dwrite, cover_bmp, pw, ph, scale)?;
-        let _ = ShowWindow(self.hwnd, SW_SHOW);
-        let _ = SetForegroundWindow(self.hwnd);
-        Ok(())
+        self.scale = scale;
+        self.paint_inner(dwrite, cover_bmp, pw, ph, scale)
     }
 
     pub unsafe fn refresh(
@@ -1539,8 +1584,7 @@ impl TrayMenuWindow {
         cover_bmp: Option<&ID2D1Bitmap1>,
     ) -> Result<(), String> {
         let light_changed = state.is_light != self.last_state.is_light;
-        let dpi = win_compat::get_dpi_for_window(self.hwnd).max(96) as f32;
-        let scale = (dpi / 96.0).clamp(1.0, 3.0);
+        let scale = self.scale;
         let layout = compute_tray_menu_layout(&state);
         let pw = (layout.width * scale).round().max(1.0) as u32;
         let ph = (layout.height * scale).round().max(1.0) as u32;
@@ -1550,7 +1594,6 @@ impl TrayMenuWindow {
         POPUP_STATES.with(|cell| {
             if let Some(st) = cell.borrow_mut().get_mut(&(self.hwnd.0 as usize)) {
                 st.layout = layout.clone();
-                st.dpi_scale = scale;
             }
         });
         self.last_state = state;
@@ -1566,6 +1609,7 @@ impl TrayMenuWindow {
         ph: u32,
         scale: f32,
     ) -> Result<(), String> {
+        self.last_has_cover = cover_bmp.is_some();
         if self.swap_size_px != (pw, ph) {
             self.dc.SetTarget(None::<&windows::Win32::Graphics::Direct2D::ID2D1Image>);
             self.swap_chain
@@ -1651,6 +1695,115 @@ mod tests {
         let (x3, y3) = place_tray_popup_in_work_area((-1900, 1050), (268, 360), (-1920, 0, 0, 1040), 8);
         assert_eq!(x3, -1920 + 8);
         assert_eq!(y3, 1040 - 8 - 360);
+    }
+
+    #[test]
+    fn tray_popup_takes_the_keyboard_and_leaves_the_main_window_where_it_is() {
+        use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
+        use windows::Win32::UI::Input::KeyboardAndMouse::GetFocus;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetWindow, PeekMessageW, SendMessageW, GW_HWNDNEXT, GW_OWNER, MSG, PM_REMOVE, WS_VISIBLE,
+        };
+        unsafe fn posted(main: HWND) -> Vec<(u32, usize, isize)> {
+            let mut msg = MSG::default();
+            let mut out = Vec::new();
+            let (first, last) = (WM_APP_TRAY_POPUP_ACTION, WM_APP_TRAY_POPUP_CLOSED);
+            while PeekMessageW(&mut msg, Some(main), first, last, PM_REMOVE).as_bool() {
+                out.push((msg.message, msg.wParam.0, msg.lParam.0));
+            }
+            out
+        }
+        unsafe fn is_above(upper: HWND, lower: HWND) -> bool {
+            let mut at = upper;
+            while let Ok(next) = GetWindow(at, GW_HWNDNEXT) {
+                if next == lower {
+                    return true;
+                }
+                at = next;
+            }
+            false
+        }
+        unsafe {
+            let com = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();
+            let window = |title| {
+                CreateWindowExW(
+                    WS_EX_TOOLWINDOW, w!("STATIC"), title, WS_POPUP | WS_VISIBLE, 0, 0, 500, 400,
+                    None, None, None, None,
+                )
+                .unwrap()
+            };
+            let main = window(w!("Main"));
+            let other = window(w!("Another app"));
+            let r = crate::d2d_renderer::D2DRenderer::new(main, 500, 400, 1.0).unwrap();
+            let Some(dcomp) = r.dcomp_device.clone() else {
+                return;
+            };
+            assert!(is_above(other, main));
+
+            let mut popup =
+                TrayMenuWindow::create(main, &r.d2d_device, &r.dxgi_device, &dcomp).unwrap();
+            popup.prepare_at_cursor((200, 300), &r.dwrite, TrayMenuState::default(), None).unwrap();
+            assert!(!popup.is_visible());
+            show(popup.hwnd());
+            assert!(popup.is_visible());
+            assert_eq!(GetFocus(), popup.hwnd(), "key presses have to reach it");
+            assert!(GetWindow(popup.hwnd(), GW_OWNER).is_err());
+            assert!(is_above(other, main), "the main window stays behind");
+
+            let press = |vk: u16| SendMessageW(popup.hwnd(), WM_KEYDOWN, Some(WPARAM(vk as usize)), None);
+            let _ = posted(main);
+            press(VK_UP.0);
+            press(VK_RETURN.0);
+            let exit = TrayMenuItemId::ExitApp.to_cmd_id();
+            let action = WM_APP_TRAY_POPUP_ACTION;
+            assert_eq!(posted(main), [(action, 0, 1), (action, exit, 0)]);
+            press(VK_ESCAPE.0);
+            assert!(!popup.is_visible());
+            assert_eq!(posted(main), [(WM_APP_TRAY_POPUP_CLOSED, 0, 0)]);
+            assert!(is_above(other, main), "nor does it come forward afterwards");
+
+            drop(popup);
+            drop(r);
+            let _ = DestroyWindow(other);
+            let _ = DestroyWindow(main);
+            if com {
+                CoUninitialize();
+            }
+        }
+    }
+
+    #[test]
+    fn arrow_keys_walk_the_popup_by_row_and_skip_what_is_disabled() {
+        use TrayMenuItemId::*;
+        let mut state = TrayMenuState { can_like: true, desktop_lyrics_enabled: true, ..Default::default() };
+        let all = compute_tray_menu_layout(&state);
+        assert_eq!(all.step(None, 0, 1), Some(OpenApp));
+        assert_eq!(all.step(None, 0, -1), Some(ExitApp));
+        assert_eq!(all.step(None, 1, 0), None);
+        let mut at = None;
+        let mut way = Vec::new();
+        for _ in 0..9 {
+            at = all.step(at, 0, 1);
+            way.extend(at);
+        }
+        let rows = [
+            OpenApp, LikeTrack, NextTrack, ToggleDesktopLyrics, ToggleDesktopLyricsLock,
+            ToggleMinimalMode, OpenSettings, CheckUpdates, ExitApp,
+        ];
+        assert_eq!(way, rows);
+        assert_eq!(all.step(at, 0, 1), Some(OpenApp), "goes round");
+        assert_eq!(all.step(Some(OpenApp), 0, -1), Some(ExitApp));
+        assert_eq!(all.step(Some(NextTrack), -1, 0), Some(PlayPause));
+        assert_eq!(all.step(Some(PlayPause), -1, 0), Some(PrevTrack));
+        assert_eq!(all.step(Some(PrevTrack), -1, 0), Some(PrevTrack), "stays at the end of the row");
+        assert_eq!(all.step(Some(PlayPause), 0, 1), Some(ToggleDesktopLyrics));
+
+        state.can_like = false;
+        state.desktop_lyrics_enabled = false;
+        let some = compute_tray_menu_layout(&state);
+        assert_eq!(some.step(Some(OpenApp), 0, 1), Some(PlayPause));
+        assert_eq!(some.step(Some(ToggleDesktopLyrics), 0, 1), Some(ToggleMinimalMode));
+        assert_eq!(some.step(Some(ToggleMinimalMode), 0, -1), Some(ToggleDesktopLyrics));
     }
 
     #[test]

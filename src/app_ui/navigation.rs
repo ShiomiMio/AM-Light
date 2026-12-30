@@ -15,6 +15,40 @@ pub(in crate::app_ui) struct PendingArtistExpandJob {
 }
 
 impl AppUi {
+    pub(in crate::app_ui) fn library_page_has_content(&self, route: &PageRoute) -> bool {
+        if *route == PageRoute::LibSongs {
+            return !self.lib_songs.is_empty();
+        }
+        if *route == PageRoute::LibRecent && !self.settings.playback_backend.is_apple_music() {
+            let recent = &self.recent_history_bundle;
+            return !recent.recent_tracks.is_empty() || !recent.recent_containers.is_empty();
+        }
+        Self::route_to_lib_key(route)
+            .is_some_and(|key| self.lib_cards.get(key).is_some_and(|cards| !cards.is_empty()))
+    }
+
+    /// Asks again after an answer was dropped because the sign-in changed meanwhile.
+    pub(in crate::app_ui) fn reload_empty_library_page(&self) {
+        if self.wake_hwnd != 0 && !self.library_page_has_content(&self.route) {
+            self.fetch_library_route(&self.route);
+        }
+    }
+
+    /// The page keeps what it shows. Something else in its place, such as a chart, would pass for
+    /// the user's own library.
+    fn library_load_failed(
+        tx: &std::sync::mpsc::Sender<AsyncMsg>,
+        hwnd: usize,
+        had_content: bool,
+        e: String,
+    ) {
+        crate::logger::warn("library", &format!("not refreshed: {e}"));
+        if !had_content {
+            let _ = tx.send(AsyncMsg::BannerError(format!("无法加载内容：{e}")));
+        }
+        Self::post_ui_wake(hwnd);
+    }
+
     pub fn fetch_library_route(&self, route: &PageRoute) {
         if matches!(route, PageRoute::LibDownloads) {
             let tx = self.tx.clone();
@@ -92,13 +126,14 @@ impl AppUi {
                 }
                 _ => unreachable!(),
             };
+            let epoch = self.sidebar_epoch;
             let tx = self.tx.clone();
             let hwnd = self.wake_hwnd;
             self.rt.spawn(async move {
                 let _guard = lib_guard;
                 if should_fetch {
                     if let Ok(bundle) = backends::backend_for(backend).fetch_history(ctx).await {
-                        let _ = tx.send(AsyncMsg::PlayHistoryLoaded { backend, bundle });
+                        let _ = tx.send(AsyncMsg::PlayHistoryLoaded { epoch, backend, bundle });
                     }
                 }
                 Self::post_ui_wake(hwnd);
@@ -106,6 +141,7 @@ impl AppUi {
             return;
         }
         let sidebar_epoch = self.sidebar_epoch;
+        let had_content = self.library_page_has_content(route);
         match self.settings.playback_backend {
             PlaybackBackend::NetEase => {
                 let tx = self.tx.clone();
@@ -125,9 +161,13 @@ impl AppUi {
                         PageRoute::LibSongs => {
                             let mut songs = Vec::new();
                             if uid > 0 && !ck.trim().is_empty() {
-                                songs = netease_api::fetch_liked_songs(uid, &ck)
-                                    .await
-                                    .unwrap_or_default();
+                                songs = match netease_api::fetch_liked_songs(uid, &ck).await {
+                                    Ok(songs) => songs,
+                                    Err(e) if had_content => {
+                                        return Self::library_load_failed(&tx, hwnd, had_content, e);
+                                    }
+                                    Err(_) => Vec::new(),
+                                };
                             }
                             if songs.is_empty() && !ck.trim().is_empty() {
                                 songs = netease_api::fetch_daily_songs(&ck)
@@ -135,17 +175,21 @@ impl AppUi {
                                     .unwrap_or_default();
                             }
                             if songs.is_empty() {
-                                songs = netease_api::fetch_container_detail(
+                                let chart = netease_api::fetch_container_detail(
                                     "ne-playlist",
                                     "3778678",
                                     "热歌榜",
                                     ck_opt.as_deref(),
-                                )
-                                .await
-                                .map(|d| d.tracks)
-                                .unwrap_or_default();
+                                );
+                                songs = match chart.await {
+                                    Ok(det) => det.tracks,
+                                    Err(e) => {
+                                        return Self::library_load_failed(&tx, hwnd, had_content, e);
+                                    }
+                                };
                             }
                             let _ = tx.send(AsyncMsg::LibrarySongsLoaded {
+                                epoch: sidebar_epoch,
                                 backend: PlaybackBackend::NetEase,
                                 songs,
                             });
@@ -198,21 +242,28 @@ impl AppUi {
                                     badge: Some("周榜".to_string()),
                                     track_input: None,
                                 });
-                                if let Ok(pls) = daily_pls {
-                                    cards.extend(pls.into_iter().map(platform_card_to_media_card));
+                                match daily_pls {
+                                    Ok(pls) => {
+                                        cards.extend(pls.into_iter().map(platform_card_to_media_card));
+                                    }
+                                    Err(e) if had_content => return Self::library_load_failed(&tx, hwnd, had_content, e),
+                                    Err(_) => {}
                                 }
                             }
                             if cards.is_empty() {
-                                if let Ok(hd) = backends::backend_for(PlaybackBackend::NetEase)
+                                let home = backends::backend_for(PlaybackBackend::NetEase)
                                     .fetch_home(home_ctx())
-                                    .await
-                                {
-                                    cards = hd
+                                    .await;
+                                cards = match home {
+                                    Ok(hd) => hd
                                         .playlists
                                         .into_iter()
                                         .map(platform_card_to_media_card)
-                                        .collect();
-                                }
+                                        .collect(),
+                                    Err(e) => {
+                                        return Self::library_load_failed(&tx, hwnd, had_content, e);
+                                    }
+                                };
                             }
                             let _ = tx.send(AsyncMsg::LibraryCardsLoaded {
                                 backend: PlaybackBackend::NetEase,
@@ -224,31 +275,38 @@ impl AppUi {
                         PageRoute::LibPlaylists => {
                             let mut cards: Vec<MediaCardItem> = Vec::new();
                             if uid > 0 && !ck.trim().is_empty() {
-                                if let Ok(cat) =
-                                    netease_api::fetch_user_playlists_categorized(uid, &ck).await
-                                {
-                                    if let Some(liked) = cat.liked {
-                                        cards.push(platform_card_to_media_card(liked));
+                                let own =
+                                    netease_api::fetch_user_playlists_categorized(uid, &ck).await;
+                                let cat = match own {
+                                    Ok(cat) => cat,
+                                    Err(e) => {
+                                        return Self::library_load_failed(&tx, hwnd, had_content, e);
                                     }
-                                    cards.extend(
-                                        cat.created.into_iter().map(platform_card_to_media_card),
-                                    );
-                                    cards.extend(
-                                        cat.subscribed.into_iter().map(platform_card_to_media_card),
-                                    );
+                                };
+                                if let Some(liked) = cat.liked {
+                                    cards.push(platform_card_to_media_card(liked));
                                 }
+                                cards.extend(
+                                    cat.created.into_iter().map(platform_card_to_media_card),
+                                );
+                                cards.extend(
+                                    cat.subscribed.into_iter().map(platform_card_to_media_card),
+                                );
                             }
                             if cards.is_empty() {
-                                if let Ok(hd) = backends::backend_for(PlaybackBackend::NetEase)
+                                let home = backends::backend_for(PlaybackBackend::NetEase)
                                     .fetch_home(home_ctx())
-                                    .await
-                                {
-                                    cards = hd
+                                    .await;
+                                cards = match home {
+                                    Ok(hd) => hd
                                         .playlists
                                         .into_iter()
                                         .map(platform_card_to_media_card)
-                                        .collect();
-                                }
+                                        .collect(),
+                                    Err(e) => {
+                                        return Self::library_load_failed(&tx, hwnd, had_content, e);
+                                    }
+                                };
                             }
                             let _ = tx.send(AsyncMsg::LibraryCardsLoaded {
                                 backend: PlaybackBackend::NetEase,
@@ -260,23 +318,30 @@ impl AppUi {
                         PageRoute::LibAlbums => {
                             let mut cards: Vec<MediaCardItem> = Vec::new();
                             if !ck.trim().is_empty() {
-                                if let Ok(albs) =
-                                    netease_api::fetch_subscribed_albums(&ck).await
-                                {
-                                    cards = albs.into_iter().map(platform_card_to_media_card).collect();
-                                }
+                                cards = match netease_api::fetch_subscribed_albums(&ck).await {
+                                    Ok(albs) => {
+                                        albs.into_iter().map(platform_card_to_media_card).collect()
+                                    }
+                                    Err(e) if had_content => {
+                                        return Self::library_load_failed(&tx, hwnd, had_content, e);
+                                    }
+                                    Err(_) => Vec::new(),
+                                };
                             }
                             if cards.is_empty() {
-                                if let Ok(hd) = backends::backend_for(PlaybackBackend::NetEase)
+                                let home = backends::backend_for(PlaybackBackend::NetEase)
                                     .fetch_home(home_ctx())
-                                    .await
-                                {
-                                    cards = hd
+                                    .await;
+                                cards = match home {
+                                    Ok(hd) => hd
                                         .albums
                                         .into_iter()
                                         .map(platform_card_to_media_card)
-                                        .collect();
-                                }
+                                        .collect(),
+                                    Err(e) => {
+                                        return Self::library_load_failed(&tx, hwnd, had_content, e);
+                                    }
+                                };
                             }
                             let _ = tx.send(AsyncMsg::LibraryCardsLoaded {
                                 backend: PlaybackBackend::NetEase,
@@ -288,11 +353,15 @@ impl AppUi {
                         PageRoute::LibArtists => {
                             let mut cards: Vec<MediaCardItem> = Vec::new();
                             if !ck.trim().is_empty() {
-                                if let Ok(arts) =
-                                    netease_api::fetch_subscribed_artists(&ck).await
-                                {
-                                    cards = arts.into_iter().map(platform_card_to_media_card).collect();
-                                }
+                                cards = match netease_api::fetch_subscribed_artists(&ck).await {
+                                    Ok(arts) => {
+                                        arts.into_iter().map(platform_card_to_media_card).collect()
+                                    }
+                                    Err(e) if had_content => {
+                                        return Self::library_load_failed(&tx, hwnd, had_content, e);
+                                    }
+                                    Err(_) => Vec::new(),
+                                };
                             }
                             if cards.is_empty() {
                                 if let Ok(hd) = backends::backend_for(PlaybackBackend::NetEase)
@@ -341,23 +410,30 @@ impl AppUi {
                         PageRoute::LibSongs => {
                             let mut songs = Vec::new();
                             if !ck.trim().is_empty() {
-                                if let Ok(det) = qq_api::fetch_liked_songs(&ck).await {
-                                    songs = det.tracks;
-                                }
+                                songs = match qq_api::fetch_liked_songs(&ck).await {
+                                    Ok(det) => det.tracks,
+                                    Err(e) if had_content => {
+                                        return Self::library_load_failed(&tx, hwnd, had_content, e);
+                                    }
+                                    Err(_) => Vec::new(),
+                                };
                             }
                             if songs.is_empty() {
-                                if let Ok(det) = qq_api::fetch_container_detail(
+                                let chart = qq_api::fetch_container_detail(
                                     "qq-toplist",
                                     "26",
                                     "QQ 热歌榜",
                                     ck_opt.as_deref(),
-                                )
-                                .await
-                                {
-                                    songs = det.tracks;
-                                }
+                                );
+                                songs = match chart.await {
+                                    Ok(det) => det.tracks,
+                                    Err(e) => {
+                                        return Self::library_load_failed(&tx, hwnd, had_content, e);
+                                    }
+                                };
                             }
                             let _ = tx.send(AsyncMsg::LibrarySongsLoaded {
+                                epoch: sidebar_epoch,
                                 backend: PlaybackBackend::QQMusic,
                                 songs,
                             });
@@ -385,13 +461,15 @@ impl AppUi {
                                     track_input: None,
                                 },
                             ];
-                            if let Ok(data) = backends::backend_for(PlaybackBackend::QQMusic)
+                            let home = backends::backend_for(PlaybackBackend::QQMusic)
                                 .fetch_home(home_ctx())
-                                .await
-                            {
-                                cards.extend(
+                                .await;
+                            match home {
+                                Ok(data) => cards.extend(
                                     data.playlists.into_iter().map(platform_card_to_media_card),
-                                );
+                                ),
+                                Err(e) if had_content => return Self::library_load_failed(&tx, hwnd, had_content, e),
+                                Err(_) => {}
                             }
                             let _ = tx.send(AsyncMsg::LibraryCardsLoaded {
                                 backend: PlaybackBackend::QQMusic,
@@ -403,24 +481,30 @@ impl AppUi {
                         PageRoute::LibPlaylists => {
                             let mut cards = Vec::new();
                             if !ck.trim().is_empty() {
-                                if let Ok(pls) = qq_api::fetch_user_playlists(&ck).await {
-                                    cards = pls
+                                cards = match qq_api::fetch_user_playlists(&ck).await {
+                                    Ok(pls) => pls
                                         .into_iter()
                                         .map(|c| platform_card_to_media_card(c.into_platform_card()))
-                                        .collect();
-                                }
+                                        .collect(),
+                                    Err(e) => {
+                                        return Self::library_load_failed(&tx, hwnd, had_content, e);
+                                    }
+                                };
                             }
                             if cards.is_empty() {
-                                if let Ok(data) = backends::backend_for(PlaybackBackend::QQMusic)
+                                let home = backends::backend_for(PlaybackBackend::QQMusic)
                                     .fetch_home(home_ctx())
-                                    .await
-                                {
-                                    cards = data
+                                    .await;
+                                cards = match home {
+                                    Ok(data) => data
                                         .playlists
                                         .into_iter()
                                         .map(platform_card_to_media_card)
-                                        .collect();
-                                }
+                                        .collect(),
+                                    Err(e) => {
+                                        return Self::library_load_failed(&tx, hwnd, had_content, e);
+                                    }
+                                };
                             }
                             let _ = tx.send(AsyncMsg::LibraryCardsLoaded {
                                 backend: PlaybackBackend::QQMusic,
@@ -488,25 +572,36 @@ impl AppUi {
                         PageRoute::LibSongs => {
                             let mut songs = Vec::new();
                             if authed {
-                                if let Ok(det) =
-                                    kugou_api::fetch_platform_detail("kg-playlist", "listid:2", "我喜欢", Some(&ck)).await
-                                {
-                                    songs = det.tracks;
-                                }
+                                let liked = kugou_api::fetch_platform_detail(
+                                    "kg-playlist",
+                                    "listid:2",
+                                    "我喜欢",
+                                    Some(&ck),
+                                );
+                                songs = match liked.await {
+                                    Ok(det) => det.tracks,
+                                    Err(e) if had_content => {
+                                        return Self::library_load_failed(&tx, hwnd, had_content, e);
+                                    }
+                                    Err(_) => Vec::new(),
+                                };
                             }
                             if songs.is_empty() {
-                                if let Ok(det) = kugou_api::fetch_platform_detail(
+                                let chart = kugou_api::fetch_platform_detail(
                                     "kg-rank",
                                     "8888",
                                     "酷狗 TOP500",
                                     ck_opt.as_deref(),
-                                )
-                                .await
-                                {
-                                    songs = det.tracks;
-                                }
+                                );
+                                songs = match chart.await {
+                                    Ok(det) => det.tracks,
+                                    Err(e) => {
+                                        return Self::library_load_failed(&tx, hwnd, had_content, e);
+                                    }
+                                };
                             }
                             let _ = tx.send(AsyncMsg::LibrarySongsLoaded {
+                                epoch: sidebar_epoch,
                                 backend: PlaybackBackend::KuGou,
                                 songs,
                             });
@@ -522,13 +617,15 @@ impl AppUi {
                                 badge: Some("每日推荐".to_string()),
                                 track_input: None,
                             }];
-                            if let Ok(data) = backends::backend_for(PlaybackBackend::KuGou)
+                            let home = backends::backend_for(PlaybackBackend::KuGou)
                                 .fetch_home(home_ctx())
-                                .await
-                            {
-                                cards.extend(
+                                .await;
+                            match home {
+                                Ok(data) => cards.extend(
                                     data.playlists.into_iter().map(platform_card_to_media_card),
-                                );
+                                ),
+                                Err(e) if had_content => return Self::library_load_failed(&tx, hwnd, had_content, e),
+                                Err(_) => {}
                             }
                             let _ = tx.send(AsyncMsg::LibraryCardsLoaded {
                                 backend: PlaybackBackend::KuGou,
@@ -540,8 +637,8 @@ impl AppUi {
                         PageRoute::LibPlaylists => {
                             let mut cards = Vec::new();
                             if authed {
-                                if let Ok(pls) = kugou_api::fetch_user_playlists(&ck).await {
-                                    cards = pls
+                                cards = match kugou_api::fetch_user_playlists(&ck).await {
+                                    Ok(pls) => pls
                                         .into_iter()
                                         .map(|p| MediaCardItem {
                                             id: p.id,
@@ -553,20 +650,26 @@ impl AppUi {
                                             badge: None,
                                             track_input: None,
                                         })
-                                        .collect();
-                                }
+                                        .collect(),
+                                    Err(e) => {
+                                        return Self::library_load_failed(&tx, hwnd, had_content, e);
+                                    }
+                                };
                             }
                             if cards.is_empty() {
-                                if let Ok(data) = backends::backend_for(PlaybackBackend::KuGou)
+                                let home = backends::backend_for(PlaybackBackend::KuGou)
                                     .fetch_home(home_ctx())
-                                    .await
-                                {
-                                    cards = data
+                                    .await;
+                                cards = match home {
+                                    Ok(data) => data
                                         .playlists
                                         .into_iter()
                                         .map(platform_card_to_media_card)
-                                        .collect();
-                                }
+                                        .collect(),
+                                    Err(e) => {
+                                        return Self::library_load_failed(&tx, hwnd, had_content, e);
+                                    }
+                                };
                             }
                             let _ = tx.send(AsyncMsg::LibraryCardsLoaded {
                                 backend: PlaybackBackend::KuGou,
@@ -595,12 +698,14 @@ impl AppUi {
                         }
                         PageRoute::LibArtists => {
                             let cards: Vec<MediaCardItem> = if authed {
-                                kugou_api::fetch_user_followed_artists(&ck)
-                                    .await
-                                    .unwrap_or_default()
-                                    .into_iter()
-                                    .map(platform_card_to_media_card)
-                                    .collect()
+                                match kugou_api::fetch_user_followed_artists(&ck).await {
+                                    Ok(arts) => {
+                                        arts.into_iter().map(platform_card_to_media_card).collect()
+                                    }
+                                    Err(e) => {
+                                        return Self::library_load_failed(&tx, hwnd, had_content, e);
+                                    }
+                                }
                             } else {
                                 Vec::new()
                             };
@@ -642,21 +747,27 @@ impl AppUi {
                         PageRoute::LibSongs => {
                             let tracks = match bilibili_api::fetch_home_bundle(ck_opt.as_deref()).await {
                                 Ok(b) if !b.tracks.is_empty() => b.tracks,
-                                _ => bilibili_api::fetch_radio_tracks(ck_opt.as_deref(), None)
-                                    .await
-                                    .unwrap_or_default(),
+                                _ => match bilibili_api::fetch_radio_tracks(ck_opt.as_deref(), None).await {
+                                    Ok(tracks) => tracks,
+                                    Err(e) => {
+                                        return Self::library_load_failed(&tx, hwnd, had_content, e);
+                                    }
+                                },
                             };
                             let _ = tx.send(AsyncMsg::LibrarySongsLoaded {
+                                epoch: sidebar_epoch,
                                 backend: PlaybackBackend::Bilibili,
                                 songs: tracks,
                             });
                         }
                         PageRoute::LibPlaylists => {
                             let cards = if !ck.trim().is_empty() {
-                                let favs = bilibili_api::fetch_user_favorites(&ck)
-                                    .await
-                                    .unwrap_or_default();
-                                build_bili_sidebar_playlists(favs)
+                                match bilibili_api::fetch_user_favorites(&ck).await {
+                                    Ok(favs) => build_bili_sidebar_playlists(favs),
+                                    Err(e) => {
+                                        return Self::library_load_failed(&tx, hwnd, had_content, e);
+                                    }
+                                }
                             } else {
                                 Vec::new()
                             };
@@ -682,12 +793,14 @@ impl AppUi {
                         }
                         PageRoute::LibArtists => {
                             let cards = if !ck.trim().is_empty() {
-                                bilibili_api::fetch_followed_ups(&ck, 1)
-                                    .await
-                                    .unwrap_or_default()
-                                    .into_iter()
-                                    .map(bili_card_to_media_card)
-                                    .collect()
+                                match bilibili_api::fetch_followed_ups(&ck, 1).await {
+                                    Ok(cards) => {
+                                        cards.into_iter().map(bili_card_to_media_card).collect()
+                                    }
+                                    Err(e) => {
+                                        return Self::library_load_failed(&tx, hwnd, had_content, e);
+                                    }
+                                }
                             } else {
                                 Vec::new()
                             };
@@ -700,12 +813,14 @@ impl AppUi {
                         }
                         PageRoute::LibAlbums => {
                             let cards = if !ck.trim().is_empty() {
-                                bilibili_api::fetch_dynamic_cards(&ck)
-                                    .await
-                                    .unwrap_or_default()
-                                    .into_iter()
-                                    .map(bili_card_to_media_card)
-                                    .collect()
+                                match bilibili_api::fetch_dynamic_cards(&ck).await {
+                                    Ok(cards) => {
+                                        cards.into_iter().map(bili_card_to_media_card).collect()
+                                    }
+                                    Err(e) => {
+                                        return Self::library_load_failed(&tx, hwnd, had_content, e);
+                                    }
+                                }
                             } else {
                                 Vec::new()
                             };
@@ -735,6 +850,7 @@ impl AppUi {
                             if has_auth {
                                 let _ = match spotify_api::fetch_user_saved_tracks(&tok).await {
                                     Ok(songs) => tx.send(AsyncMsg::LibrarySongsLoaded {
+                                        epoch: sidebar_epoch,
                                         backend: PlaybackBackend::Spotify,
                                         songs,
                                     }),
@@ -868,7 +984,7 @@ impl AppUi {
                             .iter()
                             .filter_map(|v| parse_track_from_am_json(v, None, None))
                             .collect();
-                        let _ = tx.send(AsyncMsg::LibrarySongsLoaded { backend, songs });
+                        let _ = tx.send(AsyncMsg::LibrarySongsLoaded { epoch: sidebar_epoch, backend, songs });
                         Self::post_ui_wake(hwnd);
                     }
                 });
@@ -3095,7 +3211,7 @@ impl AppUi {
             self.pending_route_mem_trim = true;
         }
         // Covers that failed while the network was down get another chance on the next page.
-        self.failed_art.retain(|key| key.contains("local-art://"));
+        self.failed_art.retain(|key, _| key.contains("local-art://"));
         let new_art_epoch = self
             .art_epoch
             .fetch_add(1, std::sync::atomic::Ordering::AcqRel)
@@ -3119,12 +3235,6 @@ impl AppUi {
             } else {
                 false
             }
-        });
-        self.pending_art_bytes.retain(|(u, hero, _)| {
-            *hero
-                || keep_stem
-                    .as_deref()
-                    .is_some_and(|ks| am_api::artwork_canonical_stem_ref(u) == ks)
         });
         self.last_visible_playing_row_rect = None;
         self.last_detail_hero_rect = None;

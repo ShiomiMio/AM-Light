@@ -841,17 +841,65 @@ fn take_prepared_start(tag: &str, track_id: &str, quality_tag: &str) -> Option<P
         })
 }
 
-/// Looks up the NetEase / QQ Music / Kugou song that follows the one of session `gen` and fetches
-/// its first block, so that it starts without a pause.
+/// How much of a file is read ahead of its turn: wakes a sleeping disk and is in memory then.
+const PREPARED_FILE_BYTES: u64 = 1024 * 1024;
+
+/// Songs of the user's own files and servers; `quality_tag` is empty for these.
+async fn prepare_next_own_song(track: &AgentTrackInput, gen: u64) {
+    let sources = runtime_ctx::local_sources_snapshot();
+    let Ok(stream) = local_media::resolve_track_stream(&sources, &track.id).await else {
+        return;
+    };
+    if let Some(path) = stream.local_path {
+        let _ = tokio::task::spawn_blocking(move || {
+            let file = std::fs::File::open(path)?;
+            std::io::copy(
+                &mut std::io::Read::take(file, PREPARED_FILE_BYTES),
+                &mut std::io::sink(),
+            )
+        })
+        .await;
+        return;
+    }
+    if !stream.use_range_stream {
+        return;
+    }
+    let Ok(seed) = native_player::probe_progressive_stream(&stream, Some(gen)).await else {
+        return;
+    };
+    keep_prepared_start(
+        gen,
+        PreparedStart {
+            tag: "local",
+            track_id: track.id.clone(),
+            quality_tag: String::new(),
+            stream,
+            seed: Some(seed),
+            at: std::time::Instant::now(),
+        },
+    );
+}
+
+fn keep_prepared_start(gen: u64, prepared: PreparedStart) {
+    if native_player::current_session_gen() == gen {
+        *PREPARED_START.lock().unwrap_or_else(|e| e.into_inner()) = Some(prepared);
+    }
+}
+
+/// Looks up the song that follows the one of session `gen` and fetches its first block, so that
+/// it starts without a pause.
 pub(in crate::app_ui) async fn prepare_next_native_track(
     backend_tag: &str,
     track: &AgentTrackInput,
     gen: u64,
 ) {
-    let played_another_way = ["local:", "webdav:", "subsonic:", "bili:"]
-        .into_iter()
-        .chain([crate::custom_sources::CUSTOM_TRACK_ID_PREFIX, am_import::AM_PENDING_ID_PREFIX])
-        .any(|prefix| track.id.starts_with(prefix));
+    if ["local:", "webdav:", "subsonic:"].iter().any(|prefix| track.id.starts_with(prefix)) {
+        return prepare_next_own_song(track, gen).await;
+    }
+    let played_another_way =
+        ["bili:", crate::custom_sources::CUSTOM_TRACK_ID_PREFIX, am_import::AM_PENDING_ID_PREFIX]
+            .iter()
+            .any(|prefix| track.id.starts_with(prefix));
     if played_another_way || !matches!(backend_tag, "netease" | "qqmusic" | "kugou") {
         return;
     }
@@ -870,16 +918,36 @@ pub(in crate::app_ui) async fn prepare_next_native_track(
     } else {
         native_player::probe_progressive_stream(&stream, Some(gen)).await.ok()
     };
-    if native_player::current_session_gen() == gen {
-        *PREPARED_START.lock().unwrap_or_else(|e| e.into_inner()) = Some(PreparedStart {
+    keep_prepared_start(
+        gen,
+        PreparedStart {
             tag,
             track_id: track.id.clone(),
             quality_tag,
             stream,
             seed,
             at: std::time::Instant::now(),
-        });
+        },
+    );
+}
+
+/// Looks up the song being played once more, for a stream whose address is no longer accepted.
+pub(in crate::app_ui) async fn renew_native_stream(
+    backend_tag: &str,
+    track: &AgentTrackInput,
+) -> Option<backends::ResolvedAudioStream> {
+    if backend_tag == "bilibili" || track.id.starts_with("bili:") {
+        let (ck, quality, cdn_pref, prefer_dolby) = runtime_ctx::bili_stream_creds();
+        let opts = bilibili_api::BiliStreamResolveOpts { quality, cdn_pref, prefer_dolby };
+        return bilibili_api::resolve_audio_stream_with_opts(&track.id, ck.as_deref(), opts)
+            .await
+            .ok();
     }
+    if !matches!(backend_tag, "netease" | "qqmusic" | "kugou") {
+        return None;
+    }
+    let (tag, _) = catalog_stream_source(backend_tag, track);
+    resolve_catalog_stream(tag, track).await.ok()
 }
 
 /// Catalog service of a song and the quality wanted from it, as the stream cache names them.
@@ -1020,8 +1088,14 @@ pub(in crate::app_ui) async fn resolve_and_start_native_track(
         || track.id.starts_with("webdav:")
         || track.id.starts_with("subsonic:")
     {
-        let sources = runtime_ctx::local_sources_snapshot();
-        let stream = local_media::resolve_track_stream(&sources, &track.id).await?;
+        let prepared = take_prepared_start("local", &track.id, "");
+        let (stream, seed) = match prepared {
+            Some(p) => (p.stream, p.seed),
+            None => {
+                let sources = runtime_ctx::local_sources_snapshot();
+                (local_media::resolve_track_stream(&sources, &track.id).await?, None)
+            }
+        };
         if let Some(eg) = expected_gen {
             if native_player::current_session_gen() != eg {
                 return Err(native_player::DOWNLOAD_CANCELLED_ERR.to_string());
@@ -1044,13 +1118,23 @@ pub(in crate::app_ui) async fn resolve_and_start_native_track(
         }
         if stream.use_range_stream {
             return tokio::task::spawn_blocking(move || {
-                native_player::start_playback_range_stream_for_gen(
-                    "local",
-                    queue_replace,
-                    jump_index,
-                    stream,
-                    expected_gen,
-                )
+                match seed {
+                    Some(seed) => native_player::start_playback_range_stream_seeded_for_gen(
+                        "local",
+                        queue_replace,
+                        jump_index,
+                        stream,
+                        seed,
+                        expected_gen,
+                    ),
+                    None => native_player::start_playback_range_stream_for_gen(
+                        "local",
+                        queue_replace,
+                        jump_index,
+                        stream,
+                        expected_gen,
+                    ),
+                }
             })
             .await
             .map_err(|e| e.to_string())?;

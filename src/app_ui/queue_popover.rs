@@ -15,6 +15,18 @@ const EDGE_SPEED_DIP_S: f32 = 620.0;
 /// No list is taller than this many rows.
 const MAX_SHOWN_ROWS: usize = 14;
 
+/// Where the open popover lies in the page area.
+pub(in crate::app_ui) fn queue_popover_place(area: RectF) -> RectF {
+    let w = 344.0f32.min(area.w - 24.0);
+    let h = (area.h - 148.0).clamp(220.0, 460.0).min((area.h - 100.0).max(160.0));
+    let x = (area.center_x() + Theme::MINI_PLAYER_MAX_WIDTH * 0.5 - w).min(area.right() - w - 18.0);
+    popover_above_bar(area, x, w, h)
+}
+
+fn queue_list_rect(pop: RectF) -> RectF {
+    RectF::new(pop.x + 8.0, pop.y + LIST_TOP, pop.w - 16.0, pop.h - LIST_TOP - 8.0)
+}
+
 /// Rows on their way to their places.
 #[derive(Default)]
 pub(in crate::app_ui) struct QueueFx {
@@ -86,6 +98,22 @@ impl AppUi {
         self.player_fx.is_animating() || self.queue_fx.moving
     }
 
+    pub(in crate::app_ui) fn queue_popover_visible(&self) -> bool {
+        self.show_queue_popover
+            || self.queue_popover_open_spring.value > 0.012
+            || self.queue_popover_anim_t > 0.008
+    }
+
+    /// Where a spectrum icon of the queue popover is neither faded nor covered. `None` while the
+    /// popover is closed or moves.
+    pub(in crate::app_ui) fn queue_live_zone(&self, pop: RectF) -> Option<RectF> {
+        let rests = self.show_queue_popover
+            && (self.settings.reduce_motion || self.queue_popover_anim_t == 1.0)
+            && !self.queue_fx.moving
+            && self.active_drag.is_none();
+        rests.then(|| queue_list_rect(pop).inset(0.0, EDGE_FADE))
+    }
+
     /// Height of the line between the current and the upcoming songs.
     fn queue_label_h(&self) -> f32 {
         let next = self.cached_queue_upcoming_at;
@@ -120,7 +148,7 @@ impl AppUi {
     }
 
     fn queue_list_h(&self) -> f32 {
-        self.queue_popover_rect.h - LIST_TOP - 8.0
+        queue_list_rect(self.queue_popover_rect).h
     }
 
     fn queue_scroll_end(&self) -> f32 {
@@ -159,11 +187,7 @@ impl AppUi {
             return;
         }
         let q = self.active_queue_tracks_cached();
-        let pop_w = 344.0f32.min(area.w - 24.0);
-        let pop_h = (area.h - 148.0).clamp(220.0, 460.0).min((area.h - 100.0).max(160.0));
-        let pop_x = (area.center_x() + Theme::MINI_PLAYER_MAX_WIDTH * 0.5 - pop_w)
-            .min(area.right() - pop_w - 18.0);
-        let computed_pop = popover_above_bar(area, pop_x, pop_w, pop_h);
+        let computed_pop = queue_popover_place(area);
         let pop = if is_closing && self.queue_popover_rect.w > 10.0 && self.queue_popover_rect.h > 10.0
         {
             self.queue_popover_rect
@@ -303,7 +327,7 @@ impl AppUi {
     }
 
     fn draw_queue_rows(&mut self, r: &mut D2DRenderer, pop: RectF, q: &[AgentTrackInput]) {
-        let list = RectF::new(pop.x + 8.0, pop.y + LIST_TOP, pop.w - 16.0, self.queue_list_h());
+        let list = queue_list_rect(pop);
         let next = self.cached_queue_upcoming_at;
         self.queue_max_scroll_y = self.queue_scroll_end();
         let current = next.saturating_sub(1);

@@ -9,6 +9,8 @@ pub mod am_import;
 #[cfg(feature = "full-app")]
 pub mod amp_compat;
 #[cfg(feature = "full-app")]
+mod artwork_turns;
+#[cfg(feature = "full-app")]
 pub mod audio_tags;
 pub mod audio_viz;
 pub mod bpm_detector;
@@ -880,12 +882,13 @@ pub fn compute_fullscreen_restore_plan(
 
 #[cfg(all(feature = "full-app", target_os = "windows"))]
 mod win_app {
+    mod instance;
     mod settings;
     mod touch;
     use crate::am_agent;
     use crate::app_ui::{
         AppThemeMode, AppUi, CloseWindowAction, GlobalHotkeyBinding, GlobalHotkeySlot, PageRoute,
-        UiAction, WM_APP_GLOBAL_HOTKEY_FALLBACK, WM_APP_SYNC_FULLSCREEN_WINDOW,
+        UiAction, WM_APP_GLOBAL_HOTKEY_FALLBACK, WM_APP_OPEN_FILES, WM_APP_SYNC_FULLSCREEN_WINDOW,
         WM_APP_SYNC_GLOBAL_HOTKEYS, WM_APP_SYNC_MINIMAL_WINDOW, WM_APP_SYNC_WINDOW_THEME,
         WM_APP_TRAY_FORCE_EXIT, WM_APP_TRAY_HIDE_WINDOW, WM_APP_TRAY_POPUP_ACTION,
         WM_APP_TRAY_POPUP_CLOSED, WM_APP_TRAY_RESTORE_WINDOW, WM_APP_TRAY_TOGGLE_WINDOW,
@@ -947,7 +950,7 @@ mod win_app {
         SW_HIDE, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SW_SHOW, SW_SHOWNORMAL, TPM_BOTTOMALIGN,
         TPM_LEFTALIGN, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, WINDOWPLACEMENT,
         WINDOW_EX_STYLE, WM_ACTIVATE, WM_APP, WM_CANCELMODE, WM_CAPTURECHANGED, WM_CHAR, WM_CLOSE,
-        WM_COMMAND, WM_DESTROY, WM_ENDSESSION,
+        WM_COMMAND, WM_COPYDATA, WM_DESTROY, WM_ENDSESSION,
         WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENTERMENULOOP, WM_ENTERSIZEMOVE, WM_ERASEBKGND,
         WM_EXITMENULOOP, WM_EXITSIZEMOVE, WM_GETMINMAXINFO, WM_HOTKEY, WM_IME_STARTCOMPOSITION,
         WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEMOVE,
@@ -976,6 +979,7 @@ mod win_app {
     const TRAY_REGISTER_RETRY_TIMER_ID: usize = 0xA11A;
     const CLOAK_POLL_TIMER_ID: usize = 0xA11B;
     const WM_POWERBROADCAST: u32 = 0x0218;
+    const WM_DEVICECHANGE: u32 = 0x0219;
     const WM_WTSSESSION_CHANGE: u32 = 0x02B1;
 
     struct WindowContext {
@@ -1035,6 +1039,7 @@ mod win_app {
         /// Kept apart from `WIN_CTX`, which may be in use when one of these messages comes in.
         static SCREEN: std::cell::Cell<crate::SessionScreen> =
             const { std::cell::Cell::new(crate::SessionScreen::IN_SIGHT) };
+        static RECEIVED_FILES: RefCell<Vec<std::path::PathBuf>> = const { RefCell::new(Vec::new()) };
     }
 
     fn is_ctx_fullscreen() -> bool {
@@ -1141,6 +1146,22 @@ mod win_app {
             (w, h)
         };
         place_window(hwnd, onto_a_monitor((x, y, w, h)));
+    }
+
+    /// When a monitor is unplugged, Windows moves its windows to another one, but not hidden ones.
+    unsafe fn bring_hidden_window_onto_a_monitor(hwnd: HWND) {
+        if IsIconic(hwnd).as_bool() || IsZoomed(hwnd).as_bool() || is_ctx_fullscreen() {
+            return;
+        }
+        let mut rc = RECT::default();
+        if GetWindowRect(hwnd, &mut rc).is_err() {
+            return;
+        }
+        let at = (rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top);
+        let reachable = onto_a_monitor(at);
+        if reachable != at {
+            place_window(hwnd, reachable);
+        }
     }
 
     /// The placement of a maximised window whose normal rectangle was `p`. If it has been moved to
@@ -1428,6 +1449,32 @@ mod win_app {
                 None
             }
         }
+    }
+
+    unsafe fn register_tray_icon_at_startup(hwnd: HWND, icon: LoadedTrayIcon) {
+        let tip = crate::format_tray_tooltip("");
+        let profile = if win_compat::is_shell_tray_window_present() {
+            add_tray_icon(hwnd, icon, &tip)
+        } else {
+            crate::logger::info(
+                "tray",
+                "Shell_TrayWnd not present at startup; deferring tray registration",
+            );
+            None
+        };
+        let Some(profile) = profile else {
+            schedule_tray_register_retry(hwnd);
+            return;
+        };
+        WIN_CTX.with(|cell| {
+            if let Ok(mut borrow) = cell.try_borrow_mut() {
+                if let Some(ctx) = borrow.as_mut() {
+                    ctx.tray_added = true;
+                    ctx.tray_profile = profile;
+                    ctx.tray_tooltip_gate = crate::TrayTooltipGate::with_applied_unthrottled(tip);
+                }
+            }
+        });
     }
 
     unsafe fn refresh_tray_icon(
@@ -1722,6 +1769,9 @@ mod win_app {
         let was_hidden = screen.is_out_of_sight();
         change(&mut screen);
         SCREEN.set(screen);
+        if was_hidden != screen.is_out_of_sight() {
+            crate::perf_monitor::set_screen_hidden(!was_hidden);
+        }
         if was_hidden && !screen.is_out_of_sight() {
             let _ = InvalidateRect(Some(hwnd), None, false);
         }
@@ -1936,6 +1986,9 @@ mod win_app {
                 }
             }
         });
+        if !IsWindowVisible(hwnd).as_bool() {
+            bring_hidden_window_onto_a_monitor(hwnd);
+        }
         let _ = ShowWindow(hwnd, SW_SHOW);
         if IsIconic(hwnd).as_bool() {
             let _ = ShowWindow(hwnd, SW_RESTORE);
@@ -1969,22 +2022,36 @@ mod win_app {
         }
     }
 
-    unsafe fn refresh_tray_menu_if_open(ctx: &mut WindowContext) {
-        let state = build_tray_menu_state(ctx);
-        let needs_refresh = ctx
-            .tray_menu
-            .as_ref()
-            .is_some_and(|tm| tm.is_visible() && *tm.last_state() != state);
-        if !needs_refresh {
+    /// Draws the open popup again. `forced` is for the pointer, otherwise something it shows must
+    /// have changed.
+    unsafe fn refresh_tray_menu(ctx: &mut WindowContext, forced: bool) {
+        if !ctx.tray_menu.as_ref().is_some_and(|tm| tm.is_visible()) {
             return;
         }
+        let state = build_tray_menu_state(ctx);
         let cover_bmp = state
             .artwork_key
             .as_deref()
             .and_then(|k| ctx.renderer.get_cached_artwork_bitmap(k));
-        if let Some(ref mut tm) = ctx.tray_menu {
-            let _ = tm.refresh(&ctx.renderer.dwrite, state, cover_bmp.as_ref());
+        if let Some(tm) = ctx.tray_menu.as_mut() {
+            if tm.matches_device(&ctx.renderer.d2d_device)
+                && (forced || tm.is_outdated(&state, cover_bmp.is_some()))
+            {
+                let _ = tm.refresh(&ctx.renderer.dwrite, state, cover_bmp.as_ref());
+            }
         }
+    }
+
+    /// Closes the popup and gives back its swap chain. The window goes outside `WIN_CTX`, because
+    /// hiding the active window activates another one at once.
+    fn close_tray_menu() {
+        let popup = WIN_CTX.with(|cell| {
+            let mut borrow = cell.try_borrow_mut().ok()?;
+            let ctx = borrow.as_mut()?;
+            ctx.tray_menu_guard.record_menu_closed(true, Instant::now());
+            ctx.tray_menu.take()
+        });
+        drop(popup);
     }
 
     /// Shows the custom frosted Direct2D/DirectComposition tray popup menu, falling back to
@@ -1994,66 +2061,47 @@ mod win_app {
         let mut pt = POINT::default();
         let _ = GetCursorPos(&mut pt);
 
-        let opened_custom = WIN_CTX.with(|cell| {
-            let Ok(mut borrow) = cell.try_borrow_mut() else {
-                return false;
-            };
-            let Some(ctx) = borrow.as_mut() else {
-                return false;
-            };
-            let Some(dcomp) = ctx.renderer.dcomp_device.clone() else {
-                return false;
-            };
-            let rebuild = ctx
-                .tray_menu
-                .as_ref()
-                .is_none_or(|tm| !tm.matches_device(&dcomp_guard_device(&ctx.renderer)));
-            if rebuild {
-                ctx.tray_menu = None;
-                match crate::tray_menu::TrayMenuWindow::create(
-                    hwnd,
-                    &ctx.renderer.d2d_device,
-                    &ctx.renderer.dxgi_device,
-                    &dcomp,
-                ) {
-                    Ok(w) => ctx.tray_menu = Some(w),
-                    Err(err) => {
-                        crate::logger::warn(
-                            "tray",
-                            &format!("Custom tray popup creation failed ({err}); using native fallback"),
-                        );
-                        return false;
-                    }
-                }
-            }
+        close_tray_menu();
+        let popup = WIN_CTX.with(|cell| {
+            let mut borrow = cell.try_borrow_mut().ok()?;
+            let ctx = borrow.as_mut()?;
+            let dcomp = ctx.renderer.dcomp_device.clone()?;
             let state = build_tray_menu_state(ctx);
             let cover_bmp = state
                 .artwork_key
                 .as_deref()
                 .and_then(|k| ctx.renderer.get_cached_artwork_bitmap(k));
-            if let Some(ref mut tm) = ctx.tray_menu {
-                match tm.show_at_cursor((pt.x, pt.y), &ctx.renderer.dwrite, state, cover_bmp.as_ref()) {
-                    Ok(()) => return true,
-                    Err(err) => {
-                        crate::logger::warn(
-                            "tray",
-                            &format!("Custom tray popup show failed ({err}); using native fallback"),
-                        );
-                    }
+            let opened = crate::tray_menu::TrayMenuWindow::create(
+                hwnd,
+                &ctx.renderer.d2d_device,
+                &ctx.renderer.dxgi_device,
+                &dcomp,
+            )
+            .and_then(|mut tm| {
+                tm.prepare_at_cursor((pt.x, pt.y), &ctx.renderer.dwrite, state, cover_bmp.as_ref())?;
+                Ok(tm)
+            });
+            match opened {
+                Ok(tm) => {
+                    let popup = tm.hwnd();
+                    ctx.tray_menu = Some(tm);
+                    Some(popup)
+                }
+                Err(err) => {
+                    crate::logger::warn(
+                        "tray",
+                        &format!("Custom tray popup failed ({err}); using native fallback"),
+                    );
+                    None
                 }
             }
-            false
         });
-        if opened_custom {
+        if let Some(popup) = popup {
+            crate::tray_menu::show(popup);
             return false;
         }
         show_tray_context_menu_native_fallback(hwnd);
         true
-    }
-
-    #[inline]
-    fn dcomp_guard_device(r: &D2DRenderer) -> &windows::Win32::Graphics::Direct2D::ID2D1Device {
-        &r.d2d_device
     }
 
     unsafe fn show_tray_context_menu_native_fallback(hwnd: HWND) {
@@ -2280,6 +2328,21 @@ mod win_app {
         ctx.ui.current_monitor_phys_size = ctx.monitor_phys_size;
     }
 
+    fn recover_graphics_device_if_needed(ctx: &mut WindowContext) {
+        if !ctx.renderer.wants_device_recovery() {
+            return;
+        }
+        ctx.tray_menu = None;
+        ctx.ui.release_device_resources(&mut ctx.renderer);
+        if ctx.renderer.recover_lost_device() {
+            ctx.ui.attach_dxgi_device_manager(
+                ctx.renderer.mf_dxgi_device_manager(),
+                ctx.renderer.d3d_device(),
+            );
+        }
+        ctx.dirty = true;
+    }
+
     unsafe fn sync_window_geometry_if_needed(
         hwnd: HWND,
         ctx: &mut WindowContext,
@@ -2288,6 +2351,7 @@ mod win_app {
         if IsIconic(hwnd).as_bool() {
             return false;
         }
+        recover_graphics_device_if_needed(ctx);
         let mut rc = RECT::default();
         if GetClientRect(hwnd, &mut rc).is_err() {
             return false;
@@ -2349,12 +2413,8 @@ mod win_app {
                     if IsZoomed(hwnd).as_bool() && !is_ctx_fullscreen() {
                         let params = &mut *(lparam.0 as *mut NCCALCSIZE_PARAMS);
                         let hmon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
-                        let mut mi = MONITORINFO {
-                            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
-                            ..Default::default()
-                        };
-                        if GetMonitorInfoW(hmon, &mut mi).as_bool() {
-                            params.rgrc[0] = mi.rcWork;
+                        if let Some(area) = win_compat::maximized_client_area(hmon) {
+                            params.rgrc[0] = area;
                         }
                     }
                     return LRESULT(0);
@@ -2771,7 +2831,7 @@ mod win_app {
                                                 watchdog::begin_ui_busy(UiStage::Render, msg);
                                             ctx.ui.step_and_render_ex(&mut ctx.renderer, dt, true);
                                         }
-                                        ctx.dirty = false;
+                                        ctx.dirty = ctx.renderer.is_device_lost();
                                     }
                                 }
                             }
@@ -2928,7 +2988,7 @@ mod win_app {
                                     let _busy = watchdog::begin_ui_busy(UiStage::Render, msg);
                                     ctx.ui.step_and_render_ex(&mut ctx.renderer, dt, true);
                                 }
-                                ctx.dirty = false;
+                                ctx.dirty = ctx.renderer.is_device_lost();
                             }
                         }
                     });
@@ -2963,6 +3023,26 @@ mod win_app {
                     update_screen(hwnd, |screen| screen.on_display_status(status));
                 }
                 DefWindowProcW(hwnd, msg, wparam, lparam)
+            }
+
+            WM_DEVICECHANGE => {
+                if let Some(change) = win_compat::drive_change(wparam, lparam) {
+                    if change == win_compat::DriveChange::Leaving {
+                        crate::local_media::stop_watcher();
+                    }
+                    WIN_CTX.with(|cell| {
+                        if let Ok(mut borrow) = cell.try_borrow_mut() {
+                            match (borrow.as_mut(), change) {
+                                (Some(ctx), win_compat::DriveChange::Leaving) => ctx.ui.release_drive(),
+                                (Some(ctx), win_compat::DriveChange::Added(mask)) => {
+                                    ctx.ui.on_drives_added(mask);
+                                }
+                                (None, _) => {}
+                            }
+                        }
+                    });
+                }
+                LRESULT(1)
             }
 
             WM_DISPLAYCHANGE => {
@@ -3019,6 +3099,13 @@ mod win_app {
                                 let _ = cancel_pending_minimize_in_ctx(ctx);
                             } else {
                                 ctx.ui.on_window_focus_lost();
+                                // Global hotkeys are off while one is being recorded, and the keys
+                                // for it now go elsewhere.
+                                if ctx.ui.recording_global_hotkey.is_some() {
+                                    ctx.ui.handle_global_hotkey_record_key(
+                                        VK_ESCAPE.0, false, false, false, false,
+                                    );
+                                }
                                 // P1-6: Restrict heavy SetProcessWorkingSetSize / IDXGIDevice3::Trim()
                                 // to minimized state; visible unfocused windows (e.g. second-monitor
                                 // Lyrics) only run zero-stall lightweight cache shrink!
@@ -3113,7 +3200,7 @@ mod win_app {
                                         let _busy = watchdog::begin_ui_busy(UiStage::Render, msg);
                                         ctx.ui.step_and_render_ex(&mut ctx.renderer, dt, true);
                                     }
-                                    ctx.dirty = false;
+                                    ctx.dirty = ctx.renderer.is_device_lost();
                                 } else if !ctx.in_sizemove {
                                     ctx.dirty = true;
                                 }
@@ -3835,15 +3922,9 @@ mod win_app {
                                 if let Some(ex) = plan.ex_style {
                                     let _ = SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex);
                                 }
-                                let _ = SetWindowPos(
-                                    hwnd,
-                                    None,
-                                    plan.left,
-                                    plan.top,
-                                    plan.width,
-                                    plan.height,
-                                    SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED,
-                                );
+                                // The monitor it was on may have been unplugged in the meantime.
+                                let rect = (plan.left, plan.top, plan.width, plan.height);
+                                place_window(hwnd, onto_a_monitor(rect));
                                 if plan.show_maximized {
                                     let _ = ShowWindow(hwnd, SW_MAXIMIZE);
                                 }
@@ -4077,8 +4158,12 @@ mod win_app {
                             cell.try_borrow()
                                 .ok()
                                 .and_then(|b| {
-                                    b.as_ref()
-                                        .map(|ctx| ctx.tray_menu_guard.should_open(from_rbutton_up, now))
+                                    b.as_ref().map(|ctx| {
+                                        // The second message of the same click finds the popup open.
+                                        let open = ctx.tray_menu.as_ref().is_some_and(|tm| tm.is_visible());
+                                        (from_rbutton_up || !open)
+                                            && ctx.tray_menu_guard.should_open(from_rbutton_up, now)
+                                    })
                                 })
                                 .unwrap_or(true)
                         });
@@ -4113,6 +4198,29 @@ mod win_app {
                 LRESULT(0)
             }
 
+            // The sender waits, so the files are only noted here.
+            WM_COPYDATA => {
+                let Some(files) = instance::received_files(lparam) else {
+                    return DefWindowProcW(hwnd, msg, wparam, lparam);
+                };
+                crate::logger::info("boot", &format!("Opening {} file(s) from a second start", files.len()));
+                RECEIVED_FILES.with_borrow_mut(|all| all.extend(files));
+                let _ = PostMessageW(Some(hwnd), WM_APP_OPEN_FILES, WPARAM(0), LPARAM(0));
+                LRESULT(1)
+            }
+
+            WM_APP_OPEN_FILES => {
+                WIN_CTX.with(|cell| {
+                    if let Ok(mut borrow) = cell.try_borrow_mut() {
+                        if let Some(ctx) = borrow.as_mut() {
+                            ctx.ui.open_files(RECEIVED_FILES.take());
+                            ctx.dirty = true;
+                        }
+                    }
+                });
+                LRESULT(0)
+            }
+
             WM_APP_TRAY_TOGGLE_WINDOW => {
                 let is_shown = IsWindowVisible(hwnd).as_bool()
                     && !IsIconic(hwnd).as_bool()
@@ -4126,14 +4234,16 @@ mod win_app {
             }
 
             WM_APP_TRAY_POPUP_CLOSED => {
-                let closed_at = Instant::now();
-                WIN_CTX.with(|cell| {
-                    if let Ok(mut borrow) = cell.try_borrow_mut() {
-                        if let Some(ctx) = borrow.as_mut() {
-                            ctx.tray_menu_guard.record_menu_closed(true, closed_at);
-                        }
-                    }
+                // It may be open again by the time this arrives.
+                let open_again = WIN_CTX.with(|cell| {
+                    cell.try_borrow().is_ok_and(|b| {
+                        let popup = b.as_ref().and_then(|ctx| ctx.tray_menu.as_ref());
+                        popup.is_some_and(|tm| tm.is_visible())
+                    })
                 });
+                if !open_again {
+                    close_tray_menu();
+                }
                 LRESULT(0)
             }
 
@@ -4143,14 +4253,7 @@ mod win_app {
                     WIN_CTX.with(|cell| {
                         if let Ok(mut borrow) = cell.try_borrow_mut() {
                             if let Some(ctx) = borrow.as_mut() {
-                                let state = build_tray_menu_state(ctx);
-                                let cover_bmp = state
-                                    .artwork_key
-                                    .as_deref()
-                                    .and_then(|k| ctx.renderer.get_cached_artwork_bitmap(k));
-                                if let Some(ref mut tm) = ctx.tray_menu {
-                                    let _ = tm.refresh(&ctx.renderer.dwrite, state, cover_bmp.as_ref());
-                                }
+                                refresh_tray_menu(ctx, true);
                             }
                         }
                     });
@@ -4159,18 +4262,6 @@ mod win_app {
                 let Some(item) = crate::tray_menu::TrayMenuItemId::from_cmd_id(wparam.0) else {
                     return LRESULT(0);
                 };
-                if !item.keeps_popup_open() {
-                    WIN_CTX.with(|cell| {
-                        if let Ok(mut borrow) = cell.try_borrow_mut() {
-                            if let Some(ctx) = borrow.as_mut() {
-                                if let Some(ref mut tm) = ctx.tray_menu {
-                                    tm.hide();
-                                }
-                                ctx.tray_menu_guard.record_menu_closed(true, Instant::now());
-                            }
-                        }
-                    });
-                }
                 match item {
                     crate::tray_menu::TrayMenuItemId::OpenApp => restore_and_focus_window(hwnd),
                     crate::tray_menu::TrayMenuItemId::OpenSettings => {
@@ -4200,6 +4291,7 @@ mod win_app {
                         });
                     }
                     crate::tray_menu::TrayMenuItemId::ExitApp => {
+                        close_tray_menu();
                         WIN_CTX.with(|cell| {
                             if let Ok(mut borrow) = cell.try_borrow_mut() {
                                 if let Some(ctx) = borrow.as_mut() {
@@ -4235,13 +4327,16 @@ mod win_app {
                                         _ => {}
                                     }
                                     ctx.dirty = true;
-                                    if item.keeps_popup_open() {
-                                        refresh_tray_menu_if_open(ctx);
-                                    }
+                                    refresh_tray_menu(ctx, false);
                                 }
                             }
                         });
                     }
+                }
+                // After the main window has come to the front: while the popup is active, this
+                // process may put it there.
+                if !item.keeps_popup_open() {
+                    close_tray_menu();
                 }
                 LRESULT(0)
             }
@@ -4329,18 +4424,24 @@ mod win_app {
 
             WM_ENDSESSION if wparam.0 != 0 => {
                 // Windows is shutting down and ends the process right after this.
+                instance::mark_closing(hwnd);
                 WIN_CTX.with(|cell| {
                     if let Ok(mut borrow) = cell.try_borrow_mut() {
                         if let Some(ctx) = borrow.as_mut() {
+                            ctx.ui.save_queue_on_exit();
                             ctx.ui.flush_pending_disk_writes_sync();
                             ctx.ui.report_last_play();
                         }
                     }
                 });
+                // Windows would keep sending all sound to the other device after the next start.
+                binaural_dsp::shutdown_binaural_cleanly();
+                crate::plugins::mark_clean_shutdown();
                 LRESULT(0)
             }
 
             WM_DESTROY => {
+                instance::mark_closing(hwnd);
                 settings::close();
                 crate::logger::info("window", "WM_DESTROY received, shutting down");
                 watchdog::stop_ui_watchdog();
@@ -4441,6 +4542,8 @@ mod win_app {
                             "tray",
                             "TaskbarCreated received; verifying/re-adding tray icon",
                         );
+                        // Also sent when the scale of the main display changes.
+                        let hicon = win_compat::tray_icon_for_taskbar(hicon);
                         let (outcome, active_icon, active_profile) =
                             ensure_tray_icon_registered(hwnd, hicon, &tip, current_profile);
                         let ok = outcome.is_ready();
@@ -4572,14 +4675,20 @@ mod win_app {
     }
 
     pub fn run_native_app() {
+        let started_at = Instant::now();
         crate::logger::init();
-        if !am_agent::ensure_single_ui_instance_or_focus() {
+        let files = instance::files_from_args(
+            std::env::args_os().skip(1),
+            &std::env::current_dir().unwrap_or_default(),
+        );
+        if !instance::is_only_one(&files) {
             crate::logger::info("boot", "Another AM-Light instance is active; focused existing window");
             return;
         }
         if crate::updater::try_launch_pending_silent_update_on_startup(env!("CARGO_PKG_VERSION")) {
             return;
         }
+        crate::app_ui::PlaylistDiskCache::read_ahead();
         if !crate::paths::is_test_sandbox() {
             let cli_safe_mode = crate::plugins::BootCrashGuard::parse_safe_mode_flag(
                 std::env::args().skip(1),
@@ -4602,7 +4711,7 @@ mod win_app {
             win_compat::set_process_dpi_awareness_compat();
             binaural_dsp::restore_stale_routing_on_startup();
             let hinstance = GetModuleHandleW(None).unwrap_or_default();
-            let class_name = w!("AMLightNativeWindowClass");
+            let class_name = instance::WINDOW_CLASS;
 
             let tray_icon = win_compat::load_reliable_tray_icon(hinstance.into());
             let large_icon = LoadIconW(Some(hinstance.into()), PCWSTR(1 as *const u16))
@@ -4712,6 +4821,8 @@ mod win_app {
                 }
             };
 
+            let renderer_ready_ms = started_at.elapsed().as_millis();
+
             // Safety fallback: if DirectComposition wasn't available and we fell back to CreateSwapChainForHwnd,
             // strip WS_EX_NOREDIRECTIONBITMAP so the HWND flip swapchain renders visibly!
             if !renderer.premultiplied_swapchain {
@@ -4746,6 +4857,7 @@ mod win_app {
             crate::am_exclusive::register_wake_hwnd(hwnd_usize);
             let smtc_ok = crate::smtc::init_publisher(hwnd_usize);
             let mut ui = AppUi::new(hwnd_usize);
+            let ui_ready_ms = started_at.elapsed().as_millis();
             let _ = ui.refresh_windows_motion_settings();
             let saved_placement = ui.settings.window_placement.filter(|p| p.is_sane());
             apply_dwm_window_theme(hwnd, ui.effective_light_theme());
@@ -4775,6 +4887,7 @@ mod win_app {
             ui.is_window_focused = GetForegroundWindow() == hwnd;
             ui.is_window_minimized = IsIconic(hwnd).as_bool();
             ui.start_startup_tasks();
+            ui.open_files(files);
 
             let taskbar_created_msg = RegisterWindowMessageW(w!("TaskbarCreated"));
             if taskbar_created_msg != 0 {
@@ -4784,27 +4897,8 @@ mod win_app {
             // Allow single-instance activation and Explorer tray callbacks across UIPI/UAC boundaries.
             let _ = win_compat::allow_window_message_uipi(hwnd, WM_APP_TRAY_RESTORE_WINDOW);
             let _ = win_compat::allow_window_message_uipi(hwnd, WM_TRAYICON);
-            let init_tray_tip = crate::format_tray_tooltip("");
-            let init_tray_profile = if win_compat::is_shell_tray_window_present() {
-                add_tray_icon(hwnd, tray_icon, &init_tray_tip)
-            } else {
-                crate::logger::info(
-                    "tray",
-                    "Shell_TrayWnd not present at startup; deferring tray registration",
-                );
-                None
-            };
-            let tray_added = init_tray_profile.is_some();
-            let tray_profile = init_tray_profile.unwrap_or(TrayActiveProfile {
-                struct_mode: TrayStructMode::StandardNoGuid,
-                protocol: TrayProtocolMode::LegacyV3,
-            });
-            let tray_tooltip_gate = if tray_added {
-                crate::TrayTooltipGate::with_applied_unthrottled(init_tray_tip)
-            } else {
-                crate::TrayTooltipGate::new()
-            };
-
+            let _ = win_compat::allow_window_message_uipi(hwnd, WM_COPYDATA);
+            crate::taskbar_buttons::allow_messages(hwnd);
             WIN_CTX.with(|cell| {
                 *cell.borrow_mut() = Some(WindowContext {
                     renderer,
@@ -4833,13 +4927,16 @@ mod win_app {
                     bypass_minimize_intercept: false,
                     suppress_maximize_transition: false,
                     force_exit: false,
-                    tray_added,
-                    tray_profile,
+                    tray_added: false,
+                    tray_profile: TrayActiveProfile {
+                        struct_mode: TrayStructMode::StandardNoGuid,
+                        protocol: TrayProtocolMode::LegacyV3,
+                    },
                     tray_icon,
                     tray_retry: TrayRetryScheduler::new(),
                     tray_menu_guard: TrayContextMenuGuard::new(),
                     taskbar_created_msg,
-                    tray_tooltip_gate,
+                    tray_tooltip_gate: crate::TrayTooltipGate::new(),
                     tray_tooltip_timer_armed: false,
                     tray_hint_shown: false,
                     tray_menu: None,
@@ -4848,10 +4945,6 @@ mod win_app {
                     hotkey_ll_fallback: LowLevelHotkeyFallback::new(),
                 });
             });
-
-            if !tray_added {
-                schedule_tray_register_retry(hwnd);
-            }
 
             let show_maximized = saved_placement.is_some_and(|p| p.maximized);
             if let Some(saved) = saved_placement {
@@ -4862,6 +4955,17 @@ mod win_app {
             let _ = ShowWindow(hwnd, if show_maximized { SW_MAXIMIZE } else { SW_SHOWNORMAL });
             set_maximize_transition_suppressed(false);
             let _ = InvalidateRect(Some(hwnd), None, false);
+            crate::logger::info(
+                "boot",
+                &format!(
+                    "Window shown after {} ms (renderer ready at {} ms, interface at {} ms)",
+                    started_at.elapsed().as_millis(),
+                    renderer_ready_ms,
+                    ui_ready_ms
+                ),
+            );
+            // Explorer answers this, which takes its time while Windows is still starting up.
+            register_tray_icon_at_startup(hwnd, tray_icon);
             sync_global_hotkeys_for_hwnd(hwnd);
             sync_ime(hwnd);
 
@@ -4926,6 +5030,7 @@ mod win_app {
                                 settings::refresh();
                                 ctx.dirty = true;
                             }
+                            refresh_tray_menu(ctx, false);
                             animating = !is_minimized && ctx.ui.needs_continuous_animation();
                             let smtc = &ctx.ui.smtc;
                             playback = Some((smtc.status == "Playing", !smtc.title.is_empty()));
@@ -4981,7 +5086,6 @@ mod win_app {
                                         settings::refresh();
                                         ctx.dirty = true;
                                     }
-                                    refresh_tray_menu_if_open(ctx);
                                 }
                                 {
                                     let _busy = watchdog::begin_ui_busy(UiStage::Render, 0);
@@ -4989,7 +5093,7 @@ mod win_app {
                                     ctx.ui.step_and_render_ex(&mut ctx.renderer, dt, false);
                                 }
                                 watchdog::mark_ui_first_frame_ready();
-                                ctx.dirty = false;
+                                ctx.dirty = ctx.renderer.is_device_lost();
                                 pacing = ctx.ui.effective_frame_pacing();
                                 monitor_hz = ctx.monitor_hz;
                                 if ctx.ui.should_hide_idle_cursor() {
@@ -5144,7 +5248,7 @@ mod win_app {
                                         ctx.ui.step_and_render_ex(&mut ctx.renderer, dt, true);
                                     }
                                     watchdog::mark_ui_first_frame_ready();
-                                    ctx.dirty = false;
+                                    ctx.dirty = ctx.renderer.is_device_lost();
                                 }
                             } else {
                                 crate::logger::warn("ui", "Skipped re-entrant WIN_CTX borrow in idle draw");
@@ -5176,9 +5280,14 @@ mod win_app {
                                     ctx.ui.viz_state.release_all_resources();
                                     ctx.renderer.release_visualizer_gpu_resources();
                                     ctx.renderer.release_row_fx_surfaces();
+                                    ctx.renderer.trim_for_hidden_window();
                                     ctx.renderer.trim_gpu_staging_if_dirty();
+                                    idle_wake_ms = ctx.ui.hidden_video_wake_ms();
                                 } else {
                                     idle_wake_ms = ctx.ui.next_idle_wake_ms();
+                                    if ctx.renderer.is_device_lost() {
+                                        idle_wake_ms = Some(idle_wake_ms.map_or(500, |ms| ms.min(500)));
+                                    }
                                 }
                             }
                         }
@@ -5382,6 +5491,7 @@ mod tray_tests {
             WM_APP_SYNC_WINDOW_THEME,
             WM_APP_SYNC_GLOBAL_HOTKEYS,
             crate::app_ui::WM_APP_SETTINGS_WINDOW,
+            crate::app_ui::WM_APP_OPEN_FILES,
             crate::app_ui::WM_APP_PERF_MONITOR_CMD,
             WM_APP_GLOBAL_HOTKEY_FALLBACK,
             WM_APP_DESKTOP_LYRICS_CMD,

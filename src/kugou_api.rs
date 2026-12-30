@@ -373,13 +373,16 @@ pub fn calculate_mid(guid: &str) -> String {
         .unwrap_or_else(|_| "0".to_string())
 }
 
-/// Seeds the in-memory device identity (`dfid`, `mid`) from persisted `AppSettings`.
-pub fn seed_device_identity(dfid: &str, mid: &str) {
+/// Takes over the saved device numbers. Each edition of KuGou gives out a `dfid` of its own, and the
+/// saved one belongs to the edition `raw_cookie` signs in to.
+pub fn seed_device_identity(dfid: &str, mid: &str, raw_cookie: &str) {
+    let is_lite = parse_kugou_cookie(raw_cookie).is_lite();
     if let Ok(mut g) = KG_DEVICE.lock() {
         let d = dfid.trim();
         let m = mid.trim();
         if !d.is_empty() && d != "-" {
-            g.dfid = d.to_string();
+            let slot = if is_lite { &mut g.lite_dfid } else { &mut g.dfid };
+            *slot = d.to_string();
         }
         if !m.is_empty() {
             g.mid = m.to_string();
@@ -437,10 +440,6 @@ fn cached_dfid_for_mode(cookie_dfid: &str, is_lite: bool) -> String {
         }
     }
     "-".to_string()
-}
-
-fn cached_dfid(cookie_dfid: &str) -> String {
-    cached_dfid_for_mode(cookie_dfid, false)
 }
 
 /// Parses a KuGou track ID (`kg:<hash>`, `kg:<hash>:<mix>:<alb>`, or bare 32-char hex) into `(hash_lower, mixsongid, album_id)`.
@@ -691,7 +690,7 @@ pub fn parse_kugou_cookie(raw: &str) -> KuGouCookieAuth {
         }
         // Strip leading `Cookie:` / `Set-Cookie:` header labels case-insensitively
         for prefix in ["set-cookie:", "cookie:"] {
-            if l.len() >= prefix.len() && l[..prefix.len()].eq_ignore_ascii_case(prefix) {
+            if l.get(..prefix.len()).is_some_and(|label| label.eq_ignore_ascii_case(prefix)) {
                 l = l[prefix.len()..].trim();
                 break;
             }
@@ -1166,7 +1165,7 @@ async fn kg_send_bytes(opts: KgReqOpts<'_>) -> Result<Vec<u8>, String> {
     let resp = req
         .send()
         .await
-        .map_err(|e| format!("酷狗网络请求失败 ({}): {e}", opts.path))?;
+        .map_err(|e| format!("酷狗网络请求失败 ({}): {}", opts.path, e.without_url()))?;
     let ssa = resp
         .headers()
         .get("ssa-code")
@@ -1179,7 +1178,7 @@ async fn kg_send_bytes(opts: KgReqOpts<'_>) -> Result<Vec<u8>, String> {
     let bytes = resp
         .bytes()
         .await
-        .map_err(|e| format!("读取酷狗响应失败 ({}): {e}", opts.path))?
+        .map_err(|e| format!("读取酷狗响应失败 ({}): {}", opts.path, e.without_url()))?
         .to_vec();
     crate::perf_monitor::record_net_rx(bytes.len() as u64);
     if let Some(code) = ssa {
@@ -1422,7 +1421,7 @@ pub async fn poll_qr_login_with_mode(
         return Err("二维码 key 为空".to_string());
     }
     let (guid, mid) = ensure_guid_and_mid("");
-    let dfid = cached_dfid("");
+    let dfid = cached_dfid_for_mode("", mode == KuGouQrLoginMode::Concept);
     let mut params = vec![
         ("plat".to_string(), "4".to_string()),
         ("appid".to_string(), mode.appid().to_string()),
@@ -2539,6 +2538,9 @@ pub async fn fetch_home_page_data(cookie: Option<&str>) -> Result<HomePageData, 
         }
     );
 
+    if let (Err(e), Err(_), Err(_)) = (&pl_res, &alb_res, &song_res) {
+        return Err(e.clone());
+    }
     let playlists = pl_res.unwrap_or_default();
     let hires_playlists = hires_pl_res.unwrap_or_default();
     let ranks = rank_res.unwrap_or_default();
@@ -2945,12 +2947,23 @@ struct KgTrackPage {
 
 impl KgTrackPage {
     fn parse(json: &Value, list_keys: &[&str], total_keys: &[&str]) -> Self {
+        Self::parse_of_album(json, list_keys, total_keys, None, None)
+    }
+
+    /// `album` and `cover` are for songs that name none of their own.
+    fn parse_of_album(
+        json: &Value,
+        list_keys: &[&str],
+        total_keys: &[&str],
+        album: Option<&str>,
+        cover: Option<&str>,
+    ) -> Self {
         let items = list_keys
             .iter()
             .find_map(|k| json.pointer(k).and_then(Value::as_array));
         Self {
             tracks: items
-                .map(|a| a.iter().filter_map(|v| parse_track_value(v, None, None)).collect())
+                .map(|a| a.iter().filter_map(|v| parse_track_value(v, album, cover)).collect())
                 .unwrap_or_default(),
             raw_len: items.map_or(0, Vec::len),
             total: total_keys
@@ -3231,6 +3244,41 @@ async fn fetch_playlist_detail(
     })
 }
 
+const KG_ALBUM_PAGE: usize = 100;
+
+async fn fetch_album_songs_json(
+    album_id: &str,
+    cookie: Option<&str>,
+    page: usize,
+) -> Result<Value, String> {
+    let body = json!({
+        "album_id": album_id,
+        "is_buy": "",
+        "page": page,
+        "pagesize": KG_ALBUM_PAGE,
+    });
+    let json = kg_send_json(KgReqOpts {
+        base: KG_GATEWAY_BASE,
+        path: "/v1/album_audio/lite",
+        is_post: true,
+        params: Vec::new(),
+        body: Some(body.to_string()),
+        content_type: Some("application/json;charset=utf-8"),
+        extra_headers: vec![
+            ("x-router", "openapi.kugou.com".to_string()),
+            ("kg-tid", "255".to_string()),
+        ],
+        sign_mode: SignMode::Android,
+        encrypt_key: false,
+        clear_default_params: false,
+        cookie,
+        force_dfid: None,
+    })
+    .await?;
+    check_kg_status(&json, "获取酷狗专辑曲目失败")?;
+    Ok(json)
+}
+
 async fn fetch_album_detail(
     album_id: &str,
     title_hint: &str,
@@ -3241,12 +3289,6 @@ async fn fetch_album_detail(
         "data": [{ "album_id": aid }],
         "is_buy": 0,
         "fields": "album_id,album_name,publish_date,sizable_cover,intro,language,author_name,authors",
-    });
-    let songs_body = json!({
-        "album_id": aid,
-        "is_buy": "",
-        "page": 1,
-        "pagesize": 100,
     });
     let (info_res, songs_res) = tokio::join!(
         kg_send_json(KgReqOpts {
@@ -3266,23 +3308,7 @@ async fn fetch_album_detail(
             cookie,
             force_dfid: None,
         }),
-        kg_send_json(KgReqOpts {
-            base: KG_GATEWAY_BASE,
-            path: "/v1/album_audio/lite",
-            is_post: true,
-            params: Vec::new(),
-            body: Some(songs_body.to_string()),
-            content_type: Some("application/json;charset=utf-8"),
-            extra_headers: vec![
-                ("x-router", "openapi.kugou.com".to_string()),
-                ("kg-tid", "255".to_string()),
-            ],
-            sign_mode: SignMode::Android,
-            encrypt_key: false,
-            clear_default_params: false,
-            cookie,
-            force_dfid: None,
-        }),
+        fetch_album_songs_json(aid, cookie, 1),
     );
 
     let meta = info_res
@@ -3302,18 +3328,13 @@ async fn fetch_album_detail(
         .map(|v| value_as_id_str(Some(v)))
         .filter(|s| !s.is_empty() && s != "0");
 
-    let songs_j = songs_res?;
-    check_kg_status(&songs_j, "获取酷狗专辑曲目失败")?;
-    let tracks: Vec<AgentTrackInput> = songs_j
-        .pointer("/data/songs")
-        .and_then(Value::as_array)
-        .map(|arr| {
-            arr.iter()
-                .filter_map(|v| parse_track_value(v, Some(&title), artwork_url.as_deref()))
-                .collect()
-        })
-        .unwrap_or_default();
-    let total = value_as_u64(songs_j.pointer("/data/total")) as usize;
+    let parse = &|json: &Value| {
+        let cover = artwork_url.as_deref();
+        KgTrackPage::parse_of_album(json, &["/data/songs"], &["/data/total"], Some(&title), cover)
+    };
+    let page = |p| async move { fetch_album_songs_json(aid, cookie, p).await.map(|j| parse(&j)) };
+    let list = collect_kg_pages(parse(&songs_res?), KG_ALBUM_PAGE, page).await;
+    let (tracks, total) = (list.tracks, list.total);
     let subtitle = match (artist.is_empty(), pub_date.is_empty()) {
         (false, false) => format!("{artist} · {pub_date}"),
         (false, true) => artist.clone(),
@@ -3334,6 +3355,56 @@ async fn fetch_album_detail(
         tracks,
         ..Default::default()
     })
+}
+
+const KG_ARTIST_ALBUM_PAGE: usize = 30;
+const KG_ARTIST_ALBUM_MAX_PAGES: usize = 5;
+
+async fn fetch_artist_album_page(
+    author_id: &str,
+    cookie: Option<&str>,
+    page: usize,
+) -> Result<Vec<Value>, String> {
+    let body = json!({
+        "author_id": author_id,
+        "pagesize": KG_ARTIST_ALBUM_PAGE,
+        "page": page,
+        "sort": 3,
+        "category": 1,
+        "area_code": "all",
+    });
+    let mut json = kg_send_json(KgReqOpts {
+        base: KG_GATEWAY_BASE,
+        path: "/kmr/v1/author/albums",
+        is_post: true,
+        params: Vec::new(),
+        body: Some(body.to_string()),
+        content_type: Some("application/json;charset=utf-8"),
+        extra_headers: vec![
+            ("x-router", "openapi.kugou.com".to_string()),
+            ("kg-tid", "36".to_string()),
+        ],
+        sign_mode: SignMode::Android,
+        encrypt_key: false,
+        clear_default_params: false,
+        cookie,
+        force_dfid: None,
+    })
+    .await?;
+    match json.get_mut("data").map(Value::take) {
+        Some(Value::Array(items)) => Ok(items),
+        _ => Ok(Vec::new()),
+    }
+}
+
+/// The pages of albums still to ask for after a first page of `first_len`.
+fn more_artist_album_pages(first_len: usize, total: usize) -> std::ops::RangeInclusive<usize> {
+    let pages = if first_len < KG_ARTIST_ALBUM_PAGE {
+        1
+    } else {
+        total.div_ceil(KG_ARTIST_ALBUM_PAGE).min(KG_ARTIST_ALBUM_MAX_PAGES)
+    };
+    2..=pages
 }
 
 async fn fetch_artist_detail(
@@ -3359,15 +3430,6 @@ async fn fetch_artist_detail(
         "sort": 1,
         "area_code": "all",
     });
-    let albums_body = json!({
-        "author_id": aid,
-        "pagesize": 30,
-        "page": 1,
-        "sort": 3,
-        "category": 1,
-        "area_code": "all",
-    });
-
     let (info_res, songs_res, albums_res) = tokio::join!(
         kg_send_json(KgReqOpts {
             base: KG_GATEWAY_BASE,
@@ -3403,23 +3465,7 @@ async fn fetch_artist_detail(
             cookie,
             force_dfid: None,
         }),
-        kg_send_json(KgReqOpts {
-            base: KG_GATEWAY_BASE,
-            path: "/kmr/v1/author/albums",
-            is_post: true,
-            params: Vec::new(),
-            body: Some(albums_body.to_string()),
-            content_type: Some("application/json;charset=utf-8"),
-            extra_headers: vec![
-                ("x-router", "openapi.kugou.com".to_string()),
-                ("kg-tid", "36".to_string()),
-            ],
-            sign_mode: SignMode::Android,
-            encrypt_key: false,
-            clear_default_params: false,
-            cookie,
-            force_dfid: None,
-        }),
+        fetch_artist_album_page(aid, cookie, 1),
     );
 
     if let (Err(e), Err(_)) = (&songs_res, &info_res) {
@@ -3457,11 +3503,17 @@ async fn fetch_artist_detail(
         .map(|arr| arr.iter().filter_map(|v| parse_track_value(v, None, None)).collect())
         .unwrap_or_default();
 
-    let albums: Vec<PlatformCard> = albums_res
-        .ok()
-        .and_then(|j| j.get("data").and_then(Value::as_array).cloned())
-        .map(|arr| arr.iter().filter_map(parse_album_card).collect())
-        .unwrap_or_default();
+    let first_albums = albums_res.unwrap_or_default();
+    let more = more_artist_album_pages(first_albums.len(), album_cnt as usize);
+    let mut albums: Vec<PlatformCard> = first_albums.iter().filter_map(parse_album_card).collect();
+    let rest = more.map(|page| fetch_artist_album_page(aid, cookie, page));
+    for page in crate::http_client::join_ordered(rest).await {
+        for card in page.unwrap_or_default().iter().filter_map(parse_album_card) {
+            if !albums.iter().any(|a| a.id == card.id) {
+                albums.push(card);
+            }
+        }
+    }
 
     let mut release_sections = Vec::new();
     if !albums.is_empty() {
@@ -4706,6 +4758,37 @@ pub fn decode_krc_base64(b64: &str) -> Option<String> {
     decode_krc_bytes(&raw)
 }
 
+/// The candidates of a search by name that are this song, best first. The service always answers with
+/// something, also when it does not have the song.
+fn matching_lyric_candidates<'a>(
+    cands: &'a [Value],
+    title: &str,
+    artist: &str,
+    duration_sec: f64,
+) -> Vec<&'a Value> {
+    const MAX_DURATION_DIFF_SEC: f64 = 6.0;
+    let mut fits: Vec<(f64, &Value)> = cands
+        .iter()
+        .filter_map(|cand| {
+            let song = first_non_empty_str(cand, &["song"])?;
+            let singer = first_non_empty_str(cand, &["singer"]).unwrap_or_default();
+            let ms = cand.get("duration").and_then(Value::as_f64).unwrap_or(0.0);
+            let score = lyrics::strict_catalog_match_score_with_tol(
+                title,
+                artist,
+                duration_sec,
+                &song,
+                &singer,
+                ms / 1000.0,
+                MAX_DURATION_DIFF_SEC,
+            )?;
+            Some((score, cand))
+        })
+        .collect();
+    fits.sort_by(|a, b| b.0.total_cmp(&a.0));
+    fits.into_iter().map(|(_, cand)| cand).collect()
+}
+
 /// Fetches word-by-word KRC (with translation & romaji) or LRC lyrics from `lyrics.kugou.com`.
 pub async fn fetch_lyrics(
     raw_track_id: Option<&str>,
@@ -4745,7 +4828,7 @@ pub async fn fetch_lyrics(
             ("appid".to_string(), KG_APPID.to_string()),
             ("clientver".to_string(), KG_CLIENTVER.to_string()),
             ("duration".to_string(), dur_ms.to_string()),
-            ("hash".to_string(), hash),
+            ("hash".to_string(), hash.clone()),
             ("keyword".to_string(), keyword),
             ("lrctxt".to_string(), "1".to_string()),
             ("man".to_string(), "no".to_string()),
@@ -4763,7 +4846,12 @@ pub async fn fetch_lyrics(
     .ok()?;
 
     let cands = search_j.get("candidates").and_then(Value::as_array)?;
-    for cand in cands.iter().take(3) {
+    let cands = if hash.is_empty() {
+        matching_lyric_candidates(cands, title, artist, duration_sec)
+    } else {
+        cands.iter().collect()
+    };
+    for cand in cands.into_iter().take(3) {
         let Some(id) = first_non_empty_str(cand, &["id"]) else {
             continue;
         };
@@ -4825,6 +4913,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn lyrics_searched_by_name_are_those_of_the_song() {
+        let cands = [
+            json!({"id": "1", "song": "Other Song", "singer": "Some Band", "duration": 200_000}),
+            json!({"id": "2", "song": "Hello", "singer": "Some Band", "duration": 203_000}),
+            json!({"id": "3", "song": "Hello", "singer": "Someone Else", "duration": 200_000}),
+            json!({"id": "4", "song": "Hello (Live)", "singer": "Some Band", "duration": 200_000}),
+            json!({"id": "5", "song": "Hello", "singer": "Some Band", "duration": 200_400}),
+            json!({"id": "6", "song": "Hello", "singer": "Some Band", "duration": 260_000}),
+            json!({"id": "7"}),
+        ];
+        let ids = |title: &str, artist: &str| -> Vec<&str> {
+            matching_lyric_candidates(&cands, title, artist, 200.0)
+                .into_iter()
+                .map(|c| c["id"].as_str().unwrap())
+                .collect()
+        };
+        assert_eq!(ids("Hello", "Some Band"), ["5", "2"]);
+        assert!(ids("Unheard", "Nobody").is_empty());
+    }
+
+    #[test]
     fn rsa1024_matches_node_bigint_golden_vectors() {
         let raw_msg = br#"{"token":"abc","clienttime":1700000000}"#;
         let raw_hex = rsa_encrypt_raw_hex(raw_msg).expect("raw rsa");
@@ -4882,6 +4991,15 @@ mod tests {
     }
 
     #[test]
+    fn an_artist_with_many_albums_gets_every_page() {
+        assert_eq!(more_artist_album_pages(30, 71).collect::<Vec<_>>(), [2, 3]);
+        assert_eq!(more_artist_album_pages(30, 30).count(), 0);
+        assert_eq!(more_artist_album_pages(12, 71).count(), 0, "the server has no more to give");
+        assert_eq!(more_artist_album_pages(30, 10_000).count(), 4);
+        assert_eq!(more_artist_album_pages(0, 0).count(), 0);
+    }
+
+    #[test]
     fn cookie_parser_supports_api_and_web_formats() {
         let a = parse_kugou_cookie("Cookie: token=TOK_1; userid=123456; dfid=DF1; mid=999");
         assert!(a.has_auth());
@@ -4909,6 +5027,9 @@ mod tests {
         assert_eq!(c.vip_token, "VT1");
         assert_eq!(c.vip_type, 6);
         assert!(looks_like_kugou_cookie("KuGoo=KugooID%3D556677%26t%3DENC_REAL_TOKEN_99"));
+
+        // Whatever is on the clipboard: the label ends in the middle of a letter here.
+        assert!(!parse_kugou_cookie("刚刚复制的一段中文").has_auth());
 
         // DevTools tab-separated rows & JSON export
         let tsv = "KuGoo\tKugooID=4242&t=TSV_TOKEN_123456\t.kugou.com\t/";
