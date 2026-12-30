@@ -38,6 +38,9 @@ pub(crate) fn should_refetch_lyrics_on_duration_update(
     !is_id_verified_ttml && !is_local_syllable
 }
 
+/// A page that stays open asks again for covers the network did not deliver.
+const ARTWORK_RETRY_AFTER: std::time::Duration = std::time::Duration::from_secs(10);
+
 impl AppUi {
     fn apply_sidebar_playlists_loaded(
         &mut self,
@@ -2281,6 +2284,7 @@ impl AppUi {
                     decoded,
                 } => {
                     self.pending_art.remove(&req_key);
+                    self.failed_art.remove(&req_key);
                     let cur_epoch = self.art_epoch.load(std::sync::atomic::Ordering::Acquire);
                     let keep_clicked_stem = !hero
                         && req_epoch != cur_epoch
@@ -2372,12 +2376,13 @@ impl AppUi {
                         }
                     }
                 }
-                AsyncMsg::ArtworkFailed { req_key } => {
+                AsyncMsg::ArtworkFailed { req_key, for_now } => {
                     self.pending_art.remove(&req_key);
                     if self.failed_art.len() >= 256 {
                         self.failed_art.clear();
                     }
-                    self.failed_art.insert(req_key);
+                    let again = for_now.then(|| Instant::now() + ARTWORK_RETRY_AFTER);
+                    self.failed_art.insert(req_key, again);
                 }
                 AsyncMsg::ArtworkCancelled { req_key } => {
                     self.pending_art.remove(&req_key);

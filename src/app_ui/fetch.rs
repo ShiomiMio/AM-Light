@@ -335,12 +335,12 @@ impl AppUi {
         }
     }
 
-    /// Shows lyrics the user imported for the current track. Returns the key they belong to.
     /// Local covers can be written again by a scan, so a failed load does not count any more.
     pub(in crate::app_ui) fn retry_failed_local_covers(&mut self) {
-        self.failed_art.retain(|key| !key.contains("local-art://"));
+        self.failed_art.retain(|key, _| !key.contains("local-art://"));
     }
 
+    /// Shows lyrics the user imported for the current track. Returns the key they belong to.
     pub(in crate::app_ui) fn attach_manual_lyrics(&mut self, parsed: ParsedLyrics) -> String {
         let key = if self.current_lyrics_key.is_empty() {
             "manual:imported".to_string()
@@ -464,7 +464,7 @@ impl AppUi {
     /// Whether loading this picture was given up, in any of its sizes.
     pub(in crate::app_ui) fn artwork_failed(&self, url: &str) -> bool {
         let stem = am_api::artwork_canonical_stem_ref(url);
-        self.failed_art.iter().any(|key| key.ends_with(stem))
+        self.failed_art.keys().any(|key| key.ends_with(stem))
     }
 
     pub fn should_disable_lyrics_cover_compression(
@@ -498,7 +498,7 @@ impl AppUi {
         fetch_url != art_url
             && !has_base_artwork
             && !self.failed_art.is_empty()
-            && self.failed_art.contains(&format!(
+            && self.failed_art.contains_key(&format!(
                 "true:{}:{}",
                 d2d_renderer::MAX_UNCOMPRESSED_HERO_DECODE_DIM,
                 am_api::artwork_canonical_stem_ref(fetch_url)
@@ -599,7 +599,7 @@ impl AppUi {
                     !u.is_empty() && am_api::artwork_canonical_stem_ref(u) == stem
                 }));
         let epoch_cancellable = !is_pinned_hero;
-        if self.failed_art.contains(&req_key) {
+        if self.failed_art.get(&req_key).is_some_and(|again| again.is_none_or(|t| Instant::now() < t)) {
             return;
         }
         let req_epoch = self.art_epoch.load(std::sync::atomic::Ordering::Acquire);
@@ -671,16 +671,17 @@ impl AppUi {
                             decoded,
                         });
                     } else {
-                        let _ = tx.send(AsyncMsg::ArtworkFailed { req_key });
+                        let _ = tx.send(AsyncMsg::ArtworkFailed { req_key, for_now: false });
                     }
                     Self::post_ui_wake(hwnd);
                 }
                 Err(e) if e == "CANCELLED" => {
                     Self::report_artwork_cancelled(&tx, hwnd, req_key);
                 }
-                Err(_) => {
+                Err(e) => {
                     // The page may have another address to try, or a placeholder to show.
-                    let _ = tx.send(AsyncMsg::ArtworkFailed { req_key });
+                    let for_now = e == am_api::ARTWORK_UNREACHABLE;
+                    let _ = tx.send(AsyncMsg::ArtworkFailed { req_key, for_now });
                     Self::post_ui_wake(hwnd);
                 }
             }

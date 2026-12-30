@@ -105,7 +105,35 @@ fn going_back_gives_failed_covers_another_chance() {
     let _data = crate::paths::ScopedTestDataDir::temp_unique("covers");
     let mut ui = AppUi::new(0);
     ui.navigate_to(PageRoute::LibAlbums);
-    ui.failed_art.insert("false:384:https://example.invalid/a.jpg".into());
+    ui.failed_art.insert("false:384:https://example.invalid/a.jpg".into(), None);
     ui.handle_action_navigate_back();
     assert!(ui.failed_art.is_empty());
+}
+
+#[test]
+fn a_cover_the_network_did_not_deliver_is_asked_for_again_on_the_same_page() {
+    let (hwnd, com_init, mut r) =
+        create_offscreen_test_renderer(windows::core::w!("AMLightCoverRetry"));
+    let _data = crate::paths::ScopedTestDataDir::temp_unique("covers");
+    let mut ui = AppUi::new(0);
+    ui.settings.aggressive_memory_release = false;
+    let covers = Covers::new(2);
+    for (url, for_now) in covers.urls.iter().zip([true, false]) {
+        let key = format!("false:384:{}", am_api::artwork_canonical_stem_ref(url));
+        let _ = ui.tx.send(AsyncMsg::ArtworkFailed { req_key: key.clone(), for_now });
+        while !ui.failed_art.contains_key(&key) {
+            ui.drain_messages(&mut r);
+        }
+        ui.request_artwork(&r, url, false);
+        assert!(ui.pending_art.is_empty(), "asked again at once");
+        if let Some(Some(at)) = ui.failed_art.get_mut(&key) {
+            *at = Instant::now();
+        }
+        ui.request_artwork(&r, url, false);
+        assert_eq!(ui.pending_art.len(), usize::from(for_now));
+        assert!(ui.artwork_failed(url), "the page keeps its placeholder until the cover is there");
+        ui.pending_art.clear();
+    }
+    drop(r);
+    destroy_offscreen_test_window(hwnd, com_init);
 }

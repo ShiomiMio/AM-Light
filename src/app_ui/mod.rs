@@ -670,7 +670,8 @@ pub struct AppUi {
     // Pending artwork downloads & catalog enrichment caches
     pending_art: HashMap<String, std::sync::Arc<crate::artwork_turns::Ticket>>,
     art_ranks: crate::artwork_turns::Ranks,
-    failed_art: HashSet<String>,
+    /// Covers that did not load, and when to ask for them again.
+    failed_art: HashMap<String, Option<Instant>>,
     art_attempted_dims: HashMap<String, u32>,
     art_epoch: std::sync::Arc<std::sync::atomic::AtomicU64>,
     pending_art_uploads: std::collections::VecDeque<(

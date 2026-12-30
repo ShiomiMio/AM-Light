@@ -532,7 +532,7 @@ impl AppUi {
             token_box_rect: RectF::default(),
             pending_art: HashMap::new(),
             art_ranks: Default::default(),
-            failed_art: HashSet::new(),
+            failed_art: HashMap::new(),
             art_attempted_dims: HashMap::with_capacity(64),
             art_epoch: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(1)),
             pending_art_uploads: std::collections::VecDeque::with_capacity(16),

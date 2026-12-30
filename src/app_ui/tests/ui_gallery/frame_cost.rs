@@ -205,7 +205,9 @@ pub(super) fn large_library(s: &mut Stage) {
         let _ = writeln!(std::io::stderr().lock(), "[work] {what:<34} {ms:>8.1} ms {n:>8} allocs {bytes:>10} bytes");
     };
     s.local(LocalMusicSubTab::Songs);
-    work(s, "local: first sort by title", &mut |s| s.ui.local_sort_mode = LocalMusicSortMode::TitleAsc);
+    work(s, "local: first sort by title", &mut |s| {
+        s.act(UiAction::SetLocalSortMode(LocalMusicSortMode::TitleAsc))
+    });
     s.act(UiAction::FocusLocalFilter);
     for ch in ['a', 'r', '4'] {
         work(s, &format!("local: type '{ch}'"), &mut |s| {

@@ -814,6 +814,8 @@ pub enum AsyncMsg {
     },
     ArtworkFailed {
         req_key: String,
+        /// The server could not be reached, which may pass.
+        for_now: bool,
     },
     ArtworkCancelled {
         req_key: String,

@@ -636,6 +636,9 @@ pub async fn fetch_artwork_bytes_if_current(
     .await
 }
 
+/// The server gave no answer or a passing error, so the same cover may well load later.
+pub(crate) const ARTWORK_UNREACHABLE: &str = "获取封面超时或失败";
+
 /// Like [`fetch_artwork_bytes_if_current`], in the order the tickets give.
 pub(crate) async fn fetch_artwork_in_turn(
     url: &str,
@@ -774,6 +777,7 @@ pub(crate) async fn fetch_artwork_in_turn(
         })
         .unwrap_or_default();
 
+    let mut refused = false;
     for attempt in 0..2 {
         if is_stale() {
             return Err("CANCELLED".to_string());
@@ -791,15 +795,26 @@ pub(crate) async fn fetch_artwork_in_turn(
             let body = if status.is_success() { resp.bytes().await.unwrap_or_default() } else { Default::default() };
             Some((status, body))
         };
-        // On a slow line the covers of the page before would keep the new page waiting.
+        // On a slow line the covers of the page before, or those scrolled away, would keep the
+        // ones on screen waiting.
+        let started = std::time::Instant::now();
         let mut download = std::pin::pin!(download);
         let res = loop {
             match tokio::time::timeout(Duration::from_millis(250), &mut download).await {
                 Ok(res) => break res,
                 Err(_) if is_stale() => return Err(given_up()),
+                Err(_)
+                    if !high_priority
+                        && started.elapsed() >= Duration::from_secs(1)
+                        && artwork_turns::NETWORK.is_needed_more_than(ticket) =>
+                {
+                    return Err(given_up());
+                }
                 Err(_) => {}
             }
         };
+        refused = matches!(&res, Some((status, body))
+            if (status.is_success() && !body.is_empty()) || matches!(status.as_u16(), 400..=407 | 409..=428));
         match res {
             Some((status, bytes)) if status.is_success() => {
                 crate::perf_monitor::record_net_rx(bytes.len() as u64);
@@ -833,7 +848,7 @@ pub(crate) async fn fetch_artwork_in_turn(
             }
         }
     }
-    Err("获取封面超时或失败".to_string())
+    Err(if refused { "封面无法使用" } else { ARTWORK_UNREACHABLE }.to_string())
 }
 
 /// Fetches album/playlist artwork bytes using zero-RAM local NVMe disk cache + keep-alive TLS connection pool,

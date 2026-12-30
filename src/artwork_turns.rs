@@ -131,6 +131,14 @@ impl Turns {
         }
     }
 
+    /// Whether a place is wanted by what is on screen while `ticket` was not asked for lately.
+    /// The current frame may just not have come to it yet, so one frame does not count.
+    pub fn is_needed_more_than(&self, ticket: &Ticket) -> bool {
+        let frame = |t: &Ticket| t.rank() >> (ORDER_BITS + 1);
+        let own = frame(ticket);
+        self.lock().waiting.iter().any(|(t, _)| frame(t) > own.saturating_add(1))
+    }
+
     /// Takes the least wanted cover out of the queue if it ranks below `rank`.
     pub fn drop_one_below(&self, rank: u64) -> bool {
         let mut s = self.lock();
@@ -218,6 +226,30 @@ mod tests {
             drop(busy);
             settle().await;
             assert_eq!(*order.lock().unwrap(), ["dropped", "now"]);
+        });
+    }
+
+    #[test]
+    fn a_running_download_only_yields_to_what_is_on_screen_now() {
+        run(async {
+            let turns = leaked(1);
+            let order = Arc::default();
+            let mut ranks = Ranks::default();
+            let running = Ticket::new(ranks.next(true), 0);
+            let _busy = turns.wait(&running).await;
+            let waiting = Ticket::new(ranks.next(true), 0);
+            queue(turns, "waiting", &waiting, &order);
+            settle().await;
+            assert!(!turns.is_needed_more_than(&running), "both are on screen");
+            ranks.next_frame();
+            waiting.renew(ranks.next(true), 0);
+            assert!(!turns.is_needed_more_than(&running), "this frame may still ask for it");
+            ranks.next_frame();
+            waiting.renew(ranks.next(true), 0);
+            assert!(turns.is_needed_more_than(&running), "scrolled away");
+            assert!(!turns.is_needed_more_than(&Ticket::urgent()));
+            running.renew(ranks.next(true), 0);
+            assert!(!turns.is_needed_more_than(&running), "back on screen");
         });
     }
 
