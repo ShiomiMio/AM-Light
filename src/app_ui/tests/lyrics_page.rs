@@ -339,16 +339,6 @@ fn lyrics_page_scenes_draw_cleanly_and_come_to_rest() {
     p.ui.settings.reduce_motion = false;
     p.set_playing(true);
 
-    // Dragging the edge of the window: rows that wrap anew never run into each other
-    p.hold(15.0, 90);
-    for width in [1180, 1040, 940, 1100, 1280] {
-        p.r.resize(width, 820, 1.0);
-        p.hold(15.0, 1);
-        for pair in p.ui.lyrics_view.line_places_for_test().windows(2) {
-            assert!(pair[0].0 + pair[0].1 <= pair[1].0 + 0.5, "lines overlap at {width}: {pair:?}");
-        }
-    }
-
     // 200 % scale, wide column
     p.r.resize(2560, 1640, 2.0);
     p.ui.lyrics_view.on_viewport_changed();
@@ -358,6 +348,33 @@ fn lyrics_page_scenes_draw_cleanly_and_come_to_rest() {
     p.shot("17_200_percent_high_aa");
 
     assert_eq!(p.r.total_d2d_end_draw_errors(), 0);
+    drop(p);
+    destroy_offscreen_test_window(hwnd, com);
+}
+
+/// Dragging the edge of the window: rows that wrap anew never run into each other.
+#[test]
+fn lines_stay_apart_while_the_window_is_resized() {
+    let _sandbox = crate::paths::ScopedTestDataDir::temp_unique("lyrics_resize");
+    let _viz_lock = crate::audio_viz::lock_viz_globals();
+    let (mut p, hwnd, com) = Page::new(windows::core::w!("LyricsResize"));
+    p.cover("lp://night", [(24, 42, 118), (186, 44, 92), (56, 128, 216)]);
+    let song = lyrics::parse_any_lyrics_file(SONG).expect("ttml");
+    p.song("lp:w", "Velvet Horizon", "Aurora", "lp://night", Some(song));
+    p.open();
+    p.set_playing(true);
+    p.hold(15.0, 90);
+    let mut wrapped = false;
+    for width in [1180, 1040, 940, 1100, 1280] {
+        p.r.resize(width, 820, 1.0);
+        p.hold(15.0, 1);
+        let places = p.ui.lyrics_view.line_places_for_test();
+        wrapped |= places.iter().any(|(_, h, _)| *h > 1.6 * places[4].1);
+        for pair in places.windows(2) {
+            assert!(pair[0].0 + pair[0].1 <= pair[1].0 + 0.5, "lines overlap at {width}: {pair:?}");
+        }
+    }
+    assert!(wrapped, "a line took a second row");
     drop(p);
     destroy_offscreen_test_window(hwnd, com);
 }
