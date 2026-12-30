@@ -3106,7 +3106,7 @@ impl AppUi {
         // Header row + signed-in user VIP level pill
         r.draw_text(
             "网易云 · 一起听",
-            RectF::new(px, modal.y + 18.0, 200.0, 28.0),
+            RectF::new(px, modal.y + 18.0, (modal.w - 246.0).clamp(120.0, 300.0), 28.0),
             19.0,
             700,
             Theme::text_primary(),

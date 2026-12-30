@@ -1281,10 +1281,10 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ("存在崩溃记录", ["存在當機記錄", "Crash Log Found", "クラッシュ記録あり", "충돌 기록 있음"]),
         ("运行与崩溃日志", ["執行與當機日誌", "Runtime & Crash Logs", "実行・クラッシュログ", "실행 및 충돌 로그"]),
         ("系统媒体控制发布 (SMTC)", [
-            "系統媒體控制發佈 (SMTC)",
-            "System Media Controls (SMTC) Publishing",
-            "システムメディア制御 (SMTC) 公開",
-            "시스템 미디어 제어 (SMTC) 게시"
+            "在 Windows 媒體控制中顯示 (SMTC)",
+            "Show in Windows Media Controls (SMTC)",
+            "Windows のメディアコントロールに表示 (SMTC)",
+            "Windows 미디어 컨트롤에 표시 (SMTC)"
         ]),
         ("更改音频质量后将在下一首播放或重新缓冲时生效。", [
             "更改音訊品質後將在下一首播放或重新緩衝時生效。",
@@ -3011,6 +3011,22 @@ pub(crate) fn dialog_part_for(part: &str, lang: ResolvedLang) -> String {
     format!("{}{pattern}", ui_label_for(name, lang))
 }
 
+/// What one item is: "Album · Name". The same word as a section or tab is plural: "Albums".
+pub(crate) fn kind_label(kind: &'static str) -> Cow<'static, str> {
+    kind_label_for(kind, active_resolved_language())
+}
+
+fn kind_label_for(kind: &'static str, lang: ResolvedLang) -> Cow<'static, str> {
+    let one = match (lang, kind) {
+        (ResolvedLang::En, "歌曲") => "Song",
+        (ResolvedLang::En, "专辑") => "Album",
+        (ResolvedLang::En, "艺人") => "Artist",
+        (ResolvedLang::En, "播放列表") => "Playlist",
+        _ => return translate_ui_text_for(kind, lang),
+    };
+    Cow::Borrowed(one)
+}
+
 /// Text of an error message. One that has no translation is a technical detail: other languages
 /// than Chinese say where to find it instead.
 pub(crate) fn error_text_for(input: &str, lang: ResolvedLang) -> Cow<'_, str> {
@@ -3637,9 +3653,9 @@ fn translate_ui_text_inner<'a>(input: &'a str, lang: ResolvedLang) -> Cow<'a, st
         if let Some(q) = rest.strip_suffix("” 的搜索结果") {
             return Cow::Owned(match lang {
                 ResolvedLang::ZhTw => format!("「{q}」的搜尋結果"),
-                ResolvedLang::En => format!("Search results for \"{q}\""),
+                ResolvedLang::En => format!("Results for “{q}”"),
                 ResolvedLang::Ja => format!("「{q}」の検索結果"),
-                ResolvedLang::Ko => format!("\"{q}\" 검색 결과"),
+                ResolvedLang::Ko => format!("‘{q}’ 검색 결과"),
                 ResolvedLang::ZhCn => input.to_string(),
             });
         }
@@ -4179,6 +4195,14 @@ mod tests {
     /// Known texts in Simplified Chinese are shown as written, apart from "..." and "失败: ".
     fn zh_text(key: &str) -> String {
         key.replace("...", "…").replace(": ", "：")
+    }
+
+    #[test]
+    fn one_item_is_named_in_the_singular() {
+        assert_eq!(kind_label_for("专辑", ResolvedLang::En), "Album");
+        assert_eq!(translate_ui_text_for("专辑", ResolvedLang::En), "Albums");
+        assert_eq!(kind_label_for("专辑", ResolvedLang::Ja), "アルバム");
+        assert_eq!(kind_label_for("时长", ResolvedLang::En), "Duration");
     }
 
     #[test]

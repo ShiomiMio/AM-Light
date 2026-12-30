@@ -749,8 +749,11 @@ impl AppUi {
             true,
             false,
         );
-        let kind = i18n::translate_ui_text(tile.kind);
+        let kind = i18n::kind_label(tile.kind);
         let detail = tile.detail.trim();
+        // A playlist shows its number of songs here, the others a name that stays as it is.
+        let count = (tile.kind == "播放列表").then(|| i18n::translate_ui_text(detail));
+        let detail = count.as_deref().unwrap_or(detail);
         let line = if detail.is_empty() || detail == tile.kind || detail == kind {
             kind.into_owned()
         } else {

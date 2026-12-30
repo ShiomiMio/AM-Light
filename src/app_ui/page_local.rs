@@ -2812,7 +2812,7 @@ impl AppUi {
     ) {
         let (label, arrow) = self.local_sort_mode.column_header_parts(col);
         let active = arrow.is_some();
-        let label = i18n::translate_ui_text(label);
+        let label = i18n::kind_label(label);
         let text_w = r.measure_single_line_text_width(&label, 12.0, 600).ceil() + 1.0;
         const ARROW: f32 = 8.0;
         // Long names of the narrow right columns may use the gap before them.
