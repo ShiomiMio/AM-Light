@@ -1609,6 +1609,10 @@ impl AppUi {
         playlist_name: String,
         track: AgentTrackInput,
     ) {
+        let backend = Self::infer_backend_for_container_kind(
+            &playlist_kind,
+            self.settings.playback_backend,
+        );
         let ne_cookie = self.settings.netease_cookie.clone();
         let qq_cookie = self.settings.qq_cookie.clone();
         let bili_cookie = self.settings.bili_cookie.clone();
@@ -1672,6 +1676,8 @@ impl AppUi {
             match res {
                 Ok(()) => {
                     let _ = tx.send(AsyncMsg::TrackRemovedFromPlaylist {
+                        backend,
+                        playlist_kind,
                         playlist_id,
                         track_id,
                         playlist_name,

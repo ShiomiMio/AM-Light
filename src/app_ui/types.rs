@@ -855,6 +855,8 @@ pub enum AsyncMsg {
         title: String,
     },
     TrackRemovedFromPlaylist {
+        backend: PlaybackBackend,
+        playlist_kind: String,
         playlist_id: String,
         track_id: String,
         playlist_name: String,

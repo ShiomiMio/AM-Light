@@ -2576,11 +2576,12 @@ impl AppUi {
                     self.set_banner("已添加到资料库".to_string(), false);
                 }
                 AsyncMsg::TrackRemovedFromPlaylist {
+                    backend,
+                    playlist_kind,
                     playlist_id,
                     track_id,
                     playlist_name,
                 } => {
-                    let mut invalid_kind: Option<String> = None;
                     if let Some(ref mut det) = self.detail_data {
                         if det.id == playlist_id {
                             let before = det.tracks.len();
@@ -2588,13 +2589,10 @@ impl AppUi {
                             if det.tracks.len() != before {
                                 self.detail_data_rev = self.detail_data_rev.wrapping_add(1);
                             }
-                            invalid_kind = Some(det.kind.clone());
                         }
                     }
-                    let be = self.settings.playback_backend;
-                    if let Some(ref k) = invalid_kind {
-                        self.invalidate_container_detail_cache(be, k, &playlist_id);
-                    }
+                    // Also when its page was left meanwhile, or it would come back with the song.
+                    self.invalidate_container_detail_cache(backend, &playlist_kind, &playlist_id);
                     self.set_banner(format!("已从“{playlist_name}”移除"), false);
                 }
                 AsyncMsg::LibraryItemRemoved {
