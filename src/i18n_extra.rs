@@ -936,8 +936,6 @@ static ROWS: &[Row] = &[
     ("往期每日推荐", ["往期每日推薦", "Past daily picks", "過去の毎日のおすすめ", "지난 매일 추천"]),
     ("近 7 天播放最多的歌曲", ["近 7 天播放最多的歌曲", "Most played in the last 7 days", "直近 7 日間によく再生した曲", "최근 7일간 가장 많이 재생한 노래"]),
     ("猜你喜欢", ["猜你喜歡", "You May Like", "おすすめ", "추천 음악"]),
-    ("也可粘贴 BV 号或 B 站链接", ["也可貼上 BV 號或 B 站連結", "You can also paste a BV ID or a Bilibili link", "BV 番号や Bilibili のリンクも貼り付けられます", "BV 번호나 Bilibili 링크도 붙여넣을 수 있습니다"]),
-    ("也可粘贴 Spotify 链接", ["也可貼上 Spotify 連結", "You can also paste a Spotify link", "Spotify のリンクも貼り付けられます", "Spotify 링크도 붙여넣을 수 있습니다"]),
     ("搜索歌曲、专辑或艺人", ["搜尋歌曲、專輯或藝人", "Search songs, albums or artists", "曲、アルバム、アーティストを検索", "노래, 앨범, 아티스트 검색"]),
     ("搜索失败：{t}", ["搜尋失敗：{}", "Search failed: {}", "検索できませんでした：{}", "검색 실패: {}"]),
     ("没有“{}”的搜索结果", ["沒有「{}」的搜尋結果", "No results for “{}”", "「{}」の検索結果はありません", "‘{}’ 검색 결과가 없습니다"]),

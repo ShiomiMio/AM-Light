@@ -54,6 +54,45 @@ const SCENES: &[(&str, SceneFn)] = &[
         s.search("night");
         s.ui.search_filter = 1;
     }),
+    ("search_scrolled", |s| {
+        s.search("night");
+        s.frames(2);
+        s.ui.scroll_y = 260.0;
+        s.ui.scroll_target_y = 260.0;
+    }),
+    ("search_albums", |s| {
+        s.search("night");
+        s.ui.search_filter = 3;
+    }),
+    ("search_library", |s| {
+        s.search("ni");
+        s.ui.search_local_songs = s.tracks(4..12);
+        s.ui.search_local_cards = cards("albums", 3, 5);
+        s.ui.search_filter = 5;
+    }),
+    ("search_typing", |s| {
+        s.search("night");
+        s.ui.search_local_songs = s.tracks(4..12);
+        s.ui.search_local_cards = cards("albums", 3, 5);
+        s.ui.search_recent_queries = strings(&["Nightcall", "lo-fi"]);
+        s.ui.search_focused = true;
+        let key = s.ui.search_cache_key_for_page("night", 1);
+        let terms = ["night drive", "midnight city", "good night 晚安", "Nightwish"];
+        s.ui.on_search_suggestions(key, strings(&terms));
+        s.ui.on_focus_key(0x28, false, false, false, false);
+        s.ui.on_focus_key(0x28, false, false, false, false);
+    }),
+    ("search_loading", |s| {
+        s.route(PageRoute::Search);
+        s.ui.search_query = "night".into();
+        s.ui.search_loading = true;
+        s.ui.local_anim.search_wait_sec = 1.0;
+    }),
+    ("search_error", |s| {
+        s.route(PageRoute::Search);
+        s.ui.search_query = "night".into();
+        s.ui.search_error = Some("error sending request for url".into());
+    }),
     ("search_none", |s| {
         s.route(PageRoute::Search);
         s.ui.search_query = "qwertyuiop".into();

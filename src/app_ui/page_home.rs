@@ -37,6 +37,8 @@ struct ShelfRow<'a> {
     items: ShelfItems<'a>,
     /// Songs play the whole section from (`from_browse`, section index).
     section: Option<(bool, usize)>,
+    /// Songs play this list.
+    list: Option<TrackListSource>,
 }
 
 /// Pointer state of the card being drawn.
@@ -463,7 +465,7 @@ impl AppUi {
     }
 
     /// Moving spectrum bars. Remembers where they are for the frames that repaint nothing else.
-    fn draw_playing_bars(&mut self, r: &mut D2DRenderer, rect: RectF, color: Color) {
+    pub(in crate::app_ui) fn draw_playing_bars(&mut self, r: &mut D2DRenderer, rect: RectF, color: Color) {
         let levels = self.eq_bars_smooth;
         r.draw_live_equalizer_bars(rect, color, &levels, true);
         self.last_visible_playing_row_rect = Some(rect);
@@ -1068,7 +1070,10 @@ impl AppUi {
                             section_index,
                             track_index: song_at,
                         },
-                        _ => card.play_action(),
+                        _ => match shelf.list {
+                            Some(source) => UiAction::PlayTrackList { source, index: i },
+                            None => card.play_action(),
+                        },
                     };
                     let line = grid.cell(i).1 + 1 < grid.rows && i + 1 < shelf.items.len();
                     self.draw_track_card(r, page, &card, rect, play, line, hov);
@@ -1130,6 +1135,43 @@ impl AppUi {
         let h = closed_h + (open_h - closed_h) * self.shelves.open_part(id)?;
         r.push_clip(RectF::new(page.area.x, y - 4.0, page.area.w, h + 8.0));
         Some(h)
+    }
+
+    /// Heading of a section outside the shelf pages, in their style. `more` is the number of
+    /// entries behind the link and what opens them. Returns where the section begins.
+    pub(in crate::app_ui) fn draw_section_heading(
+        &mut self,
+        r: &mut D2DRenderer,
+        (x0, y, w): (f32, f32, f32),
+        title: &str,
+        more: Option<(usize, UiAction)>,
+    ) -> f32 {
+        let page = self.shelf_page(r, x0, w, false, false);
+        if page.shows(y, 28.0) {
+            let more = more.map(|(total, action)| ShelfMore {
+                action,
+                label: format!("查看全部 ({total}) ›"),
+            });
+            self.draw_shelf_heading(r, &page, y, title, more);
+        }
+        y + 36.0
+    }
+
+    /// One shelf of a page that is not made of shelves only. Songs play `list`.
+    pub(in crate::app_ui) fn draw_single_shelf(
+        &mut self,
+        r: &mut D2DRenderer,
+        (x0, y, w): (f32, f32, f32),
+        id: &str,
+        layout: HomeSectionLayout,
+        items: ShelfItems,
+        list: Option<TrackListSource>,
+    ) -> f32 {
+        let page = self.shelf_page(r, x0, w, false, false);
+        let rows = if layout == HomeSectionLayout::TrackGrid { 4 } else { 1 };
+        let grid = ShelfGrid::new(layout, w, items.len(), rows, false);
+        let row = ShelfRow { id, index: 0, layout, items, section: None, list };
+        y + self.draw_shelf_cards(r, &page, &mut MotionScan::default(), y, &row, &grid)
     }
 
     /// How many rows a shelf shows before it scrolls sideways.
@@ -1333,6 +1375,7 @@ impl AppUi {
                     layout: sec.layout,
                     items,
                     section: Some((from_browse, index)),
+                    list: None,
                 };
                 self.draw_shelf_cards(r, &page, &mut scan, y, &row, &grid)
             };
@@ -2077,6 +2120,7 @@ impl AppUi {
             layout,
             items: ShelfItems::Editorial(&shelf.items),
             section: None,
+            list: None,
         };
         let closed_h = ShelfGrid::new(layout, page.w, n, rows, false).height();
         let clip_h = self.begin_shelf_fold(r, page, &shelf.title, y, closed_h, grid.height());

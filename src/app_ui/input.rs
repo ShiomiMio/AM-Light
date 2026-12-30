@@ -745,14 +745,14 @@ impl AppUi {
                 h.abort();
             }
             self.last_search_typed = None;
+            if let Some(text) = self.chosen_suggestion() {
+                self.execute_action(UiAction::RunSearchQuery(text));
+                return true;
+            }
+            self.dismiss_search_suggestions();
             let q = self.search_query.trim().to_string();
             if !q.is_empty() {
                 self.dispatch_search(q);
-                if self.narrow_sidebar_overlay_open {
-                    // The results lie below the drawer.
-                    self.search_focused = false;
-                    self.execute_action(UiAction::CloseNarrowSidebarOverlay);
-                }
                 self.store_recent_searches();
             }
             return true;
@@ -1682,6 +1682,10 @@ impl AppUi {
             });
         }
 
+        if self.search_suggestions_open() && self.search_suggest.rect.contains(x, y) {
+            // Letting go picks the row; until then the field stays as it is.
+            return true;
+        }
         let focus_changed = self.focus_field_at(x, y);
         let in_search = self.search_focused;
         let in_search_clear = in_search
@@ -2516,7 +2520,7 @@ impl AppUi {
         }
     }
 
-    /// Puts the caret into the search box, which may first have to come on screen.
+    /// Puts the caret into the field of the search page.
     pub fn search_from_shortcut(&mut self) {
         if self.has_blocking_modal() || self.minimal_mode {
             return;
@@ -2533,16 +2537,6 @@ impl AppUi {
         self.execute_action(UiAction::FocusSearch);
         if !self.search_query.is_empty() {
             self.search_select_all();
-        }
-        let narrow = self.last_win_w < Theme::SIDEBAR_AUTO_COLLAPSE_WIDTH;
-        let sidebar_shown = if narrow {
-            self.narrow_sidebar_overlay_open
-        } else {
-            !self.settings.sidebar_collapsed
-        };
-        // The compact layout and the video pages have a search box of their own.
-        if !sidebar_shown && self.last_win_w >= Theme::COMPACT_WIDTH && !self.is_bili_video_mode() {
-            self.execute_action(UiAction::ToggleSidebar);
         }
     }
 
@@ -3473,8 +3467,12 @@ impl AppUi {
             self.execute_action(UiAction::ToggleSidebarEdit);
             return true;
         }
-        // The first Esc empties a search field, the next one leaves it.
+        // The first Esc empties a search field, the next one leaves it. Completions go first.
         if self.search_focused {
+            if self.search_suggestions_open() {
+                self.dismiss_search_suggestions();
+                return true;
+            }
             if !self.search_query.is_empty() {
                 self.execute_action(UiAction::ClearSearch);
                 return true;

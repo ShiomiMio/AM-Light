@@ -139,6 +139,7 @@ impl<'a> ShelfCard<'a> {
 pub(in crate::app_ui) enum ShelfItems<'a> {
     Cards(&'a [PlatformCard]),
     Editorial(&'a [am_api::EditorialItem]),
+    Media(&'a [MediaCardItem]),
     Tracks(&'a [AgentTrackInput]),
 }
 
@@ -147,6 +148,7 @@ impl<'a> ShelfItems<'a> {
         match self {
             Self::Cards(v) => v.len(),
             Self::Editorial(v) => v.len(),
+            Self::Media(v) => v.len(),
             Self::Tracks(v) => v.len(),
         }
     }
@@ -170,6 +172,7 @@ impl<'a> ShelfItems<'a> {
                     bare_song: false,
                 }
             }
+            Self::Media(v) => ShelfCard::from_media(&v[i]),
             Self::Editorial(v) => {
                 let it = &v[i];
                 ShelfCard {
@@ -419,6 +422,7 @@ fn shelf_page(route: &PageRoute) -> u8 {
         PageRoute::Home => 1,
         PageRoute::Browse => 2,
         PageRoute::Radio => 3,
+        PageRoute::Search => 4,
         _ => 0,
     }
 }

@@ -2443,16 +2443,13 @@ impl AppUi {
                 );
             }
         }
-        r.draw_icon(
-            SfIcon::Search,
-            RectF::new(
-                sbox.x + 11.5,
-                sbox.center_y() - 8.5,
-                17.0,
-                17.0,
-            ),
-            Theme::accent(),
-        );
+        if self.search_is_slow() {
+            let (cx, cy) = (sbox.x + 20.0, sbox.center_y());
+            r.draw_loading_spinner(cx, cy, 6.5, self.spinner_phase, Theme::accent());
+        } else {
+            let icon = RectF::new(sbox.x + 11.5, sbox.center_y() - 8.5, 17.0, 17.0);
+            r.draw_icon(SfIcon::Search, icon, Theme::accent());
+        }
 
         let text_vp = RectF::new(
             sbox.x + 36.0,
@@ -2483,8 +2480,10 @@ impl AppUi {
 
         r.push_clip(text_vp);
         if self.search_query.is_empty() {
+            let hint = self.settings.playback_backend.search_placeholder();
+            let hint_w = r.measure_single_line_text_width(&i18n::translate_ui_text(hint), 14.0, 400);
             r.draw_text(
-                "搜索",
+                if hint_w <= text_vp.w { hint } else { "搜索" },
                 text_vp,
                 14.0,
                 400,

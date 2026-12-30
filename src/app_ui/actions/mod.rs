@@ -463,10 +463,10 @@ impl AppUi {
                 self.search_focused = true;
                 self.search_cursor = self.search_query.len();
                 if self.route != PageRoute::Search {
-                    // The search box is in the drawer, so that has to stay.
-                    let drawer = self.narrow_sidebar_overlay_open;
                     self.navigate_to(PageRoute::Search);
-                    self.narrow_sidebar_overlay_open = drawer;
+                } else if self.narrow_sidebar_overlay_open {
+                    // The field is on the page, below the drawer.
+                    self.execute_action(UiAction::CloseNarrowSidebarOverlay);
                 }
             }
             UiAction::ClearSearch => {
@@ -490,7 +490,9 @@ impl AppUi {
                 self.search_songs.clear();
                 self.search_local_cards.clear();
                 self.search_local_songs.clear();
-                self.search_results_rev = self.search_results_rev.wrapping_add(1);
+                self.search_filter = 0;
+                self.scroll_target_y = 0.0;
+                self.search_results_changed();
                 self.search_focused = true;
             }
             UiAction::SetSearchFilter(f) => {
@@ -515,6 +517,7 @@ impl AppUi {
                     self.search_cursor = clean.len();
                     self.search_sel_anchor = None;
                     self.search_focused = false;
+                    self.search_filter = 0;
                     self.dispatch_search(clean);
                     self.store_recent_searches();
                 }
