@@ -1319,14 +1319,13 @@ fn ui_gallery() {
         } else {
             s.r.save_backbuffer_to_png(&path).expect("save png");
         }
-        let moving = if paused && s.ui.needs_continuous_animation() {
-            "  still asks for frames"
-        } else if !paused && start.is_none() && frame_cost::ticks_draw_everything(&mut s) {
-            "  drawn in full on every tick"
+        let moving = if paused {
+            s.ui.needs_continuous_animation().then(|| "  still asks for frames".to_string())
         } else {
-            ""
+            frame_cost::why_ticks_draw_everything(&mut s)
+                .map(|why| format!("  drawn in full on every tick: {why}"))
         };
-        println!("[gallery] {name}{moving}");
+        println!("[gallery] {name}{}", moving.unwrap_or_default());
         slot = Some(s.r);
     };
     for (name, setup) in SCENES {

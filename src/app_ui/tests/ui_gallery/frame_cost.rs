@@ -168,15 +168,25 @@ pub(super) fn run(s: &mut Stage, name: &str, top: usize) {
     });
 }
 
-/// Whether the page is drawn again as a whole while only the music plays on.
-pub(super) fn ticks_draw_everything(s: &mut Stage) -> bool {
+/// Why the page is drawn again as a whole while only the music plays on.
+pub(super) fn why_ticks_draw_everything(s: &mut Stage) -> Option<&'static str> {
     let mut full = 0;
     for _ in 0..4 {
         s.ui.live.hint = Some(true);
         full = s.r.frame_stats().present_full_frames;
         s.frames(1);
     }
-    s.r.frame_stats().present_full_frames != full
+    if s.r.frame_stats().present_full_frames == full {
+        None
+    } else if s.ui.moves_besides_playback() {
+        Some("something else moves")
+    } else if !s.ui.fits_live_tick() {
+        Some("the page has moving parts of its own")
+    } else if s.ui.has_visible_overlay_besides_queue() {
+        Some("something lies above it")
+    } else {
+        Some("a moving part is covered or cut off")
+    }
 }
 
 /// What a click, a letter or a found cover costs in a library of 50,000 songs, one frame included.
