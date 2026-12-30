@@ -1045,3 +1045,36 @@ fn a_page_slides_over_its_parent_and_turns_round_on_the_way() {
     assert!(s.slide.is_none());
     b.close();
 }
+
+#[test]
+fn hotkey_editor_fits_a_narrow_window_and_says_which_action_lost_its_keys() {
+    let mut b = Bench::new("settings_hotkeys", 620, 1400);
+    let mut s = SettingsSurface::detached();
+    s.open(&mut b.ui);
+    b.ui.settings.global_hotkeys_enabled = true;
+    b.ui.selected_global_hotkey = GlobalHotkeySlot::ToggleDesktopLyricsLock;
+    b.show(&mut s, Section::General, Some(Detail::Hotkeys));
+    let slot = b.ui.selected_global_hotkey;
+    let keys = b.ui.settings.global_hotkey_for(slot);
+    assert!(keys.is_bound());
+    let buttons = [
+        hit(&s, |a| matches!(a, UiAction::ClearGlobalHotkey(_))).unwrap(),
+        hit(&s, |a| matches!(a, UiAction::ToggleGlobalHotkeySlotEnabled(_))).unwrap(),
+        hit(&s, |a| matches!(a, UiAction::ResetGlobalHotkeys)).unwrap(),
+    ];
+    for rect in buttons {
+        assert!(rect.right() <= 620.0 && rect.h >= 28.0, "{rect:?}");
+    }
+    // The keys of the action have a line of their own when they do not fit beside the name.
+    assert!(buttons[0].y >= buttons[1].bottom() - 8.0, "{buttons:?}");
+
+    b.ui.execute_action(UiAction::BindGlobalHotkeyFromKey {
+        slot: GlobalHotkeySlot::PlayPause,
+        modifiers: keys.modifiers,
+        vk: keys.vk,
+    });
+    assert!(!b.ui.settings.global_hotkey_for(slot).is_bound());
+    let (said, is_error, _) = b.ui.banner_text.clone().expect("the user is told");
+    assert!(said.contains(slot.label()) && !is_error);
+    b.close();
+}

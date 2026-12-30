@@ -338,7 +338,10 @@ const SCENES: &[(&str, SceneFn)] = &[
     ("settings_lyrics", |s| s.settings(SettingsSectionId::Lyrics)),
     ("settings_advanced", |s| s.settings(SettingsSectionId::Advanced)),
     ("settings_about", |s| s.settings(SettingsSectionId::About)),
-    ("settings_hotkeys", |s| s.settings_detail(SettingsDetailPage::Hotkeys)),
+    ("settings_hotkeys", |s| {
+        s.ui.settings.global_hotkeys_enabled = true;
+        s.settings_detail(SettingsDetailPage::Hotkeys);
+    }),
     ("settings_colors", |s| s.settings_detail(SettingsDetailPage::CustomColors)),
     ("settings_background", |s| s.settings_detail(SettingsDetailPage::AppBackground)),
     ("settings_background_media", |s| {
