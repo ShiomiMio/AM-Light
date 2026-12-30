@@ -956,7 +956,7 @@ fn token_authorized(
     shared: &GatewayShared,
 ) -> bool {
     if let Some(auth) = headers.get("authorization") {
-        if auth.len() > 7 && auth[..7].eq_ignore_ascii_case("bearer ") {
+        if auth.get(..7).is_some_and(|scheme| scheme.eq_ignore_ascii_case("bearer ")) {
             if shared.verify_token(auth[7..].trim()) {
                 return true;
             }
