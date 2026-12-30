@@ -693,6 +693,7 @@ impl AppUi {
             )),
             update_download_cancel: None,
             update_download_abort: None,
+            update_in_background: false,
             startup_tasks_started: false,
             art_fading_until: None,
             frame_dt: 1.0 / 60.0,
@@ -1512,6 +1513,7 @@ impl AppUi {
             handle.abort();
         }
         self.update_download_tag = None;
+        self.update_in_background = false;
         self.update_download_auto_launch
             .store(false, std::sync::atomic::Ordering::Release);
         if let Some(ref mut m) = self.update_modal {

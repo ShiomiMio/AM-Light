@@ -4274,10 +4274,11 @@ impl AppUi {
                     } else {
                         None
                     };
+                    let downloading = self.update_download_tag.as_ref() == Some(&info.tag);
                     self.update_modal = Some(UpdateAvailableModalState {
                         info,
                         notes_lines,
-                        downloading: false,
+                        downloading,
                         download_progress: if staged.is_some() { 1.0 } else { 0.0 },
                         downloaded_bytes: 0,
                         total_bytes: None,
@@ -4291,6 +4292,15 @@ impl AppUi {
                 if self.update_modal.as_ref().is_some_and(|m| m.downloading) {
                     self.cancel_update_download();
                 }
+                if let Some(m) = self.update_modal.take() {
+                    self.closing_update_modal = Some(m);
+                }
+            }
+            UiAction::MinimizeUpdateModal => {
+                // Without its dialog the update must not close the app in the middle of a song.
+                self.update_download_auto_launch
+                    .store(false, std::sync::atomic::Ordering::Release);
+                self.update_in_background = true;
                 if let Some(m) = self.update_modal.take() {
                     self.closing_update_modal = Some(m);
                 }

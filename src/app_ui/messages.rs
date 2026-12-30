@@ -491,8 +491,13 @@ impl AppUi {
                         self.update_download_auto_launch
                             .store(false, std::sync::atomic::Ordering::Release);
                     }
+                    let left = std::mem::take(&mut self.update_in_background);
                     match result {
                         Ok(manifest) => {
+                            if left && self.update_modal.is_none() {
+                                let msg = "更新已下载好，可在“设置”的“关于”中安装。";
+                                self.set_banner(msg.to_string(), false);
+                            }
                             let staged_path = PathBuf::from(&manifest.installer_path);
                             if let Some(ref mut modal) = self.update_modal {
                                 if modal.info.tag == tag {
@@ -530,12 +535,14 @@ impl AppUi {
                             }
                         }
                         Err(e) => {
-                            if let Some(ref mut modal) = self.update_modal {
+                            if left && self.update_modal.is_none() {
+                                self.set_banner(format!("更新下载失败：{e}"), true);
+                            } else if let Some(ref mut modal) = self.update_modal {
                                 if modal.info.tag == tag {
                                     modal.downloading = false;
                                     modal.status_text = None;
-                                    if auto_launch {
-                                        modal.error_msg = Some(e);
+                                    if auto_launch || left {
+                                        modal.error_msg = Some(readable_error(&e).unwrap_or(e));
                                     }
                                 }
                             }

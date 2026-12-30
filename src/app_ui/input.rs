@@ -3358,8 +3358,12 @@ impl AppUi {
             self.execute_action(UiAction::DismissWhatsNewModal);
             return true;
         }
-        if self.update_modal.is_some() {
-            self.execute_action(UiAction::CloseUpdateModal);
+        if let Some(update) = &self.update_modal {
+            self.execute_action(if update.downloading {
+                UiAction::MinimizeUpdateModal
+            } else {
+                UiAction::CloseUpdateModal
+            });
             return true;
         }
         if self.local_folder_modal.is_some() {

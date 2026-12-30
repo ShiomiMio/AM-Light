@@ -63,7 +63,7 @@ fn dialog_button_width(
     weight: u16,
     min: f32,
 ) -> f32 {
-    let text = i18n::translate_ui_text(label);
+    let text = i18n::ui_label(label);
     (r.measure_single_line_text_width(&text, size, weight) + LABEL_PAD).ceil().max(min)
 }
 
@@ -168,7 +168,11 @@ impl AppUi {
             return Some(UiAction::DismissWhatsNewModal);
         }
         if let Some(update) = &self.update_modal {
-            return (!update.downloading).then_some(UiAction::StartAutoUpdateNow);
+            return Some(if update.downloading {
+                UiAction::MinimizeUpdateModal
+            } else {
+                UiAction::StartAutoUpdateNow
+            });
         }
         if let Some(transfer) = &self.transfer_modal {
             return Some(self.transfer_default_action(transfer));

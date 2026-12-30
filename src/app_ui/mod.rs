@@ -875,6 +875,8 @@ pub struct AppUi {
     update_download_auto_launch: std::sync::Arc<std::sync::atomic::AtomicBool>,
     update_download_cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     update_download_abort: Option<tokio::task::AbortHandle>,
+    /// The user left the dialog while the update was downloading, so a toast tells how it ended.
+    update_in_background: bool,
     startup_tasks_started: bool,
     art_fading_until: Option<Instant>,
     frame_dt: f32,

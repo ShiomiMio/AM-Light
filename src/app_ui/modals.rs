@@ -139,7 +139,7 @@ impl AppUi {
             );
         }
         r.draw_text(
-            label,
+            &i18n::ui_label(label),
             rect.inset(8.0, 0.0),
             font_size,
             weight,
@@ -218,7 +218,7 @@ impl AppUi {
         let is_ne_target = tm.target_backend == PlaybackBackend::NetEase;
         let has_toggle = !tm.running && !tm.done && (is_am_target || is_ne_target);
         let has_unmatched = tm.done && !tm.unmatched_tracks.is_empty();
-        let mw = 456.0f32.min((win_rect.w - 40.0).max(320.0));
+        let mw = 480.0f32.min((win_rect.w - 40.0).max(320.0));
         let mh = if has_unmatched {
             (246.0 + tm.unmatched_tracks.len() as f32 * 28.0 + 34.0)
                 .clamp(336.0, 476.0)
@@ -861,9 +861,12 @@ impl AppUi {
         // The mini window (264 DIP) has room for the essentials only.
         let tiny = win_rect.w < 340.0 || win_rect.h < 360.0;
         let (edge, pad) = if tiny { (8.0f32, 16.0f32) } else { (20.0, 24.0) };
-        let mw = 516.0f32.min(win_rect.w - edge * 2.0);
+        let mw = 556.0f32.min(win_rect.w - edge * 2.0);
         let buttons = if modal_st.downloading {
-            vec![DialogButton::new("取消下载", UiAction::CloseUpdateModal)]
+            vec![
+                DialogButton::new("取消下载", UiAction::CloseUpdateModal),
+                DialogButton::new("后台下载", UiAction::MinimizeUpdateModal),
+            ]
         } else {
             vec![
                 DialogButton::new("关闭自动检查", UiAction::DisableAutoCheckUpdates),
@@ -888,8 +891,8 @@ impl AppUi {
             mw,
             mh,
         );
-        let backdrop_act = if modal_st.downloading {
-            UiAction::SwallowClick
+        let leave = if modal_st.downloading {
+            UiAction::MinimizeUpdateModal
         } else {
             UiAction::CloseUpdateModal
         };
@@ -899,7 +902,7 @@ impl AppUi {
             base_panel,
             open_t,
             is_closing,
-            backdrop_act,
+            leave.clone(),
             true,
             18.0,
         ) else {
@@ -927,10 +930,8 @@ impl AppUi {
             true,
             false,
         );
-        if !modal_st.downloading {
-            let close_btn = RectF::new(modal.right() - pad - 30.0, modal.y + 18.0, 32.0, 32.0);
-            self.draw_modal_close_button(r, close_btn, UiAction::CloseUpdateModal);
-        }
+        let close_btn = RectF::new(modal.right() - pad - 30.0, modal.y + 18.0, 32.0, 32.0);
+        self.draw_modal_close_button(r, close_btn, leave);
 
         // Progress and errors take the place of the versions when both do not fit.
         let has_status = modal_st.downloading
@@ -954,9 +955,8 @@ impl AppUi {
         }
 
         let buttons_bottom = modal.bottom() - if tiny { 14.0 } else { 18.0 };
-        let lead = buttons.len() > 1;
         let rects =
-            layout_dialog_buttons(&widths, px, pw, buttons_bottom, DIALOG_BUTTON_H, lead);
+            layout_dialog_buttons(&widths, px, pw, buttons_bottom, DIALOG_BUTTON_H, true);
         let buttons_top = buttons_bottom - buttons_h;
 
         // Release notes preview directly on sheet canvas (no nested box)
@@ -1049,13 +1049,12 @@ impl AppUi {
             );
         }
 
-        self.draw_dialog_buttons(
-            r,
-            &rects,
-            buttons,
-            Some(&UiAction::StartAutoUpdateNow),
-            Theme::accent(),
-        );
+        let default = if modal_st.downloading {
+            UiAction::MinimizeUpdateModal
+        } else {
+            UiAction::StartAutoUpdateNow
+        };
+        self.draw_dialog_buttons(r, &rects, buttons, Some(&default), Theme::accent());
 
         Self::finish_settings_style_modal_shell(r, modal, ease, pushed_fade, pushed_clip, 18.0);
         if is_closing {
@@ -2793,10 +2792,12 @@ impl AppUi {
         let accent = PlaybackBackend::NetEase.accent_color();
 
         // Header row + signed-in user VIP level pill
+        let title_w = if signed_out { pw - 40.0 } else { (pw - 200.0).max(200.0) };
+        let title_size = Self::fitted_size(r, "网易云 · 一起听", title_w, 19.0, 15.0);
         r.draw_text(
             "网易云 · 一起听",
-            RectF::new(px, modal.y + 18.0, 200.0, 28.0),
-            19.0,
+            RectF::new(px, modal.y + 18.0, title_w, 28.0),
+            title_size,
             700,
             Theme::text_primary(),
             TextAlign::Left,
