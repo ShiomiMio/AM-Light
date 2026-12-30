@@ -1098,6 +1098,8 @@ pub enum AsyncMsg {
         code: i64,
         message: String,
     },
+    /// The internet can be reached again.
+    BackOnline,
     /// Folders are not watched since a drive was released.
     LocalFoldersUnwatched,
     NetEaseBrowseCategoryLoaded {
