@@ -29,6 +29,30 @@ pub(in crate::app_ui) fn without_menu_mark(label: &str) -> Cow<'_, str> {
     }
 }
 
+/// What a failed Bilibili request says on a page: what is wrong and what helps, without the codes
+/// and addresses of the request. Unknown messages stay as they are.
+pub(in crate::app_ui) fn bili_error_text(raw: &str) -> &str {
+    let has = |words: &[&str]| words.iter().any(|w| raw.contains(w));
+    if bili_error_needs_login(raw) {
+        "登录已失效，请重新登录哔哩哔哩"
+    } else if has(&["-352", "-412", "-799", "风控", "过于频繁"]) {
+        "哔哩哔哩暂时限制了访问，请过一会儿再试"
+    } else if has(&["-404", "62002", "62012", "啥都木有"]) {
+        "这个内容不存在或已被删除"
+    } else if has(&["-403"]) {
+        "这个内容需要登录或大会员才能查看"
+    } else if has(&["error sending request", "timed out", "error decoding", "connect error", "JSON 解析失败"]) {
+        "无法连接哔哩哔哩，请检查网络后重试"
+    } else {
+        raw
+    }
+}
+
+/// Whether signing in again helps where trying again does not.
+pub(in crate::app_ui) fn bili_error_needs_login(raw: &str) -> bool {
+    raw.contains("(-101)") || raw.contains("账号未登录")
+}
+
 /// Room between the text and the ends of a pill, and for the chevron of a menu pill.
 const PILL_PAD: f32 = 22.0;
 const PILL_CHEVRON: f32 = 11.0;

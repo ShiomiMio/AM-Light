@@ -717,6 +717,13 @@ impl AppUi {
         retry_action: UiAction,
     ) -> f32 {
         let is_light = Theme::is_light();
+        let sign_in = page_bili_ui::bili_error_needs_login(err);
+        let err = page_bili_ui::bili_error_text(err);
+        let (button, retry_action) = if sign_in {
+            ("登录", UiAction::Navigate(PageRoute::Settings))
+        } else {
+            ("重试", retry_action)
+        };
         let err_col = if is_light {
             Color::rgb(196, 36, 48)
         } else {
@@ -727,12 +734,13 @@ impl AppUi {
             let card = RectF::new(x0, y, w, h);
             r.fill_rounded_rect(card, 9.0, err_col.with_alpha(if is_light { 0.08 } else { 0.12 }));
             r.stroke_rounded_rect(card, 9.0, err_col.with_alpha(0.32), 1.0);
-            let btn = RectF::new(card.right() - 78.0, card.y + 7.0, 68.0, 28.0);
+            let btn_w = r.measure_single_line_text_width(&ui_label(button), 12.5, 600).ceil() + 28.0;
+            let btn = RectF::new(card.right() - 10.0 - btn_w.max(68.0), card.y + 7.0, btn_w.max(68.0), 28.0);
             let tr = RectF::new(card.x + 14.0, card.y, (btn.x - card.x - 22.0).max(60.0), card.h);
             r.push_clip(tr);
             r.draw_text(err, tr, 12.5, 500, bili_text_primary(is_light), TextAlign::Left, true, false);
             r.pop_clip();
-            self.draw_bili_pill_button(r, btn, "bili_err", "retry_c", None, "重试", false, retry_action);
+            self.draw_bili_pill_button(r, btn, "bili_err", "retry_c", None, button, false, retry_action);
             return y + h + 12.0;
         }
         let card_w = w.min(460.0);
@@ -773,7 +781,7 @@ impl AppUi {
             BILI_PINK.lerp(Color::rgb(255, 134, 168), hov_t),
         );
         r.draw_text(
-            "重试",
+            &ui_label(button),
             btn,
             13.0,
             600,

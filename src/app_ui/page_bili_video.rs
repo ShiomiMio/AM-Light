@@ -6788,7 +6788,7 @@ impl AppUi {
                 bili_text_muted(is_light).with_alpha(0.55),
             );
             r.draw_text(
-                err.as_deref().unwrap_or("暂无评论"),
+                err.as_deref().map_or("暂无评论", page_bili_ui::bili_error_text),
                 RectF::new(x0, y + 46.0, w, 34.0),
                 12.5,
                 400,
@@ -7483,7 +7483,7 @@ impl AppUi {
                     false,
                 );
                 r.draw_text(
-                    msg,
+                    page_bili_ui::bili_error_text(msg),
                     RectF::new(card.x + 24.0, card.y + 52.0, card.w - 48.0, 38.0),
                     13.0,
                     400,

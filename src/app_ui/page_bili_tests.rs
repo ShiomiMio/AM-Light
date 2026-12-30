@@ -2643,3 +2643,25 @@ fn bili_video_scroll_has_no_painted_scroll_indicators() {
         );
     });
 }
+
+#[test]
+fn bili_errors_say_what_helps_without_codes_or_addresses() {
+    use page_bili_ui::{bili_error_needs_login, bili_error_text};
+    let network = bili_error_text(
+        "B 站请求失败: error sending request for url (https://api.bilibili.com/x/web-interface/index)",
+    );
+    assert_eq!(network, "无法连接哔哩哔哩，请检查网络后重试");
+    let limited = bili_error_text("获取推荐失败 (-352): B 站风控校验未通过，请稍后重试或登录账号");
+    assert_eq!(limited, "哔哩哔哩暂时限制了访问，请过一会儿再试");
+    let signed_out = "获取动态失败 (-101): B 站登录状态已失效，请重新扫码登录";
+    assert!(bili_error_needs_login(signed_out) && !bili_error_needs_login(network));
+    assert_eq!(bili_error_text(signed_out), "登录已失效，请重新登录哔哩哔哩");
+    assert_eq!(bili_error_text("评论区已关闭"), "评论区已关闭");
+}
+
+#[test]
+fn bili_player_bar_hides_while_playing_and_stays_while_paused() {
+    assert_eq!(eval_bili_video_player_hud_target(true, false, 3.0, 0.0, true, false), 0.0);
+    assert_eq!(eval_bili_video_player_hud_target(true, true, 3.0, 0.0, true, false), 1.0);
+    assert_eq!(eval_bili_video_player_hud_target(false, false, 9.0, 9.0, false, false), 1.0);
+}
