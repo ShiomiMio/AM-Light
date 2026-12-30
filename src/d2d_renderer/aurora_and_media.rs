@@ -3934,6 +3934,7 @@ impl D2DRenderer {
         levels: &[f32],
         symmetric_waveform: bool,
     ) {
+        self.log_bars(rect);
         let n = levels.len();
         if n == 0
             || rect.w <= 2.0

@@ -253,6 +253,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::Instant;
 
+mod a11y_tree;
 mod actions;
 mod alpha_index;
 mod comments_modal;
@@ -552,6 +553,7 @@ pub struct AppUi {
     pub hybrid_queue_active: bool,
     hybrid_queue_ver: u64,
     pub smtc: SmtcState,
+    pub(in crate::app_ui) a11y: a11y_tree::A11y,
     pub agent_status: AgentStatus,
     pub audio_prefs: AudioPrefs,
     pub devices: Vec<AudioOutputDevice>,

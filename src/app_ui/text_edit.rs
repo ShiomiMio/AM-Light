@@ -519,7 +519,7 @@ impl AppUi {
             || (self.show_settings_overlay && self.settings_overlay_text_field_focused())
     }
 
-    fn with_text_field<T>(
+    pub(in crate::app_ui) fn with_text_field<T>(
         &mut self,
         id: TextFieldId,
         run: impl FnOnce(&mut FieldEdit, &mut String) -> T,

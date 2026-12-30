@@ -1547,6 +1547,7 @@ impl D2DRenderer {
                 backbuffer_rotated_after_present: std::cell::Cell::new(false),
                 dirty_state: std::cell::RefCell::new(DirtyPresentationState::new()),
                 live: Default::default(),
+                text_log: Default::default(),
             };
             renderer.recreate_backbuffer_target()?;
             Ok(renderer)
@@ -3014,6 +3015,7 @@ impl D2DRenderer {
 
     pub fn begin_draw(&mut self, clear_color: Color) {
         self.live.reset();
+        self.text_log.begin_frame();
         self.reset_per_frame_glass_stats();
         self.line_blur_slot_cursor.set(0);
         self.glass_local_fallback_pending_flush.set(false);
@@ -3069,6 +3071,7 @@ impl D2DRenderer {
         }
 
         self.live.reset();
+        self.text_log.begin_frame();
         self.reset_per_frame_glass_stats();
         self.line_blur_slot_cursor.set(0);
         self.glass_local_fallback_pending_flush.set(false);
@@ -4235,6 +4238,7 @@ impl D2DRenderer {
 
     pub fn push_clip(&self, r: RectF) {
         self.live.push_clip(r);
+        self.log_clip(Some(r));
         unsafe {
             self.dc
                 .PushAxisAlignedClip(&to_d2d_rect(r), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
@@ -4243,6 +4247,7 @@ impl D2DRenderer {
 
     pub fn pop_clip(&self) {
         self.live.pop_clip();
+        self.log_clip(None);
         unsafe {
             self.dc.PopAxisAlignedClip();
         }

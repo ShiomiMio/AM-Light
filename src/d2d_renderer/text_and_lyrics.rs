@@ -574,6 +574,7 @@ impl D2DRenderer {
         if text.is_empty() || rect.w <= 1.0 || rect.h <= 1.0 || color.a <= 0.001 {
             return;
         }
+        self.log_text(text, rect, size, weight, align, false, true);
         let size_tenths = (size * 10.0).round().clamp(60.0, 1200.0) as u64;
         let w_q = (rect.w * 2.0).round().clamp(2.0, 16_000.0) as u32;
         // Never less than `rect.h`: a line that just fits would be dropped.
@@ -775,6 +776,7 @@ impl D2DRenderer {
         } else {
             text
         };
+        self.log_text(text, rect, size, weight, align, vcenter, wrap);
         let size_tenths = (size * 10.0).round().clamp(60.0, 1200.0) as u16;
         let w_q = (rect.w * 2.0).round().clamp(2.0, 16_000.0) as u32;
         let h_q = (rect.h * 2.0).round().clamp(2.0, 8_000.0) as u32;
@@ -1575,6 +1577,7 @@ impl D2DRenderer {
         else {
             return false;
         };
+        self.log_text(text, rect, size, weight, TextAlign::Left, vcenter, false);
 
         let on_live_glass = color.a > 0.45
             && (color.r + color.g + color.b) > 1.75

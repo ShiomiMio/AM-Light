@@ -1,8 +1,10 @@
 mod index;
 mod keyboard;
+mod spots;
 use super::*;
 use index::Setting;
 use keyboard::{draw_focus_ring, KeyFocus};
+pub(in crate::app_ui) use spots::{SettingsSpot, Spot};
 use settings_widgets::{DrawnControl, SwitchDrag};
 use settings_nav::{SettingsDetailPage as Detail, SettingsSectionId as Section};
 
@@ -309,6 +311,7 @@ impl AppUi {
             M32: panel.y,
             ..Default::default()
         });
+        self.a11y.settings_layer = r.text_log.layer();
         surface.draw_embedded(self, r, base_panel.w, base_panel.h, dt);
         r.reset_transform();
         if self.output_device_popover_anchor.w > 0.0 {

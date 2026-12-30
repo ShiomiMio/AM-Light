@@ -372,6 +372,7 @@ mod types;
 mod language_fonts;
 mod live_parts;
 mod player_glyphs;
+mod text_log;
 pub(crate) use language_fonts::LanguageFontSet;
 use language_fonts::{apply_ui_text_locale, ui_text_key_seed, UI_BASELINE_EM, UI_LINE_HEIGHT_EM};
 
@@ -390,6 +391,7 @@ pub use squircle::{
     is_exact_circle_rect, quantize_squircle_key, ContinuousRectPath, CubicSeg2D, PathCmd2D,
     APPLE_CONTINUOUS_ARC_FULLNESS, APPLE_CONTINUOUS_SHOULDER_MULT, APPLE_CONTINUOUS_SMOOTHING,
 };
+pub use text_log::{DrawnText, FrameTexts, TextLog};
 pub use types::*;
 pub(crate) use types::{
     build_merged_custom_font_collection, probe_custom_font_file, register_gdi_private_font,
@@ -746,6 +748,7 @@ pub struct D2DRenderer {
     backbuffer_rotated_after_present: std::cell::Cell<bool>,
     dirty_state: std::cell::RefCell<DirtyPresentationState>,
     live: live_parts::LiveParts,
+    pub text_log: TextLog,
 }
 
 #[inline]

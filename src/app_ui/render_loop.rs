@@ -19,6 +19,12 @@ impl AppUi {
         dt_sec: f32,
         live_resize_no_vsync: bool,
     ) {
+        self.begin_a11y(r);
+        self.draw_frame(r, dt_sec, live_resize_no_vsync);
+        self.end_a11y(r);
+    }
+
+    fn draw_frame(&mut self, r: &mut D2DRenderer, dt_sec: f32, live_resize_no_vsync: bool) {
         let perf_frame_start = Instant::now();
         let live_hint = self.live.hint.take();
         let frame_is_light = match self.settings.theme_mode {
@@ -1853,6 +1859,7 @@ impl AppUi {
             }
             self.draw_minimal_mode_window(r, win_rect);
             (self.mouse_pos, self.mouse_down) = min_real_mouse;
+            self.next_a11y_layer(r);
             if self.context_menu.is_some()
                 || (self.closing_context_menu.is_some()
                     && (self.context_menu_open_spring.value > 0.012
@@ -1879,6 +1886,7 @@ impl AppUi {
             {
                 self.draw_artist_picker_modal(r, win_rect);
             }
+            self.next_a11y_layer(r);
             self.draw_local_playlist_dialog(r, win_rect);
             if self.qr_zoom_open {
                 self.draw_qr_zoom_modal(r, win_rect);
@@ -1887,6 +1895,7 @@ impl AppUi {
                 self.draw_close_prompt_modal(r, win_rect);
             }
             self.draw_key_focus(r);
+            r.text_log.pause();
             self.decay_unvisited_hover_alphas(dt);
             self.draw_tooltip(r, win_rect);
             self.has_active_glass_motion = r.has_active_glass_motion();
@@ -1974,6 +1983,7 @@ impl AppUi {
             {
                 self.draw_banner_toast(r, win_rect, &msg, is_err);
             }
+            self.next_a11y_layer(r);
             self.draw_local_playlist_dialog(r, win_rect);
             if self.qr_zoom_open {
                 self.draw_qr_zoom_modal(r, win_rect);
@@ -1982,6 +1992,7 @@ impl AppUi {
                 self.draw_close_prompt_modal(r, win_rect);
             }
             self.draw_key_focus(r);
+            r.text_log.pause();
             self.decay_unvisited_hover_alphas(dt);
             self.draw_tooltip(r, win_rect);
             self.has_active_glass_motion = r.has_active_glass_motion();
@@ -2059,6 +2070,7 @@ impl AppUi {
             );
             self.draw_bili_video_lyrics_pill(r, win_rect, 1.0, backdrop_off);
             (self.mouse_pos, self.mouse_down) = lyr_real_mouse;
+            self.next_a11y_layer(r);
             if self.context_menu.is_some()
                 || (self.closing_context_menu.is_some()
                     && (self.context_menu_open_spring.value > 0.012
@@ -2073,6 +2085,7 @@ impl AppUi {
                     r.end_glass_backdrop_snapshot();
                 }
             }
+            self.next_a11y_layer(r);
             if self.listen_together.modal_open || self.lt_modal_open_spring.value > 0.012 {
                 self.draw_listen_together_modal(r, win_rect);
             }
@@ -2098,6 +2111,7 @@ impl AppUi {
             {
                 self.draw_artist_picker_modal(r, win_rect);
             }
+            self.next_a11y_layer(r);
             self.draw_local_playlist_dialog(r, win_rect);
             if self.qr_zoom_open {
                 self.draw_qr_zoom_modal(r, win_rect);
@@ -2106,6 +2120,7 @@ impl AppUi {
                 self.draw_close_prompt_modal(r, win_rect);
             }
             self.draw_key_focus(r);
+            r.text_log.pause();
             self.draw_tooltip(r, win_rect);
             self.has_active_glass_motion = r.has_active_glass_motion();
             self.draw_fading_frame(r, win_rect, None);
@@ -2175,7 +2190,7 @@ impl AppUi {
                 return;
             }
         }
-        let dirty_plan = if live_fit {
+        let dirty_plan = if live_fit || r.text_log.is_armed() {
             DirtyFramePlan::full()
         } else if was_settled_home_candidate
             && self.theme_crossfade_t <= 0.004
@@ -2685,6 +2700,7 @@ impl AppUi {
             };
             let hit_len_before_chrome = self.hit_regions.len();
             self.key_focus.chrome_start = hit_len_before_chrome;
+            self.next_a11y_layer(r);
             self.draw_top_floating_nav(r, content_area, nav_sb_t);
             if !compact {
                 self.draw_collapsed_detail_title(r, content_area, hit_len_before_chrome);
@@ -2712,6 +2728,7 @@ impl AppUi {
             (self.mouse_pos, self.mouse_down) = bg_real_mouse;
         }
         // Narrow-window floating sidebar drawer + click-to-dismiss scrim
+        self.next_a11y_layer(r);
         if is_narrow && !viz_fullscreen && sb_open_t > 0.003 {
             // Narrowing the window only slides the docked sidebar away; it never dims the page.
             if self.sidebar_drawer_used {
@@ -2783,6 +2800,7 @@ impl AppUi {
         {
             self.draw_more_popover(r, content_area);
         }
+        self.next_a11y_layer(r);
         if self.show_settings_overlay || self.settings_overlay_open_t > 0.008 {
             let settings_blocked = self.settings_overlay_has_child_modal()
                 || self.transfer_modal.is_some()
@@ -2821,6 +2839,7 @@ impl AppUi {
         } else {
             self.local_batch.playlist_menu_rect = RectF::default();
         }
+        self.next_a11y_layer(r);
         if self.context_menu.is_some()
             || (self.closing_context_menu.is_some()
                 && (self.context_menu_open_spring.value > 0.012
@@ -2835,6 +2854,7 @@ impl AppUi {
         {
             self.draw_playlist_transfer_modal(r, win_rect);
         }
+        self.next_a11y_layer(r);
         if self.listen_together.modal_open || self.lt_modal_open_spring.value > 0.012 {
             self.draw_listen_together_modal(r, win_rect);
         }
@@ -2960,6 +2980,7 @@ impl AppUi {
             }
         }
 
+        self.next_a11y_layer(r);
         if self.artist_picker_modal.is_some()
             || (self.closing_artist_picker_modal.is_some()
                 && self.artist_picker_modal_open_spring.value > 0.012)
@@ -2967,6 +2988,7 @@ impl AppUi {
             self.draw_artist_picker_modal(r, win_rect);
         }
         self.draw_comments_modal(r, win_rect);
+        self.next_a11y_layer(r);
         self.draw_local_playlist_dialog(r, win_rect);
         if self.qr_zoom_open {
             self.draw_qr_zoom_modal(r, win_rect);
@@ -2984,6 +3006,7 @@ impl AppUi {
             r.set_light_mode(prev_light);
         }
         self.draw_key_focus(r);
+        r.text_log.pause();
         self.draw_tooltip(r, win_rect);
         self.maybe_dispatch_hover_detail_prefetch();
         self.maybe_flush_viewport_local_covers();
