@@ -3219,22 +3219,19 @@ impl AppUi {
                     }
                 }
                 AsyncMsg::NetEaseBrowseCategoryLoaded { category, cards } => {
-                    self.ne_browse_cat_cards.insert(category, cards);
+                    if cards.is_empty() {
+                        // Nothing came: the page offers to try again.
+                        self.ne_browse_cat_cards.remove(&category);
+                    } else {
+                        self.ne_browse_cat_cards.insert(category, cards);
+                    }
                 }
                 AsyncMsg::NetEaseInboxUnreadLoaded(cnt) => {
                     self.ne_inbox.unread = cnt;
                 }
                 AsyncMsg::NetEaseInboxConversationsLoaded(res) => {
-                    self.ne_inbox.loading = false;
-                    match res {
-                        Ok(list) => {
-                            self.ne_inbox.conversations = list;
-                            self.ne_inbox.error = None;
-                        }
-                        Err(e) => {
-                            self.ne_inbox.error = Some(e);
-                        }
-                    }
+                    let err = res.map(|list| self.ne_inbox.conversations = list).err();
+                    self.ne_inbox.finish_tab_fetch(0, err);
                 }
                 AsyncMsg::NetEaseInboxThreadLoaded { peer_uid, res } => {
                     if self.ne_inbox.active_thread.as_ref().is_some_and(|t| t.0 == peer_uid) {
