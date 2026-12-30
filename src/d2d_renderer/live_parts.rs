@@ -21,6 +21,7 @@ pub(in crate::d2d_renderer) struct LiveParts {
     collecting: bool,
     /// Where nothing is painted over a part later in the same frame.
     zones: Vec<RectF>,
+    window: RectF,
     /// Active `push_clip` rectangles.
     clips: std::cell::RefCell<Vec<RectF>>,
     bars: std::cell::RefCell<Vec<LiveBars>>,
@@ -71,6 +72,14 @@ impl LiveParts {
         let holds = |o: &RectF| {
             rect.x >= o.x && rect.y >= o.y && rect.right() <= o.right() && rect.bottom() <= o.bottom()
         };
+        let meets = |o: &RectF| {
+            rect.x < o.right() && rect.y < o.bottom() && rect.right() > o.x && rect.bottom() > o.y
+        };
+        let seen = meets(&self.window) && self.clips.borrow().iter().all(meets);
+        if !seen {
+            // A row that was scrolled out.
+            return true;
+        }
         let fits = self.zones.iter().any(holds) && self.clips.borrow().iter().all(holds);
         if fits {
             self.bars.borrow_mut().push(LiveBars {
@@ -89,6 +98,9 @@ impl D2DRenderer {
     /// Call right after `begin_draw_dirty` on a full frame.
     pub fn begin_live_collect(&mut self, zones: Vec<RectF>) {
         self.live.zones = zones;
+        let s = self.dpi_scale.max(0.1);
+        self.live.window =
+            RectF::new(0.0, 0.0, self.width_px as f32 / s, self.height_px as f32 / s);
         // Only the flip-model chain keeps its presented frame readable.
         self.live.collecting =
             self.swap_buffer_count == 3 && self.dirty_state.borrow().active_dirty_clip_px.is_none();
@@ -269,6 +281,9 @@ impl D2DRenderer {
         };
         self.dc_flush_seq.set(self.dc_flush_seq.get().wrapping_add(1));
         if let Err(e) = shown {
+            if self.note_device_loss() {
+                return;
+            }
             crate::logger::warn("d2d", &format!("live tick error ({e:?}); recreating backbuffer"));
             let _ = self.recreate_backbuffer_target();
             return;

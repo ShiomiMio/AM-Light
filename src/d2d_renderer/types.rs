@@ -1823,6 +1823,12 @@ pub struct CachedArtwork {
     pub last_used: Cell<u64>,
 }
 
+impl CachedArtwork {
+    pub(in crate::d2d_renderer) fn gpu_bytes(&self) -> u64 {
+        self.width as u64 * self.height as u64 * 4
+    }
+}
+
 /// A row of a text layout, from `top` to `bottom`, that is drawn `dy` lower than the layout has it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RowShift {
@@ -1911,8 +1917,6 @@ pub struct ActiveGlowSlot {
     pub pad_dip: f32,
     pub(in crate::d2d_renderer) outer_blur_effect: Option<ID2D1Effect>,
     pub(in crate::d2d_renderer) inner_blur_effect: Option<ID2D1Effect>,
-    pub(in crate::d2d_renderer) outer_alpha_effect: Option<ID2D1Effect>,
-    pub(in crate::d2d_renderer) inner_alpha_effect: Option<ID2D1Effect>,
 }
 
 impl Default for ActiveGlowSlot {
@@ -1927,8 +1931,6 @@ impl Default for ActiveGlowSlot {
             pad_dip: 56.0,
             outer_blur_effect: None,
             inner_blur_effect: None,
-            outer_alpha_effect: None,
-            inner_alpha_effect: None,
         }
     }
 }

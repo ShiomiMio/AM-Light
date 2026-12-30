@@ -2040,6 +2040,7 @@ impl D2DRenderer {
                 has_custom_cjk,
             );
             self.language_fonts.apply(&layout, text, language, spans);
+            lyrics_glyphs::set_reading_direction(&layout, text);
             // Apply 3-tier optical English letter spacing strictly to non-CJK Latin UTF-16 runs
             // BEFORE measuring metrics / HitTestTextRange so sweep & per-char float align 1:1!
             if !spacing_runs.is_empty() {
@@ -2926,8 +2927,6 @@ impl D2DRenderer {
             for eff in [
                 &slot.outer_blur_effect,
                 &slot.inner_blur_effect,
-                &slot.outer_alpha_effect,
-                &slot.inner_alpha_effect,
             ] {
                 if let Some(ref e) = eff {
                     unsafe {
@@ -2958,8 +2957,6 @@ impl D2DRenderer {
             &self.trans_fg_blur_effect,
             &self.glow_blur_effect,
             &self.glow_inner_blur_effect,
-            &self.glow_outer_alpha_effect,
-            &self.glow_inner_alpha_effect,
             &self.mesh_blur_effect,
             &self.mesh_vibrancy_effect,
             &self.mesh_upscale_effect,
@@ -2998,31 +2995,9 @@ impl D2DRenderer {
     /// and optionally trims the Win32 process working set when「增强内存释放」is enabled.
     pub fn perform_aggressive_memory_trim(&mut self, keep_lyrics_caches: bool) {
         let max_thumbs = if self.aggressive_memory_release { 84 } else { 220 };
-        while self.thumb_cache.len() > max_thumbs {
-            if let Some(old) = self
-                .thumb_cache
-                .iter()
-                .min_by_key(|(_, v)| v.last_used.get())
-                .map(|(k, _)| k.clone())
-            {
-                self.thumb_cache.remove(&old);
-            } else {
-                break;
-            }
-        }
+        trim_artwork_cache(&mut self.thumb_cache, max_thumbs, u64::MAX);
         let max_heroes = if self.aggressive_memory_release { 8 } else { 24 };
-        while self.hero_cache.len() > max_heroes {
-            if let Some(old) = self
-                .hero_cache
-                .iter()
-                .min_by_key(|(_, v)| v.last_used.get())
-                .map(|(k, _)| k.clone())
-            {
-                self.hero_cache.remove(&old);
-            } else {
-                break;
-            }
-        }
+        trim_artwork_cache(&mut self.hero_cache, max_heroes, MAX_HERO_CACHE_BYTES);
         let max_layouts = if self.aggressive_memory_release { 220 } else { 1024 };
         self.text_layout_cache.trim_to(max_layouts);
         self.marquee_layout_cache.trim_to(16);
@@ -3045,51 +3020,10 @@ impl D2DRenderer {
             self.glass_capture_bmp = None;
             self.glass_cap_w = 0;
             self.glass_cap_h = 0;
-            self.glass_local_half_blurred = None;
-            self.glass_local_half_w = 0;
-            self.glass_local_half_h = 0;
-            unsafe {
-                if let Some(ref e) = self.sidebar_reflect_blur_effect {
-                    e.SetInput(0, None::<&ID2D1Image>, true);
-                }
-                if let Some(ref e) = self.sidebar_reflect_vibrancy_effect {
-                    e.SetInput(0, None::<&ID2D1Image>, true);
-                }
-            }
-            self.sidebar_reflect_cap_bmp = None;
-            self.sidebar_reflect_cap_w = 0;
-            self.sidebar_reflect_cap_h = 0;
-            self.sidebar_reflect_down_bmp = None;
-            self.sidebar_reflect_down_w = 0;
-            self.sidebar_reflect_down_h = 0;
-            self.sidebar_reflect_baked_bmp = None;
-            self.sidebar_reflect_baked_w = 0;
-            self.sidebar_reflect_baked_h = 0;
-            self.sidebar_reflect_baked_key = None;
-            self.glass_frame_snapshot = None;
-            self.glass_snap_w = 0;
-            self.glass_snap_h = 0;
-            self.glass_blurred_snapshot = None;
-            self.glass_half_w = 0;
-            self.glass_half_h = 0;
-            self.glass_top_snap = None;
-            self.glass_top_snap_w = 0;
-            self.glass_top_snap_h = 0;
-            self.glass_top_blurred = None;
-            self.glass_top_half_w = 0;
-            self.glass_top_half_h = 0;
-            self.glass_bot_snap = None;
-            self.glass_bot_snap_w = 0;
-            self.glass_bot_snap_h = 0;
-            self.glass_bot_blurred = None;
-            self.glass_bot_half_w = 0;
-            self.glass_bot_half_h = 0;
-            self.glass_snapshot_active = false;
-            self.glass_snapshot_strip_mode = false;
+            self.release_glass_surfaces();
             if let Some(ref mut gpu) = self.liquid_glass_gpu {
                 gpu.release_surfaces(true);
             }
-            self.invalidate_glass_snapshot_cache();
             self.glass_disp_maps.clear();
             self.linear_grad_cache.borrow_mut().clear();
             self.radial_glow_cache.borrow_mut().clear();
@@ -3114,31 +3048,9 @@ impl D2DRenderer {
     /// or `SetProcessWorkingSetSize()`.
     pub fn trim_gpu_caches_lightweight(&mut self) {
         let max_thumbs = 48usize;
-        while self.thumb_cache.len() > max_thumbs {
-            if let Some(old) = self
-                .thumb_cache
-                .iter()
-                .min_by_key(|(_, v)| v.last_used.get())
-                .map(|(k, _)| k.clone())
-            {
-                self.thumb_cache.remove(&old);
-            } else {
-                break;
-            }
-        }
+        trim_artwork_cache(&mut self.thumb_cache, max_thumbs, u64::MAX);
         let max_heroes = 4usize;
-        while self.hero_cache.len() > max_heroes {
-            if let Some(old) = self
-                .hero_cache
-                .iter()
-                .min_by_key(|(_, v)| v.last_used.get())
-                .map(|(k, _)| k.clone())
-            {
-                self.hero_cache.remove(&old);
-            } else {
-                break;
-            }
-        }
+        trim_artwork_cache(&mut self.hero_cache, max_heroes, MAX_HERO_CACHE_BYTES);
         let recent_cutoff = self.motion_lru_clock.saturating_sub(4);
         self.motion_textures
             .retain(|_, entry| entry.last_used_frame >= recent_cutoff);
@@ -3159,9 +3071,7 @@ impl D2DRenderer {
     pub fn trim_gpu_memory(&mut self) {
         self.trim_gpu_caches_lightweight();
         self.release_soft_content();
-        self.modal_blur_cap_bmp = None;
-        self.modal_blur_half_bmp = None;
-        self.modal_blur_cap_size = (0, 0);
+        self.release_modal_blur();
         #[cfg(feature = "full-app")]
         self.release_danmaku_sprite_cache();
         if let Some(ref mut gpu) = self.viz_shaders_gpu {
@@ -3195,8 +3105,6 @@ impl D2DRenderer {
                 &self.trans_fg_blur_effect,
                 &self.glow_blur_effect,
                 &self.glow_inner_blur_effect,
-                &self.glow_outer_alpha_effect,
-                &self.glow_inner_alpha_effect,
                 &self.mesh_blur_effect,
                 &self.mesh_vibrancy_effect,
                 &self.mesh_upscale_effect,
@@ -3216,8 +3124,6 @@ impl D2DRenderer {
                 for eff in [
                     &slot.outer_blur_effect,
                     &slot.inner_blur_effect,
-                    &slot.outer_alpha_effect,
-                    &slot.inner_alpha_effect,
                 ] {
                     if let Some(ref e) = eff {
                         e.SetInput(0, None::<&ID2D1Image>, true);
@@ -3793,8 +3699,9 @@ impl D2DRenderer {
     }
 
     /// Finishes Pass 1 emission capture and pre-bakes smooth dual-sigma `1.0x` (`96 DPI`) optical
-    /// bloom using dedicated per-slot outer/inner blur + ColorMatrix opacity effects (`0 dc.Flush()`
-    /// calls across both active glow slots; `SetTarget` provides the GPU RT barrier automatically!).
+    /// bloom using dedicated per-slot outer/inner blur effects (`0 dc.Flush()` calls across both
+    /// active glow slots; `SetTarget` provides the GPU RT barrier automatically!). The halos are as
+    /// strong as the emission itself; the alphas only drop one that has faded out.
     pub fn finish_and_bake_active_lyrics_glow_slot(
         &mut self,
         slot: usize,
@@ -3809,21 +3716,13 @@ impl D2DRenderer {
         }
         let scale = self.aurora_opt.glow_slot_scale(slot);
         let s = &self.active_glow_slots[slot];
-        let dedicated_outer = s.outer_blur_effect.is_some() && s.outer_alpha_effect.is_some();
-        let dedicated_inner = s.inner_blur_effect.is_some() && s.inner_alpha_effect.is_some();
+        let dedicated_outer = s.outer_blur_effect.is_some();
+        let dedicated_inner = s.inner_blur_effect.is_some();
         let outer_blur_opt = s.outer_blur_effect.as_ref().or(self.glow_blur_effect.as_ref());
-        let outer_alpha_opt = s
-            .outer_alpha_effect
-            .as_ref()
-            .or(self.glow_outer_alpha_effect.as_ref());
         let inner_blur_opt = s
             .inner_blur_effect
             .as_ref()
             .or(self.glow_inner_blur_effect.as_ref());
-        let inner_alpha_opt = s
-            .inner_alpha_effect
-            .as_ref()
-            .or(self.glow_inner_alpha_effect.as_ref());
         let (Some(ref src_bmp), Some(ref baked_bmp), Some(outer_blur)) =
             (&s.bitmap, &s.baked_bitmap, outer_blur_opt)
         else {
@@ -3843,25 +3742,6 @@ impl D2DRenderer {
         let oa = outer_alpha.clamp(0.0, 0.48);
         let ia = inner_alpha.clamp(0.0, 0.36);
 
-        // Note: Direct2D `CLSID_D2D1ColorMatrix` defaults to `D2D1_COLORMATRIX_ALPHA_MODE_PREMULTIPLIED`,
-        // which un-premultiplies RGB, multiplies by the 5x4 matrix, and re-premultiplies by the new A.
-        // Keeping RGB diagonals at 1.0 and scaling only M44 by `a` preserves pure white optical bloom
-        // at exact linear intensity `a` (avoiding `a^2` darkening/graying).
-        let build_alpha_mat_bytes = |a: f32| -> [u8; 80] {
-            let m: [f32; 20] = [
-                1.0, 0.0, 0.0, 0.0,
-                0.0, 1.0, 0.0, 0.0,
-                0.0, 0.0, 1.0, 0.0,
-                0.0, 0.0, 0.0, a,
-                0.0, 0.0, 0.0, 0.0,
-            ];
-            let mut bytes = [0u8; 80];
-            for (i, f) in m.iter().enumerate() {
-                bytes[i * 4..(i + 1) * 4].copy_from_slice(&f.to_le_bytes());
-            }
-            bytes
-        };
-
         unsafe {
             // No explicit `Flush` needed before sampling `src_bmp`: switching `SetTarget` away from it
             // makes Direct2D resolve the Pass 1 glyph emission before the GaussianBlur reads it.
@@ -3879,7 +3759,7 @@ impl D2DRenderer {
             let opt = D2D1_GAUSSIANBLUR_OPTIMIZATION_BALANCED.0 as u32;
             let border = D2D1_BORDER_MODE_SOFT.0 as u32;
 
-            // Pass A: Soft wide atmospheric bloom (per-slot `outer_blur_effect` + exact `oa` attenuation)
+            // Pass A: Soft wide atmospheric bloom (per-slot `outer_blur_effect`)
             if oa > 0.02 {
                 outer_blur.SetInput(0, src_bmp, true);
                 let _ = outer_blur.SetValue(
@@ -3897,34 +3777,7 @@ impl D2DRenderer {
                     D2D1_PROPERTY_TYPE_FLOAT,
                     &outer_sig.to_le_bytes(),
                 );
-                if let (Some(alpha_eff), Ok(blur_out)) = (outer_alpha_opt, outer_blur.GetOutput()) {
-                    alpha_eff.SetInput(0, &blur_out, true);
-                    let mat_b = build_alpha_mat_bytes(oa);
-                    let _ = alpha_eff.SetValue(
-                        D2D1_COLORMATRIX_PROP_COLOR_MATRIX.0 as u32,
-                        D2D1_PROPERTY_TYPE_BLOB,
-                        &mat_b,
-                    );
-                    if let Ok(out_img) = alpha_eff.GetOutput() {
-                        self.dc.DrawImage(
-                            &out_img,
-                            Some(&pt2(0.0, 0.0)),
-                            Some(&full_rc),
-                            D2D1_INTERPOLATION_MODE_LINEAR,
-                            D2D1_COMPOSITE_MODE_SOURCE_OVER,
-                        );
-                    }
-                } else if let Ok(out_img) = outer_blur.GetOutput() {
-                    let lp = D2D1_LAYER_PARAMETERS1 {
-                        contentBounds: full_rc,
-                        geometricMask: std::mem::ManuallyDrop::new(None),
-                        maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
-                        maskTransform: Matrix3x2::identity(),
-                        opacity: oa,
-                        opacityBrush: std::mem::ManuallyDrop::new(None),
-                        layerOptions: D2D1_LAYER_OPTIONS1_NONE,
-                    };
-                    self.dc.PushLayer(&lp, None);
+                if let Ok(out_img) = outer_blur.GetOutput() {
                     self.dc.DrawImage(
                         &out_img,
                         Some(&pt2(0.0, 0.0)),
@@ -3932,11 +3785,10 @@ impl D2DRenderer {
                         D2D1_INTERPOLATION_MODE_LINEAR,
                         D2D1_COMPOSITE_MODE_SOURCE_OVER,
                     );
-                    self.dc.PopLayer();
                 }
             }
 
-            // Pass B: Smooth tight inner halo (per-slot `inner_blur_effect` + exact `ia` attenuation!)
+            // Pass B: Smooth tight inner halo (per-slot `inner_blur_effect`)
             if ia > 0.02 {
                 let inner_blur = inner_blur_opt.unwrap_or(outer_blur);
                 if inner_blur_opt.is_none() {
@@ -3960,34 +3812,7 @@ impl D2DRenderer {
                 );
                 // Use SOURCE_OVER (never additive PLUS) so dense CJK Kanji/Hanzi inner strokes never blow out to solid white!
                 let comp_mode = D2D1_COMPOSITE_MODE_SOURCE_OVER;
-                if let (Some(alpha_eff), Ok(blur_out)) = (inner_alpha_opt, inner_blur.GetOutput()) {
-                    alpha_eff.SetInput(0, &blur_out, true);
-                    let mat_b = build_alpha_mat_bytes(ia);
-                    let _ = alpha_eff.SetValue(
-                        D2D1_COLORMATRIX_PROP_COLOR_MATRIX.0 as u32,
-                        D2D1_PROPERTY_TYPE_BLOB,
-                        &mat_b,
-                    );
-                    if let Ok(in_img) = alpha_eff.GetOutput() {
-                        self.dc.DrawImage(
-                            &in_img,
-                            Some(&pt2(0.0, 0.0)),
-                            Some(&full_rc),
-                            D2D1_INTERPOLATION_MODE_LINEAR,
-                            comp_mode,
-                        );
-                    }
-                } else if let Ok(in_img) = inner_blur.GetOutput() {
-                    let lp = D2D1_LAYER_PARAMETERS1 {
-                        contentBounds: full_rc,
-                        geometricMask: std::mem::ManuallyDrop::new(None),
-                        maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
-                        maskTransform: Matrix3x2::identity(),
-                        opacity: ia,
-                        opacityBrush: std::mem::ManuallyDrop::new(None),
-                        layerOptions: D2D1_LAYER_OPTIONS1_NONE,
-                    };
-                    self.dc.PushLayer(&lp, None);
+                if let Ok(in_img) = inner_blur.GetOutput() {
                     self.dc.DrawImage(
                         &in_img,
                         Some(&pt2(0.0, 0.0)),
@@ -3995,7 +3820,6 @@ impl D2DRenderer {
                         D2D1_INTERPOLATION_MODE_LINEAR,
                         comp_mode,
                     );
-                    self.dc.PopLayer();
                 }
             }
             // Only flush when falling back to shared glow effects across slots!

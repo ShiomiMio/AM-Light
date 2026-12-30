@@ -64,7 +64,7 @@ use windows::Win32::Graphics::Direct2D::{
     D2D1_INTERPOLATION_MODE_MULTI_SAMPLE_LINEAR, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
     D2D1_LAYER_OPTIONS1_NONE, D2D1_LAYER_PARAMETERS1, D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES,
     D2D1_LINE_JOIN_ROUND, D2D1_PRIMITIVE_BLEND_COPY, D2D1_PRIMITIVE_BLEND_SOURCE_OVER,
-    D2D1_PROPERTY_PRECISION, D2D1_PROPERTY_TYPE_BLOB, D2D1_PROPERTY_TYPE_BOOL,
+    D2D1_PROPERTY_PRECISION, D2D1_PROPERTY_TYPE_BOOL,
     D2D1_PROPERTY_TYPE_ENUM, D2D1_PROPERTY_TYPE_FLOAT, D2D1_PROPERTY_TYPE_MATRIX_3X2,
     D2D1_PROPERTY_TYPE_MATRIX_5X4, D2D1_PROPERTY_TYPE_VECTOR4, D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES,
     D2D1_STROKE_STYLE_PROPERTIES, D2D1_TEXT_ANTIALIAS_MODE_ALIASED,
@@ -363,6 +363,7 @@ fn is_cjk_lyrics_glyph(c: char) -> bool {
 mod arc_ring;
 mod aurora_and_media;
 mod core;
+mod device_watch;
 mod glass;
 mod icon_art;
 pub mod lyrics_glyphs;
@@ -372,6 +373,7 @@ mod types;
 mod language_fonts;
 mod live_parts;
 mod player_glyphs;
+use aurora_and_media::{trim_artwork_cache, MAX_HERO_CACHE_BYTES};
 pub(crate) use language_fonts::LanguageFontSet;
 use language_fonts::{apply_ui_text_locale, ui_text_key_seed, UI_BASELINE_EM, UI_LINE_HEIGHT_EM};
 
@@ -425,6 +427,8 @@ pub struct D2DRenderer {
     modal_blur_cap_bmp: Option<ID2D1Bitmap1>,
     modal_blur_half_bmp: Option<ID2D1Bitmap1>,
     modal_blur_cap_size: (u32, u32),
+    modal_blur_drawn: bool,
+    trimmed_while_hidden: bool,
     pub dwrite: IDWriteFactory,
     custom_font_collection: Option<IDWriteFontCollection>,
     system_font_fallback: Option<IDWriteFontFallback>,
@@ -455,12 +459,10 @@ pub struct D2DRenderer {
     pub round_stroke: windows::Win32::Graphics::Direct2D::ID2D1StrokeStyle,
     pub blur_effect: Option<ID2D1Effect>,
     pub glass_crop_effect: Option<ID2D1Effect>,
-    pub glass_vibrancy_effect: Option<ID2D1Effect>,
     glass_top_downscale_effect: Option<ID2D1Effect>,
     glass_bot_downscale_effect: Option<ID2D1Effect>,
     glass_local_downscale_effect: Option<ID2D1Effect>,
     glass_bot_blur_effect: Option<ID2D1Effect>,
-    glass_bot_vibrancy_effect: Option<ID2D1Effect>,
     glass_border_effect: Option<ID2D1Effect>,
     glass_bot_bg_scale_effect: Option<ID2D1Effect>,
     glass_bot_border_effect: Option<ID2D1Effect>,
@@ -478,8 +480,6 @@ pub struct D2DRenderer {
     pub trans_fg_blur_effect: Option<ID2D1Effect>,
     pub glow_blur_effect: Option<ID2D1Effect>,
     pub glow_inner_blur_effect: Option<ID2D1Effect>,
-    pub glow_outer_alpha_effect: Option<ID2D1Effect>,
-    pub glow_inner_alpha_effect: Option<ID2D1Effect>,
     pub mesh_blur_effect: Option<ID2D1Effect>,
     mesh_vibrancy_effect: Option<ID2D1Effect>,
     mesh_upscale_effect: Option<ID2D1Effect>,
@@ -579,6 +579,14 @@ pub struct D2DRenderer {
     glass_cache_bot_x_span_px: Option<(u32, u32)>,
     frame_stats: std::cell::Cell<RenderFrameStats>,
     total_d2d_end_draw_errors: std::cell::Cell<u64>,
+    hwnd: HWND,
+    device_lost: Cell<bool>,
+    device_watch: Option<device_watch::DeviceRemovedWatch>,
+    last_device_recovery: Cell<Option<std::time::Instant>>,
+    /// Recoveries that did not last a minute, in a row.
+    short_recoveries: u8,
+    /// Recoveries in a row that found no usable adapter and ended in software rendering.
+    warp_recoveries: u8,
     glass_refraction_blend: f32,
     lyrics_latin_letter_spacing: LyricsLatinLetterSpacing,
     lyrics_font_style: LyricsFontStyle,
@@ -645,7 +653,6 @@ pub struct D2DRenderer {
     sidebar_reflect_crop_effect: Option<ID2D1Effect>,
     sidebar_reflect_down_effect: Option<ID2D1Effect>,
     sidebar_reflect_blur_effect: Option<ID2D1Effect>,
-    sidebar_reflect_vibrancy_effect: Option<ID2D1Effect>,
     sidebar_reflect_mask_brush: Option<ID2D1LinearGradientBrush>,
     sidebar_reflect_cap_bmp: Option<ID2D1Bitmap1>,
     sidebar_reflect_cap_w: u32,
@@ -664,6 +671,8 @@ pub struct D2DRenderer {
     custom_bg_static_frame_fp: Cell<Option<u64>>,
     motion_textures: HashMap<String, MotionTextureEntry>,
     motion_lru_clock: u64,
+    /// When unused surfaces were dropped last, and `motion_lru_clock` then.
+    unused_sweep: (std::time::Instant, u64),
     // Reusable GPU resources for YouTube-style video bottom ambient glow (zero CPU readback!)
     #[cfg_attr(not(feature = "full-app"), allow(dead_code))]
     video_ambient_bmp: Option<ID2D1Bitmap1>,
@@ -1038,8 +1047,6 @@ impl Drop for D2DRenderer {
                 for eff in [
                     &slot.outer_blur_effect,
                     &slot.inner_blur_effect,
-                    &slot.outer_alpha_effect,
-                    &slot.inner_alpha_effect,
                 ] {
                     if let Some(ref e) = eff {
                         e.SetInput(0, None::<&ID2D1Image>, true);
@@ -1048,8 +1055,6 @@ impl Drop for D2DRenderer {
             }
             slot.outer_blur_effect = None;
             slot.inner_blur_effect = None;
-            slot.outer_alpha_effect = None;
-            slot.inner_alpha_effect = None;
         }
         // Release all DirectWrite formats/layouts/collections referencing our in-memory font loader
         // before unregistering it from the shared DirectWrite factory!
@@ -1069,7 +1074,6 @@ impl Drop for D2DRenderer {
         self.sidebar_reflect_crop_effect = None;
         self.sidebar_reflect_down_effect = None;
         self.sidebar_reflect_blur_effect = None;
-        self.sidebar_reflect_vibrancy_effect = None;
         self.ellipsis_cache.clear();
         self.font_cache.clear();
         self.lyrics_font_fallback = None;

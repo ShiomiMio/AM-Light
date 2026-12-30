@@ -1,0 +1,101 @@
+//! Work that goes on in the background only asks for frames where it is seen.
+use super::*;
+
+fn at_rest(route: PageRoute) -> AppUi {
+    let mut ui = AppUi::new(0);
+    ui.settings.playback_backend = PlaybackBackend::AppleMusicNative;
+    ui.sidebar_open_spring.snap(1.0);
+    ui.route = route;
+    ui.route_trans = 1.0;
+    ui.win_max_trans = 1.0;
+    assert!(!ui.needs_continuous_animation(), "{:?} is not at rest", ui.route);
+    ui
+}
+
+fn album() -> PageRoute {
+    PageRoute::ContainerDetail { kind: "albums".into(), id: "1".into(), title_hint: String::new() }
+}
+
+#[test]
+fn a_library_sync_only_animates_the_pages_with_its_button() {
+    let _data = crate::paths::ScopedTestDataDir::temp_unique("sync-frames");
+    for (route, shown) in [
+        (PageRoute::LibSongs, true),
+        (PageRoute::LibDownloads, true),
+        (album(), true),
+        (PageRoute::Home, false),
+        (PageRoute::LibAlbums, false),
+        (PageRoute::Settings, false),
+    ] {
+        let mut ui = at_rest(route);
+        ui.am_sync_running = true;
+        assert_eq!(ui.needs_continuous_animation(), shown, "{:?}", ui.route);
+        ui.show_lyrics_overlay = true;
+        ui.lyrics_open_spring.snap(1.0);
+        assert!(!ui.background_job_moves());
+    }
+}
+
+#[test]
+fn a_playlist_transfer_animates_until_its_ring_shows_progress() {
+    let _data = crate::paths::ScopedTestDataDir::temp_unique("transfer-frames");
+    let mut ui = at_rest(PageRoute::Home);
+    let mut job = ui_gallery::transfer((0..100).map(ui_gallery::track).collect(), false);
+    job.running = true;
+    ui.bg_playlist_transfer = Some(job);
+    assert!(ui.needs_continuous_animation());
+    ui.sidebar_open_spring.snap(0.0);
+    assert!(!ui.background_job_moves(), "the ring sits in the hidden sidebar");
+    ui.sidebar_open_spring.snap(1.0);
+    ui.bg_playlist_transfer.as_mut().unwrap().completed = 7;
+    assert!(!ui.needs_continuous_animation());
+}
+
+#[test]
+fn a_bilibili_page_that_loads_only_animates_itself() {
+    let _data = crate::paths::ScopedTestDataDir::temp_unique("bili-frames");
+    let mut ui = at_rest(PageRoute::Settings);
+    ui.settings.playback_backend = PlaybackBackend::Bilibili;
+    ui.bili_social.dyn_loading = true;
+    ui.bili_home.feed_loading = true;
+    assert!(!ui.needs_continuous_animation() && !ui.has_active_ui_motion());
+    ui.route = PageRoute::BiliDynamic;
+    assert!(ui.needs_continuous_animation() && ui.has_active_ui_motion());
+}
+
+#[test]
+fn the_icon_in_the_queue_and_a_sync_never_stutter() {
+    let _data = crate::paths::ScopedTestDataDir::temp_unique("queue-cadence");
+    let mut ui = at_rest(PageRoute::LibSongs);
+    ui.is_window_focused = true;
+    ui.smtc.status = "Playing".into();
+    ui.last_sidebar_eq_rect = None;
+    ui.last_visible_playing_row_rect = None;
+    assert!(ui.effective_frame_pacing().1 < 12, "nothing on this page moves");
+    ui.am_sync_running = true;
+    assert!(ui.effective_frame_pacing().1 >= 24);
+    ui.am_sync_running = false;
+    for route in [PageRoute::LibSongs, PageRoute::Home] {
+        ui.route = route;
+        ui.show_queue_popover = true;
+        ui.queue_popover_anim_t = 1.0;
+        ui.queue_popover_open_spring.snap(1.0);
+        assert!(ui.effective_frame_pacing().1 >= 15, "{:?}", ui.route);
+    }
+}
+
+#[test]
+fn the_small_window_does_not_keep_the_rate_of_the_page_before() {
+    let (hwnd, com_init, mut r) =
+        create_offscreen_test_renderer(windows::core::w!("AMLightSmallWindowRate"));
+    let _data = crate::paths::ScopedTestDataDir::temp_unique("small-window-rate");
+    let mut ui = at_rest(PageRoute::LibSongs);
+    ui.is_window_focused = true;
+    ui.smtc.status = "Playing".into();
+    ui.last_visible_playing_row_rect = Some(RectF::new(300.0, 300.0, 400.0, 48.0));
+    ui.minimal_mode = true;
+    ui.step_and_render_ex(&mut r, 0.05, true);
+    assert_eq!(ui.last_visible_playing_row_rect, None);
+    drop(r);
+    destroy_offscreen_test_window(hwnd, com_init);
+}

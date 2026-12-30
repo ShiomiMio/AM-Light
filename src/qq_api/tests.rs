@@ -155,10 +155,18 @@ fn test_lyric_base64_trans_roma_and_slash_cleanup() {
     let parsed_roma =
         parse_qq_lyric_payload(&roma_only_payload).expect("parse roma fallback lyric");
     assert_eq!(parsed_roma.source_name, "QQ 音乐歌词 (LRC + 音译)");
-    assert_eq!(
-        parsed_roma.lines[0].translation.as_deref(),
-        Some("he lo wo rld")
-    );
+    assert_eq!(parsed_roma.lines[0].romaji.as_deref(), Some("he lo wo rld"));
+    assert_eq!(parsed_roma.lines[0].translation, None);
+
+    // A Japanese song shows both
+    let japanese = parse_qq_lyric_payload(&json!({
+        "lyric": "[00:01.00]よぞら\n[00:05.00]ひかり\n",
+        "trans": "[00:01.00]夜空\n[00:05.00]光\n",
+        "roma": "[00:01.00]yo zo ra\n[00:05.00]hi ka ri\n"
+    }))
+    .unwrap();
+    assert_eq!(japanese.lines[1].translation.as_deref(), Some("光"));
+    assert_eq!(japanese.lines[1].romaji.as_deref(), Some("hi ka ri"));
 }
 
 #[test]

@@ -48,6 +48,7 @@ impl AppUi {
         let dt = raw_dt.min(0.08);
         let anim_dt = (dt * clamp_animation_speed(self.settings.animation_speed)).min(0.16);
         self.frame_dt = dt;
+        self.art_ranks.next_frame();
         self.visited_hover_keys.clear();
         self.has_settling_hover = false;
         self.has_settling_toggle = false;
@@ -1310,7 +1311,7 @@ impl AppUi {
         self.motion_art
             .set_global_enabled(home_motion_on || lyrics_motion_on);
         let allow_track_motion = lyrics_motion_on && self.can_use_track_motion_artwork();
-        let meta_motion_key = if !self.smtc.title.trim().is_empty() {
+        let meta_motion_key = if allow_track_motion && lyr_open_t > 0.01 && !self.smtc.title.trim().is_empty() {
             meta_motion_cache_key(&self.smtc.title, &self.smtc.artist, &self.smtc.album)
         } else {
             String::new()
@@ -2139,7 +2140,9 @@ impl AppUi {
             return;
         }
 
-        if !self.show_lyrics_overlay && self.lyrics_webview_host.is_mounted() {
+        if !self.show_lyrics_overlay
+            && (self.lyrics_webview_host.is_mounted() || self.lyrics_webview_host.has_failed())
+        {
             self.unmount_lyrics_webview();
         }
         if !self.show_lyrics_overlay && lyr_open_t <= 0.004 {
@@ -2162,10 +2165,13 @@ impl AppUi {
         } else {
             Theme::bg_primary()
         };
+        let queue_place = queue_popover::queue_popover_place(content_area);
+        let queue_zone = self.queue_live_zone(queue_place);
         let live_fit = live_hint.is_some()
             && !compact
             && lyr_open_t <= 0.004
-            && !has_overlay_popup
+            && (!has_overlay_popup
+                || (queue_zone.is_some() && !self.has_visible_overlay_besides_queue()))
             && !r.has_active_artwork_fade()
             && self.fits_live_tick();
         if live_fit && live_hint == Some(true) {
@@ -2199,15 +2205,18 @@ impl AppUi {
         if live_fit {
             // Above the list there is the top bar, below it the player bar with its blurred edge.
             let list_bottom = mini_pill.y - 24.0;
-            r.begin_live_collect(vec![
-                RectF::new(0.0, 0.0, sb_layout_w, win_h),
-                RectF::new(
-                    content_area.x,
-                    TOP_BAR_GUARD_H + 8.0,
-                    content_area.w,
-                    (list_bottom - TOP_BAR_GUARD_H - 8.0).max(0.0),
-                ),
-            ]);
+            let mut page = RectF::new(
+                content_area.x,
+                TOP_BAR_GUARD_H + 8.0,
+                content_area.w,
+                (list_bottom - TOP_BAR_GUARD_H - 8.0).max(0.0),
+            );
+            if queue_zone.is_some() {
+                // The page left of the popover and its shadow.
+                page.w = (queue_place.x - 48.0 - page.x).max(0.0);
+            }
+            let sidebar = RectF::new(0.0, 0.0, sb_layout_w, win_h);
+            r.begin_live_collect([sidebar, page].into_iter().chain(queue_zone).collect());
         }
         self.live.progress = None;
         self.hit_regions.clear();
@@ -2451,6 +2460,7 @@ impl AppUi {
         }
 
         if compact && !on_visualizer_page {
+            self.forget_moving_page_icons();
             self.draw_compact_content(r, win_rect);
         } else {
             self.draw_main_content_layer(r, content_area, win_rect, pre_drew_custom_bg);
@@ -3086,6 +3096,13 @@ impl AppUi {
         if self.playlist_diff_anim.take().is_some() {
             r.release_row_fx_surfaces();
         }
+        self.forget_moving_page_icons();
+    }
+
+    /// The page with the spectrum icons is not drawn, so they no longer set the frame rate.
+    pub(in crate::app_ui) fn forget_moving_page_icons(&mut self) {
+        self.last_visible_playing_row_rect = None;
+        self.shelves.bars.clear();
     }
 
     #[inline]
@@ -3271,6 +3288,7 @@ impl AppUi {
 
     pub(in crate::app_ui) fn unmount_lyrics_webview(&mut self) {
         if self.lyrics_webview_host.is_mounted()
+            || self.lyrics_webview_host.has_failed()
             || !self.webview_last_plugin_id.is_empty()
             || !self.webview_last_track_key.is_empty()
             || !self.webview_last_lyrics_key.is_empty()
@@ -3408,6 +3426,7 @@ impl AppUi {
                                     .then(|| crate::plugins::global_registry().get(&plugin_id))
                                     .flatten()
                             })
+                            .filter(|p| p.enabled)
                             .map(|p| WebViewPluginSpec::Directory {
                                 plugin_id: p.id,
                                 root_dir: p.dir,
@@ -3448,7 +3467,8 @@ impl AppUi {
                                     self.webview_fallback_notified = None;
                                     self.reset_webview_push_cache();
                                 }
-                                let occluded = self.context_menu.is_some()
+                                let occluded = self.is_window_minimized
+                                    || self.context_menu.is_some()
                                     || (self.closing_context_menu.is_some()
                                         && self.context_menu_open_spring.value > 0.012)
                                     || self.comments_modal.open

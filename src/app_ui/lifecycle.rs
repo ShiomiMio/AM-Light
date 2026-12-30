@@ -530,12 +530,12 @@ impl AppUi {
             spotify_token_box_focused: false,
             token_box_focused: false,
             token_box_rect: RectF::default(),
-            pending_art: HashSet::new(),
-            failed_art: HashSet::new(),
+            pending_art: HashMap::new(),
+            art_ranks: Default::default(),
+            failed_art: HashMap::new(),
             art_attempted_dims: HashMap::with_capacity(64),
             art_epoch: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(1)),
             pending_art_uploads: std::collections::VecDeque::with_capacity(16),
-            pending_art_bytes: std::collections::VecDeque::with_capacity(8),
             enriched_adam_ids: HashSet::new(),
             smtc_catalog_cache: HashMap::new(),
             settings_save_gen: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
@@ -633,6 +633,7 @@ impl AppUi {
             lyrics_fetched_with_dur: 0.0,
             lyrics_manual_override_key: String::new(),
             lyrics_req_seq: 0,
+            lyrics_task_abort: None,
             eq_bars_smooth: [0.0; 5],
             hover_alphas: HashMap::with_capacity(64),
             hover_backdrop_bands: HashMap::with_capacity(64),
@@ -959,6 +960,16 @@ impl AppUi {
             native_player::set_next_song_callback(std::sync::Arc::new(move |tag, track, gen| {
                 warm_rt.spawn(async move { prepare_next_native_track(&tag, &track, gen).await });
             }));
+            let renew_rt = rt_handle.clone();
+            native_player::set_stream_renew_callback(std::sync::Arc::new(move |tag, track| {
+                let (found, address) = tokio::sync::oneshot::channel();
+                renew_rt.spawn(async move {
+                    if let Some(stream) = renew_native_stream(&tag, &track).await {
+                        let _ = found.send(stream);
+                    }
+                });
+                address
+            }));
             let adv_tx = ui.tx.clone();
             let adv_hwnd = wake_hwnd;
             native_player::set_auto_advance_gen_callback(std::sync::Arc::new(
@@ -1026,16 +1037,6 @@ impl AppUi {
                 },
             ));
             ui.fetch_initial_data();
-            if let Some(arg_os) = std::env::args_os().nth(1) {
-                let p = PathBuf::from(arg_os);
-                let is_lyr = p
-                    .extension()
-                    .and_then(|e| e.to_str())
-                    .is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "ttml" | "lrc" | "yrc"));
-                if is_lyr && p.is_file() {
-                    let _ = ui.import_lyrics_from_path(&p);
-                }
-            }
         }
         ui
     }
@@ -1537,6 +1538,7 @@ impl AppUi {
         local_media::stop_watcher();
         self.ui_layout.stop_watching();
         self.perf_window.shutdown();
+        self.lyrics_webview_host.shutdown();
         self.unmount_lyrics_webview();
         crate::plugins::bridge::shutdown_rpc_plugins();
         crate::plugins::companion_gateway::stop();
@@ -2221,7 +2223,14 @@ impl AppUi {
                 let left = self.banner_duration_ms.max(1500) as u128;
                 left.saturating_sub(shown_at.elapsed().as_millis()) as u32 + 1
             });
-        [self.marquee_next_wake_ms(), self.tooltip.wake_ms(), banner_ends]
+        let covers_wait = (!self.local_viewport_cover_pending.is_empty()
+            && !self.local_viewport_cover_inflight
+            && !self.is_window_minimized)
+            .then(|| {
+                let rest = fetch::VIEWPORT_COVER_PAUSE.saturating_sub(self.local_viewport_cover_last_flush.elapsed());
+                rest.as_millis() as u32 + 1
+            });
+        [self.marquee_next_wake_ms(), self.tooltip.wake_ms(), banner_ends, covers_wait]
             .into_iter()
             .flatten()
             .min()
@@ -2648,6 +2657,7 @@ impl AppUi {
                         .unwrap_or_default()
                 };
                 let is_playing = state.status == "Playing";
+                crate::plugins::companion_gateway::publish_monitored_state(&state);
                 if prev.as_ref() != Some(&state) {
                     let _ = tx.send(AsyncMsg::PlaybackUpdated(state.clone()));
                     prev = Some(state);
@@ -3037,6 +3047,14 @@ impl AppUi {
             offset_y: self.settings.custom_bg_offset_y,
         }
         .sanitized()
+    }
+
+    /// Drops what the interface keeps on the graphics device, before the renderer moves to another.
+    pub fn release_device_resources(&mut self, r: &mut D2DRenderer) {
+        self.lyrics_view.release_gpu_caches(r);
+        self.viz_state.release_all_resources();
+        self.viz_state.set_custom_viz_cover_srv(None);
+        self.attach_dxgi_device_manager(None, None);
     }
 
     pub fn attach_dxgi_device_manager(
@@ -3450,7 +3468,6 @@ impl AppUi {
 
         let dynamic_dirty = r.has_active_artwork_fade()
             || !self.pending_art_uploads.is_empty()
-            || !self.pending_art_bytes.is_empty()
             || self.art_fading_until.is_some_and(|t| Instant::now() < t)
             || (!self.settings.reduce_motion && self.is_showing_loading_skeleton())
             || self.shelves.is_revealing()
@@ -4568,11 +4585,12 @@ impl AppUi {
     }
 
     pub(in crate::app_ui) fn has_any_visible_overlay_or_closing(&self) -> bool {
+        self.queue_popover_visible() || self.has_visible_overlay_besides_queue()
+    }
+
+    pub(in crate::app_ui) fn has_visible_overlay_besides_queue(&self) -> bool {
         self.show_settings_overlay
             || self.settings_overlay_open_t > 0.012
-            || self.show_queue_popover
-            || self.queue_popover_open_spring.value > 0.012
-            || self.queue_popover_anim_t > 0.008
             || self.show_more_popover
             || self.more_popover_open_spring.value > 0.012
             || self.more_popover_anim_t > 0.008
@@ -5645,6 +5663,11 @@ impl AppUi {
     }
 
     pub(in crate::app_ui) fn has_active_ui_motion_excluding_motion_fade(&self) -> bool {
+        self.ui_moves(true)
+    }
+
+    /// `video` tells whether a playing Bilibili video counts.
+    fn ui_moves(&self, video: bool) -> bool {
         if self.playback_loading
             || self.active_drag.is_some()
             || self.playlist_diff_anim.is_some()
@@ -5746,17 +5769,14 @@ impl AppUi {
             || self.has_active_listen_together_scroll()
             || self.comments_modal.is_animating()
             || self.bili_video_stage.is_animating(
-                self.smtc.status == "Playing"
+                video
+                    && self.smtc.status == "Playing"
                     && (self.bili_video_engine.is_active()
                         || (self.bili_video_stage.danmaku_enabled
                             && !self.bili_video_stage.danmaku_items.is_empty())),
                 self.settings.reduce_motion,
             )
-            || (self.settings.playback_backend == PlaybackBackend::Bilibili
-                && (self.bili_home.feed_loading
-                    || self.bili_social.msg_loading
-                    || self.bili_social.dyn_loading
-                    || self.bili_social.fav_loading))
+            || self.bili_page_is_loading()
         {
             return true;
         }
@@ -5776,7 +5796,6 @@ impl AppUi {
             .art_fading_until
             .is_some_and(|t| Instant::now() < t)
             || !self.pending_art_uploads.is_empty()
-            || !self.pending_art_bytes.is_empty()
         {
             return true;
         }
@@ -5867,8 +5886,19 @@ impl AppUi {
                 self.settings.viz_custom_fps,
             );
         }
-        if self.has_active_ui_motion() {
+        // Without danmaku only the picture moves: each decoded frame wakes the window by itself, so
+        // the page is not redrawn at the full rate of a fast monitor for a 30 fps video. At 60 Hz
+        // there is little to save, and every refresh keeps a 60 fps video even.
+        let picture_leads = mon > 72
+            && self.bili_video_stage.open
+            && !self.bili_video_stage.danmaku_on_screen
+            && self.smtc.status == "Playing"
+            && self.bili_video_engine.has_frame();
+        if self.has_settling_motion_fade || self.ui_moves(!picture_leads) {
             return resolve_cap_sync_and_hz(FpsCap::VSync, mon, 120);
+        }
+        if picture_leads {
+            return (0, 30, Some(33_000_000));
         }
         if self.has_active_custom_bg_animation {
             let adap_hz = resolve_adaptive_60_72_hz(mon);
@@ -5893,7 +5923,8 @@ impl AppUi {
             if self.smtc.status == "Playing" {
                 let sidebar_eq =
                     self.settings.live_eq_icon_spectrum && self.last_sidebar_eq_rect.is_some();
-                if (sidebar_eq || !self.shelves.bars.is_empty()) && !self.settings.reduce_motion {
+                let page_eq = !self.shelves.bars.is_empty() || self.show_queue_popover;
+                if (sidebar_eq || page_eq) && !self.settings.reduce_motion {
                     let cad_ms = self.motion_art.active_cadence_ms().clamp(33, 60);
                     let hz = ((1000.0 / (cad_ms as f32)).round() as u32).clamp(15, 60);
                     return (0, hz, Some(cad_ms * 1_000_000));
@@ -5906,6 +5937,7 @@ impl AppUi {
         // animated EQ icon is active!
         if !self.show_lyrics_overlay && self.route != PageRoute::Home {
             let needs_spinner_or_fx = self.playback_loading
+                || self.background_job_moves()
                 || self.playlist_diff_anim.is_some()
                 || self.cover_launch_anim.is_some()
                 || self.cover_return_anim.is_some()
@@ -5931,7 +5963,8 @@ impl AppUi {
                     && !self.settings.reduce_motion
                     && ((self.settings.live_eq_icon_spectrum
                         && self.last_sidebar_eq_rect.is_some())
-                        || self.last_visible_playing_row_rect.is_some());
+                        || self.last_visible_playing_row_rect.is_some()
+                        || self.show_queue_popover);
                 if eq_visible {
                     return (0, 24, Some(42_000_000));
                 }
@@ -5944,11 +5977,16 @@ impl AppUi {
     pub fn pause_motion_art_for_minimize(&mut self) {
         self.is_window_minimized = true;
         self.motion_art.set_global_enabled(false);
+        self.bili_video_engine.set_hidden(true);
+        // The page is a process of its own that goes on animating unless told; the next frame after
+        // a restore shows it again.
+        self.lyrics_webview_host.set_visible(false);
         self.update_viz_subscription();
     }
 
     pub fn resume_from_minimize(&mut self) {
         self.is_window_minimized = false;
+        self.bili_video_engine.set_hidden(false);
         self.motion_art.set_global_enabled(
             self.effective_home_motion_enabled() || self.effective_lyrics_motion_enabled(),
         );
@@ -5979,6 +6017,35 @@ impl AppUi {
                 && (self.smtc.status == "Playing" || self.eq_bars_smooth.iter().any(|&v| v > 0.015)))
     }
 
+    /// Whether a spinner of a job that goes on in the background is on screen. Its progress comes
+    /// with messages, and each of those draws a frame.
+    pub(in crate::app_ui) fn background_job_moves(&self) -> bool {
+        if self.show_lyrics_overlay && self.lyrics_open_spring.value >= 0.996 {
+            return false;
+        }
+        let syncing = self.am_sync_running
+            && matches!(
+                self.route,
+                PageRoute::LibSongs | PageRoute::LibDownloads | PageRoute::ContainerDetail { .. }
+            );
+        // The ring in the sidebar turns until the first songs are done.
+        let ring_turns = !self.settings.reduce_motion
+            && self.sidebar_open_spring.value > 0.003
+            && self.active_playlist_transfer_progress().is_some_and(|(done, _)| done <= 0.02);
+        syncing || ring_turns
+    }
+
+    fn bili_page_is_loading(&self) -> bool {
+        self.settings.playback_backend == PlaybackBackend::Bilibili
+            && match self.route {
+                PageRoute::Home => self.bili_home.feed_loading,
+                PageRoute::BiliMessages => self.bili_social.msg_loading,
+                PageRoute::BiliDynamic => self.bili_social.dyn_loading,
+                PageRoute::BiliFavorites => self.bili_social.fav_loading,
+                _ => false,
+            }
+    }
+
     /// Anything that needs further frames, apart from the spectrum icons and playback progress.
     pub(in crate::app_ui) fn moves_besides_playback(&self) -> bool {
         if self.is_window_minimized {
@@ -6004,10 +6071,7 @@ impl AppUi {
             || self
                 .alpha_index
                 .is_animating(matches!(self.active_drag, Some(ActiveDrag::AlphaIndexScrub(_))))
-            || self.am_sync_running
-            || self.is_playlist_transfer_in_flight()
-            || self.active_playlist_transfer_progress().is_some()
-            || self.update_modal.as_ref().is_some_and(|m| m.downloading)
+            || self.background_job_moves()
         {
             return true;
         }
@@ -6086,11 +6150,7 @@ impl AppUi {
                             && !self.bili_video_stage.danmaku_items.is_empty())),
                 self.settings.reduce_motion,
             )
-            || (self.settings.playback_backend == PlaybackBackend::Bilibili
-                && (self.bili_home.feed_loading
-                    || self.bili_social.msg_loading
-                    || self.bili_social.dyn_loading
-                    || self.bili_social.fav_loading))
+            || self.bili_page_is_loading()
         {
             return true;
         }
@@ -6125,7 +6185,6 @@ impl AppUi {
             .art_fading_until
             .is_some_and(|t| Instant::now() < t)
             || !self.pending_art_uploads.is_empty()
-            || !self.pending_art_bytes.is_empty()
         {
             return true;
         }
@@ -6216,7 +6275,8 @@ impl AppUi {
         }
         if self.route == PageRoute::Visualizer
             && !self.show_lyrics_overlay
-            && !audio_viz::is_inspector_paused()
+            && !(self.viz_state.style == VizStyle::AudioInspector
+                && audio_viz::is_inspector_paused())
         {
             if audio_viz::is_audio_currently_active() || self.smtc.status == "Playing" {
                 return true;

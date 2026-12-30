@@ -539,23 +539,12 @@ impl AppUi {
         Some(run(&mut self.field_edit, text))
     }
 
-    fn after_text_field_edit(&mut self, id: TextFieldId, edited: bool) {
-        if edited && id == TextFieldId::LocalFilter {
-            self.local_lib_rev = self.local_lib_rev.wrapping_add(1);
-        }
-    }
-
     pub(in crate::app_ui) fn text_field_char(&mut self, id: TextFieldId, ch: char) -> bool {
-        let edited = self
-            .with_text_field(id, |edit, text| edit.type_char(id, text, ch))
-            .flatten();
-        self.after_text_field_edit(id, edited == Some(true));
-        edited.is_some()
+        self.with_text_field(id, |edit, text| edit.type_char(id, text, ch)).flatten().is_some()
     }
 
     pub(in crate::app_ui) fn text_field_paste(&mut self, id: TextFieldId, pasted: &str) {
-        let edited = self.with_text_field(id, |edit, text| edit.paste(id, text, pasted));
-        self.after_text_field_edit(id, edited == Some(true));
+        self.with_text_field(id, |edit, text| edit.paste(id, text, pasted));
     }
 
     /// Editing keys for whichever text field has focus. Returns `(handled, text to copy)`.
@@ -578,12 +567,11 @@ impl AppUi {
             return self.on_search_key_down(vk, ctrl, shift);
         };
         self.note_user_interaction();
-        let Some((outcome, edited)) =
+        let Some((outcome, _)) =
             self.with_text_field(id, |edit, text| edit.key_down(id, text, vk, ctrl, shift))
         else {
             return (false, None);
         };
-        self.after_text_field_edit(id, edited);
         (outcome.handled, outcome.copied)
     }
 

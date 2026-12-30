@@ -1059,6 +1059,7 @@ impl AppUi {
             }
             UiAction::OpenDownloadsFolder => {
                 let tx = self.tx.clone();
+                let hwnd = self.wake_hwnd;
                 self.rt.spawn(async move {
                     let res = tokio::task::spawn_blocking(|| {
                         let hint = am_agent::get_cached_library_url();
@@ -1067,6 +1068,7 @@ impl AppUi {
                     .await;
                     if let Ok(Err(e)) = res {
                         let _ = tx.send(AsyncMsg::BannerError(e));
+                        Self::post_ui_wake(hwnd);
                     }
                 });
             }
@@ -1461,12 +1463,14 @@ impl AppUi {
             UiAction::TogglePauseDownloads(pause) => {
                 self.downloads_paused = pause;
                 let tx = self.tx.clone();
+                let hwnd = self.wake_hwnd;
                 self.rt.spawn(async move {
                     if let Ok(Err(e)) =
                         tokio::task::spawn_blocking(move || am_agent::control_downloads_queue(pause))
                             .await
                     {
                         let _ = tx.send(AsyncMsg::BannerError(e));
+                        Self::post_ui_wake(hwnd);
                     }
                 });
             }
@@ -2113,7 +2117,6 @@ impl AppUi {
             }
             UiAction::ClearLocalFilter => {
                 self.local_filter_query.clear();
-                self.local_lib_rev = self.local_lib_rev.wrapping_add(1);
             }
             UiAction::ToggleLocalSourcesChips => {
                 self.local_sources_panel_open = !self.local_sources_panel_open;
@@ -6382,6 +6385,7 @@ impl AppUi {
                     timestamp: now_ts,
                     text: msg.clone(),
                     advanced: None,
+                    own: true,
                 };
                 if self.wake_hwnd == 0 {
                     crate::bili_danmaku::insert_danmaku_sorted(
@@ -7027,7 +7031,8 @@ impl AppUi {
                                 preserve_existing: true,
                             },
                         )?;
-                        if export_lrc {
+                        // Lyrics the user already keeps beside the song stay theirs.
+                        if export_lrc && !path_for_write.with_extension("lrc").exists() {
                             if let Some(ref lrc_text) = lyrics_opt {
                                 match crate::audio_tags::write_sidecar_lrc(
                                     &path_for_write,

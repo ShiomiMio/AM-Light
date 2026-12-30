@@ -794,11 +794,6 @@ pub enum AsyncMsg {
     DevicesLoaded(Vec<AudioOutputDevice>),
     BinauralUpdated(BinauralStatus),
     AuthVerified(AuthVerifyResult),
-    ArtworkBytes {
-        url: String,
-        hero: bool,
-        bytes: Vec<u8>,
-    },
     ArtworkDecoded {
         req_key: String,
         url: String,
@@ -815,6 +810,8 @@ pub enum AsyncMsg {
     },
     ArtworkFailed {
         req_key: String,
+        /// The server could not be reached, which may pass.
+        for_now: bool,
     },
     ArtworkCancelled {
         req_key: String,
@@ -2904,6 +2901,74 @@ pub(in crate::app_ui) struct LocalSearchCache {
     pub(in crate::app_ui) sorted_visible_arc: std::sync::Arc<[AgentTrackInput]>,
 }
 
+impl LocalSearchCache {
+    /// New covers change neither the order of the songs nor what a search finds, so they are put
+    /// into the lists already worked out for the library `was`, which then stand for `now`.
+    pub(in crate::app_ui) fn put_covers(
+        &mut self,
+        was: TrackSliceO1Sig,
+        now: TrackSliceO1Sig,
+        put: &dyn Fn(&mut AgentTrackInput),
+    ) {
+        use std::sync::Arc;
+        // A list that somebody else still holds is worked out again when it is needed.
+        let patch = |list: &mut Arc<[AgentTrackInput]>| {
+            Arc::get_mut(list).map(|songs| songs.iter_mut().for_each(put)).is_some()
+        };
+        if self.index_sig == Some(was) {
+            self.index_sig = Some(now);
+        }
+        // Without a search or a selected group it is one of the other two lists.
+        let visible = std::mem::take(&mut self.sorted_visible_arc);
+        let same_as_songs = Arc::ptr_eq(&visible, &self.songs_arc);
+        let same_as_sorted = Arc::ptr_eq(&visible, &self.sorted_arc);
+        let mut own = (!same_as_songs && !same_as_sorted).then_some(visible);
+        let mut songs_ok = false;
+        if let Some((sig, _)) = self.songs_key.as_mut().filter(|k| k.0 == was) {
+            songs_ok = patch(&mut self.songs_arc);
+            if songs_ok {
+                *sig = now;
+            }
+        }
+        let mut sorted_ok = false;
+        if let Some(key) = self.sorted_key.as_mut().filter(|k| k.1 == was) {
+            sorted_ok = patch(&mut self.sorted_arc);
+            if sorted_ok {
+                (key.0, key.1) = (now.0, now);
+            }
+        }
+        if let Some(key) = self.sorted_visible_key.as_mut().filter(|k| k.1 == was) {
+            let ok = match &mut own {
+                Some(list) => patch(list),
+                None if same_as_songs => songs_ok,
+                None => sorted_ok,
+            };
+            if ok {
+                (key.0, key.1) = (now.0, now);
+            }
+        }
+        self.sorted_visible_arc = match own {
+            Some(list) => list,
+            None if same_as_songs => Arc::clone(&self.songs_arc),
+            None => Arc::clone(&self.sorted_arc),
+        };
+        if let Some(key) = self.groups_key.as_mut().filter(|k| k.1 == was) {
+            if let Some(groups) = Arc::get_mut(&mut self.groups_arc) {
+                for group in groups {
+                    group.tracks.iter_mut().for_each(put);
+                    group.artwork_url = first_cover(&group.tracks);
+                }
+                key.1 = now;
+            }
+        }
+    }
+}
+
+/// The cover that stands for a group of songs.
+pub(in crate::app_ui) fn first_cover(tracks: &[AgentTrackInput]) -> Option<String> {
+    tracks.iter().find_map(|t| t.artwork_url.clone().filter(|u| !u.is_empty()))
+}
+
 impl Default for LocalSearchCache {
     fn default() -> Self {
         Self {
@@ -3506,6 +3571,10 @@ pub struct PlaylistDiskCache {
     pub last_sync_unix_sec: u64,
 }
 
+static PLAYLIST_CACHE_READ_AHEAD: std::sync::Mutex<
+    Option<std::thread::JoinHandle<PlaylistDiskCache>>,
+> = std::sync::Mutex::new(None);
+
 impl PlaylistDiskCache {
     pub fn backend_key(backend: PlaybackBackend) -> Option<&'static str> {
         match backend {
@@ -3544,7 +3613,24 @@ impl PlaylistDiskCache {
         }
     }
 
+    /// Starts [`Self::load`] on another thread, to be collected by it. With some long playlists
+    /// the file has several megabytes, and the window and its GPU device take time to make anyway.
+    pub fn read_ahead() {
+        let read = std::thread::Builder::new()
+            .name("am-playlist-cache".to_string())
+            .spawn(Self::load_now);
+        *PLAYLIST_CACHE_READ_AHEAD.lock().unwrap_or_else(|e| e.into_inner()) = read.ok();
+    }
+
     pub fn load() -> Self {
+        let ahead = PLAYLIST_CACHE_READ_AHEAD.lock().unwrap_or_else(|e| e.into_inner()).take();
+        match ahead {
+            Some(read) => read.join().unwrap_or_default(),
+            None => Self::load_now(),
+        }
+    }
+
+    fn load_now() -> Self {
         Self::cache_path()
             .map(|p| Self::load_from_path(&p))
             .unwrap_or_default()

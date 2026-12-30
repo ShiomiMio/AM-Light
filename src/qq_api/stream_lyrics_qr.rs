@@ -1022,15 +1022,19 @@ pub fn parse_qq_lyric_payload(json: &Value) -> Option<ParsedLyrics> {
         .map(decode_maybe_base64_text)
         .and_then(|s| clean_qq_secondary_lrc(&s));
 
-    let (secondary, label) = if trans_clean.is_some() {
-        (trans_clean, "QQ 音乐歌词 (LRC + 翻译)")
-    } else if roma_clean.is_some() {
-        (roma_clean, "QQ 音乐歌词 (LRC + 音译)")
-    } else {
-        (None, "QQ 音乐歌词 (LRC)")
+    let label = match (&trans_clean, &roma_clean) {
+        (Some(_), _) => "QQ 音乐歌词 (LRC + 翻译)",
+        (None, Some(_)) => "QQ 音乐歌词 (LRC + 音译)",
+        (None, None) => "QQ 音乐歌词 (LRC)",
     };
-
-    lyrics::parse_lrc_lyrics(&lrc, secondary.as_deref(), label)
+    let mut parsed = lyrics::parse_lrc_lyrics(&lrc, trans_clean.as_deref(), label)?;
+    // The pronunciation has a row of its own. Beside a translation, only Japanese brings it.
+    if let Some(roma) = roma_clean {
+        if trans_clean.is_none() || crate::furigana::is_japanese(&parsed) {
+            lyrics::add_pronunciation(&mut parsed.lines, &roma);
+        }
+    }
+    Some(parsed)
 }
 
 /// Fetches direct QQ Music LRC + translation / romanization by exact `songmid` using modern

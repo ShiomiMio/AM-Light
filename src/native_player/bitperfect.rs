@@ -486,6 +486,8 @@ pub(super) struct LosslessSource {
     skip_to_ts: Option<i64>,
     /// Packets the decoder could not decode and skipped (their audio is missing).
     skipped_packets: u64,
+    /// Frame of the file that comes after the last one read or sought to.
+    next_frame: i64,
     /// Only this part of the file is played; positions count from its start.
     clip: Option<AudioClip>,
 }
@@ -564,6 +566,7 @@ impl LosslessSource {
             checksum_eligible: true,
             skip_to_ts: None,
             skipped_packets: 0,
+            next_frame: 0,
             clip: None,
         }))
     }
@@ -633,6 +636,7 @@ impl LosslessSource {
         self.checksum_eligible = false;
         let required = seeked.required_ts.get();
         self.skip_to_ts = Some(required);
+        self.next_frame = self.ts_to_frames(required - self.start_ts);
         Ok((self.ts_to_sec(required) - clip_start).max(0.0))
     }
 
@@ -697,6 +701,7 @@ impl LosslessSource {
                 out.drain(..skip * self.ch);
                 self.skip_to_ts = None;
             }
+            self.next_frame = self.ts_to_frames(pts - self.start_ts) + frames as i64;
             if let Some(clip) = self.clip {
                 let packet_frame = self.ts_to_frames(pts - self.start_ts);
                 let first_frame = packet_frame + (frames - out.len() / self.ch) as i64;
@@ -1166,19 +1171,52 @@ fn seek_with_recovery(
         "bitperfect",
         &format!("{first_err}; reopening the source once"),
     );
-    if let Ok(Some(mut fresh)) = try_open_lossless_source(url, stream) {
-        if (fresh.sr, fresh.ch, fresh.bits) == (src.sr, src.ch, src.bits) {
-            if let Ok(pos) = fresh
-                .seek_to(target_sec)
-                .or_else(|_| fresh.seek_to(fallback_sec))
-            {
-                fresh.skipped_packets = src.skipped_packets;
-                *src = fresh;
-                return Ok(pos);
-            }
+    if let Some(mut fresh) = reopen_source(src, url, stream) {
+        if let Ok(pos) = fresh
+            .seek_to(target_sec)
+            .or_else(|_| fresh.seek_to(fallback_sec))
+        {
+            *src = fresh;
+            return Ok(pos);
         }
     }
     src.seek_to(fallback_sec).map_err(|_| first_err)
+}
+
+fn reopen_source(
+    src: &LosslessSource,
+    url: &str,
+    stream: &ResolvedAudioStream,
+) -> Option<LosslessSource> {
+    match open_lossless_source(url, stream) {
+        Probe::Lossless(mut fresh)
+            if (fresh.sr, fresh.ch, fresh.bits) == (src.sr, src.ch, src.bits) =>
+        {
+            fresh.skipped_packets = src.skipped_packets;
+            Some(*fresh)
+        }
+        _ => None,
+    }
+}
+
+/// Opens `src` again behind the last sample it delivered; `false` when it cannot be read there.
+fn continue_after_read_error(
+    src: &mut LosslessSource,
+    url: &str,
+    stream: &ResolvedAudioStream,
+) -> bool {
+    let Some(mut fresh) = reopen_source(src, url, stream) else {
+        return false;
+    };
+    // A quarter of a frame in: rounding to the container's time units must not land on the
+    // frame before.
+    let at = (src.next_frame as f64 + 0.25) / f64::from(src.sr);
+    let at = at - src.clip.map_or(0.0, |c| c.start_sec);
+    if fresh.seek_to(at).is_err() {
+        return false;
+    }
+    *src = fresh;
+    true
 }
 
 fn run_decoder(
@@ -1192,6 +1230,7 @@ fn run_decoder(
     let mut g = lock_dec(&dec);
     g.refill_below = ahead_samples / 4 * 3;
     let mut filling = true;
+    let mut recovery = ReadRecovery::default();
     loop {
         if g.quit {
             return;
@@ -1223,6 +1262,22 @@ fn run_decoder(
         let epoch = g.epoch;
         drop(g);
         let res = src.next_chunk(&mut chunk);
+        if let Err(e) = &res {
+            // A network that was gone for a while: go on from the same sample.
+            let mut continued = false;
+            let wanted = || {
+                let g = lock_dec(&dec);
+                !g.quit && g.seek_req.is_none()
+            };
+            while !continued && wanted() && recovery.allow(Instant::now()) {
+                crate::logger::warn("bitperfect", &format!("{e}; reopening the source"));
+                continued = continue_after_read_error(&mut src, &url, &stream);
+            }
+            if continued {
+                g = lock_dec(&dec);
+                continue;
+            }
+        }
         g = lock_dec(&dec);
         g.skipped_packets = src.skipped_packets;
         if g.epoch != epoch || g.seek_req.is_some() {
@@ -1681,17 +1736,15 @@ enum Exit {
     Paused(f64),
 }
 
-/// Registers the render thread with the Multimedia Class Scheduler as "Pro Audio", as Windows
-/// recommends for event-driven exclusive streams, so other work cannot delay buffer refills.
-struct MmcssGuard(Option<HANDLE>);
+/// Registers the render thread with the Multimedia Class Scheduler, so other work cannot delay
+/// buffer refills: as "Pro Audio" for event-driven exclusive streams, as Windows recommends.
+pub(super) struct MmcssGuard(Option<HANDLE>);
 
 impl MmcssGuard {
-    fn join_pro_audio() -> Self {
+    pub(super) fn join(task: windows::core::PCWSTR) -> Self {
         use windows::Win32::System::Threading::AvSetMmThreadCharacteristicsW;
         let mut task_index = 0u32;
-        let handle = unsafe {
-            AvSetMmThreadCharacteristicsW(windows::core::w!("Pro Audio"), &mut task_index)
-        };
+        let handle = unsafe { AvSetMmThreadCharacteristicsW(task, &mut task_index) };
         Self(handle.ok())
     }
 }
@@ -1933,7 +1986,7 @@ unsafe fn render_bitperfect_inner(
     stop: &AtomicBool,
 ) -> Result<Exit, BpError> {
     let _prio_guard = super::AudioThreadPriorityGuard::boost();
-    let _mmcss = MmcssGuard::join_pro_audio();
+    let _mmcss = MmcssGuard::join(windows::core::w!("Pro Audio"));
     let com_ok = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
     struct ComGuard(bool);
     impl Drop for ComGuard {
@@ -2694,6 +2747,60 @@ mod tests {
                 .collect::<Vec<_>>(),
             samples[at..at + 64]
         );
+        drop(DecoderQuit(dec));
+        handle.join().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn decoder_goes_on_from_the_same_sample_after_the_stream_broke_off() {
+        use std::io::{Read, Write};
+        let dir = std::env::temp_dir().join(format!("amlight_bp_net_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut seed = 11u64;
+        let samples: Vec<i32> =
+            (0..96_000 * 2 * 2).map(|_| lcg(&mut seed) as i32 & !low_bits_mask(24)).collect();
+        let path = dir.join("net.wav");
+        write_wav(&path, 96_000, 2, 24, &samples);
+        let bytes = std::fs::read(&path).unwrap();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/stream.wav", listener.local_addr().unwrap());
+        let failures = Arc::new(AtomicUsize::new(0));
+        let failed = Arc::clone(&failures);
+        thread::spawn(move || {
+            for conn in listener.incoming() {
+                let Ok(mut sock) = conn else { break };
+                let mut req = [0u8; 2048];
+                let n = sock.read(&mut req).unwrap_or(0);
+                let req = String::from_utf8_lossy(&req[..n]).into_owned();
+                let range = req.split("bytes=").nth(1).and_then(|r| r.lines().next()).unwrap();
+                let (a, b) = range.trim().split_once('-').unwrap();
+                let (a, b): (usize, usize) = (a.parse().unwrap(), b.parse().unwrap());
+                let b = b.min(bytes.len() - 1);
+                // The part in the middle is refused twice.
+                if a > 500_000 && failed.load(Ordering::Acquire) < 2 {
+                    failed.fetch_add(1, Ordering::AcqRel);
+                    continue;
+                }
+                let head = format!(
+                    "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {a}-{b}/{}\r\n\r\n",
+                    bytes.len()
+                );
+                let _ = sock.write_all(head.as_bytes());
+                let _ = sock.write_all(&bytes[a..=b]);
+            }
+        });
+        let src = open_src(&url, &test_stream("wav")).unwrap();
+        let dec: DecShared = Arc::new((Mutex::new(DecState::default()), Condvar::new()));
+        let d2 = dec.clone();
+        let all = samples.len();
+        let handle = thread::spawn(move || run_decoder(src, url, test_stream("wav"), d2, all + 1));
+        assert!(wait_for_audio(&dec, all + 1, || false));
+        let g = lock_dec(&dec);
+        assert_eq!((g.eof, g.error.clone()), (true, None));
+        assert_eq!(failures.load(Ordering::Acquire), 2);
+        assert!(g.queue.iter().eq(samples.iter()));
+        drop(g);
         drop(DecoderQuit(dec));
         handle.join().unwrap();
         let _ = std::fs::remove_dir_all(&dir);

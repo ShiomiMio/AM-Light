@@ -1566,7 +1566,7 @@ impl D2DRenderer {
 
     /// Captures ONLY the floating Liquid Glass horizontal ROI strips (`top_dip` + `bottom_dip`) ONCE per frame
     /// into strip-sized half-resolution offscreen targets (`W × top_px` + `W × bot_px` -> 5x VRAM reduction!)
-    /// and executes ONE batched crystal-clear `GaussianBlur` + `1.26x` vibrancy pass strictly over dirty ROIs.
+    /// and executes ONE batched crystal-clear `GaussianBlur` pass strictly over dirty ROIs.
     pub fn begin_glass_backdrop_snapshot(&mut self, reduce_transparency: bool) {
         self.begin_glass_backdrop_snapshot_strips(reduce_transparency, 118.0, 144.0);
     }
@@ -2131,7 +2131,6 @@ impl D2DRenderer {
             };
             let opt = D2D1_GAUSSIANBLUR_OPTIMIZATION_SPEED.0 as u32;
             let border_mode = D2D1_BORDER_MODE_HARD.0 as u32;
-            let vib_mat = mat5x4_bytes(Self::build_glass_vibrancy_matrix(1.26, 1.03, 0.012));
 
             // Detach upstream/downstream effect inputs BEFORE binding `thblur`/`bhblur`/`blurred_snap`
             // as render targets so D2D1/D3D11 never sees RTV/SRV aliasing.
@@ -2141,9 +2140,6 @@ impl D2DRenderer {
                         e.SetInput(0, None::<&ID2D1Image>, true);
                     }
                     if let Some(ref e) = self.blur_effect {
-                        e.SetInput(0, None::<&ID2D1Image>, true);
-                    }
-                    if let Some(ref e) = self.glass_vibrancy_effect {
                         e.SetInput(0, None::<&ID2D1Image>, true);
                     }
                     if let Some(ref e) = self.glass_bg_scale_effect {
@@ -2157,9 +2153,6 @@ impl D2DRenderer {
                     if let Some(ref e) = self.glass_bot_blur_effect {
                         e.SetInput(0, None::<&ID2D1Image>, true);
                     }
-                    if let Some(ref e) = self.glass_bot_vibrancy_effect {
-                        e.SetInput(0, None::<&ID2D1Image>, true);
-                    }
                     if let Some(ref e) = self.glass_bot_bg_scale_effect {
                         e.SetInput(0, None::<&ID2D1Image>, true);
                     }
@@ -2169,9 +2162,6 @@ impl D2DRenderer {
                     e.SetInput(0, None::<&ID2D1Image>, true);
                 }
                 if let Some(ref e) = self.blur_effect {
-                    e.SetInput(0, None::<&ID2D1Image>, true);
-                }
-                if let Some(ref e) = self.glass_vibrancy_effect {
                     e.SetInput(0, None::<&ID2D1Image>, true);
                 }
                 if let Some(ref e) = self.glass_bg_scale_effect {
@@ -2185,7 +2175,7 @@ impl D2DRenderer {
             let mut did_blur_pass = false;
             if use_strips {
                 // Top strip: single-pass GPU chain `tsnap (already materialized via CopyFromBitmap)
-                // -> 0.5x AffineTransform -> GaussianBlur -> ColorMatrix -> thblur` (zero intermediate RT!)
+                // -> 0.5x AffineTransform -> GaussianBlur -> thblur` (zero intermediate RT!)
                 if draw_top {
                     if let (Some(ref tsnap), Some(ref thblur), Some(ref down), Some(ref blur)) = (
                         &self.glass_top_snap,
@@ -2229,19 +2219,7 @@ impl D2DRenderer {
                                 D2D1_PROPERTY_TYPE_ENUM,
                                 &border_mode.to_le_bytes(),
                             );
-                            let final_top = if let (Some(ref vib), Ok(b_out)) =
-                                (&self.glass_vibrancy_effect, blur.GetOutput())
-                            {
-                                vib.SetInput(0, &b_out, true);
-                                let _ = vib.SetValue(
-                                    D2D1_COLORMATRIX_PROP_COLOR_MATRIX.0 as u32,
-                                    D2D1_PROPERTY_TYPE_BLOB,
-                                    &vib_mat,
-                                );
-                                vib.GetOutput().ok().or(Some(b_out))
-                            } else {
-                                blur.GetOutput().ok()
-                            };
+                            let final_top = blur.GetOutput().ok();
                             if let Some(img) = final_top {
                                 for &(xl, xr) in &top_spans[..top_n] {
                                     let blur_l = ((xl as f32) * sx_to_half - blur_margin_half)
@@ -2274,7 +2252,7 @@ impl D2DRenderer {
                 }
 
                 // Bottom strip: single-pass GPU chain `bsnap -> 0.5x AffineTransform -> GaussianBlur
-                // -> ColorMatrix -> bhblur` using independent effect instances (0 intermediate flush!).
+                // -> bhblur` using independent effect instances (0 intermediate flush!).
                 if draw_bot {
                     let shares_top_eff = self.glass_bot_blur_effect.is_none()
                         || self.glass_bot_downscale_effect.is_none();
@@ -2289,10 +2267,6 @@ impl D2DRenderer {
                         .glass_bot_blur_effect
                         .as_ref()
                         .or(self.blur_effect.as_ref());
-                    let bot_vib_eff = self
-                        .glass_bot_vibrancy_effect
-                        .as_ref()
-                        .or(self.glass_vibrancy_effect.as_ref());
                     if let (Some(ref bsnap), Some(ref bhblur), Some(down), Some(blur)) = (
                         &self.glass_bot_snap,
                         &self.glass_bot_blurred,
@@ -2335,19 +2309,7 @@ impl D2DRenderer {
                                 D2D1_PROPERTY_TYPE_ENUM,
                                 &border_mode.to_le_bytes(),
                             );
-                            let final_bot = if let (Some(vib), Ok(b_out)) =
-                                (bot_vib_eff, blur.GetOutput())
-                            {
-                                vib.SetInput(0, &b_out, true);
-                                let _ = vib.SetValue(
-                                    D2D1_COLORMATRIX_PROP_COLOR_MATRIX.0 as u32,
-                                    D2D1_PROPERTY_TYPE_BLOB,
-                                    &vib_mat,
-                                );
-                                vib.GetOutput().ok().or(Some(b_out))
-                            } else {
-                                blur.GetOutput().ok()
-                            };
+                            let final_bot = blur.GetOutput().ok();
                             if let Some(img) = final_bot {
                                 let (xl, xr) = bot_span;
                                 let blur_l = ((xl as f32) * sx_to_half - blur_margin_half)
@@ -2457,19 +2419,7 @@ impl D2DRenderer {
                         D2D1_PROPERTY_TYPE_ENUM,
                         &border_mode.to_le_bytes(),
                     );
-                    let final_blur = if let (Some(ref vib), Ok(b_out)) =
-                        (&self.glass_vibrancy_effect, blur.GetOutput())
-                    {
-                        vib.SetInput(0, &b_out, true);
-                        let _ = vib.SetValue(
-                            D2D1_COLORMATRIX_PROP_COLOR_MATRIX.0 as u32,
-                            D2D1_PROPERTY_TYPE_BLOB,
-                            &vib_mat,
-                        );
-                        vib.GetOutput().ok().or(Some(b_out))
-                    } else {
-                        blur.GetOutput().ok()
-                    };
+                    let final_blur = blur.GetOutput().ok();
                     if let Some(img) = final_blur {
                         self.bump_stat(|st| st.glass_snapshot_blurs += 1);
                         self.glass_snapshot_write_gen = self.glass_snapshot_write_gen.wrapping_add(1);
@@ -2785,7 +2735,7 @@ impl D2DRenderer {
     /// - Executes 100% in unified `96.0 DPI` physical-pixel space (Input 0, Input 1, AND `dc` DPI
     ///   all match identically -> ZERO HiDPI tear seam or discontinuity on 125%–300% displays!).
     /// - When `begin_glass_backdrop_snapshot` is active, samples the single pre-blurred half-res
-    ///   snapshot with ZERO Gaussian blurs, ZERO ColorMatrix passes, and ZERO flushes — just ONE
+    ///   snapshot with ZERO Gaussian blurs and ZERO flushes — just ONE
     ///   fast `CLSID_D2D1DisplacementMap` pass using our FP16 C2 quintic SDF lens!
     /// - When called outside a batch snapshot (popovers/context menus), captures a tight local
     ///   region in `96.0 DPI` physical pixels with single-pass crystal blur + single-pass lens.
@@ -3472,7 +3422,6 @@ impl D2DRenderer {
                 let sigma_px = ((sigma * 0.22).clamp(3.2, 4.8) * s).clamp(3.2, 16.0);
                 let opt = D2D1_GAUSSIANBLUR_OPTIMIZATION_SPEED.0 as u32;
                 let border_mode = D2D1_BORDER_MODE_HARD.0 as u32;
-                let vib_mat = mat5x4_bytes(Self::build_glass_vibrancy_matrix(1.26, 1.03, 0.012));
 
                 let core_img: Option<ID2D1Image> = if let (
                     Some(ref hblur),
@@ -3495,7 +3444,7 @@ impl D2DRenderer {
                         brd.SetInput(0, None::<&ID2D1Image>, true);
                     }
 
-                    // 1. Single-pass 0.5x crop -> downscale -> GaussianBlur -> vibrancy into `hblur`
+                    // 1. Single-pass 0.5x crop -> downscale -> GaussianBlur into `hblur`
                     // (4x fewer blur pixels, zero intermediate RT!)
                     crop.SetInput(0, cap_bmp, true);
                     let cb = vec4_bytes([0.0, 0.0, cap_w as f32, cap_h as f32]);
@@ -3551,19 +3500,7 @@ impl D2DRenderer {
                             &border_mode.to_le_bytes(),
                         );
                         self.bump_stat(|st| st.glass_snapshot_blurs += 1);
-                        let blurred_half = if let (Some(ref vib), Ok(b_out)) =
-                            (&self.glass_vibrancy_effect, blur.GetOutput())
-                        {
-                            vib.SetInput(0, &b_out, true);
-                            let _ = vib.SetValue(
-                                D2D1_COLORMATRIX_PROP_COLOR_MATRIX.0 as u32,
-                                D2D1_PROPERTY_TYPE_BLOB,
-                                &vib_mat,
-                            );
-                            vib.GetOutput().ok().or(Some(b_out))
-                        } else {
-                            blur.GetOutput().ok()
-                        };
+                        let blurred_half = blur.GetOutput().ok();
                         if let Some(ref b_img) = blurred_half {
                             self.dc.DrawImage(
                                 b_img,
@@ -3631,19 +3568,7 @@ impl D2DRenderer {
                         &border_mode.to_le_bytes(),
                     );
                     self.bump_stat(|st| st.glass_snapshot_blurs += 1);
-                    if let (Some(ref vib), Ok(blur_out)) =
-                        (&self.glass_vibrancy_effect, blur.GetOutput())
-                    {
-                        vib.SetInput(0, &blur_out, true);
-                        let _ = vib.SetValue(
-                            D2D1_COLORMATRIX_PROP_COLOR_MATRIX.0 as u32,
-                            D2D1_PROPERTY_TYPE_BLOB,
-                            &vib_mat,
-                        );
-                        vib.GetOutput().ok().or(Some(blur_out))
-                    } else {
-                        blur.GetOutput().ok()
-                    }
+                    blur.GetOutput().ok()
                 };
                 let Some(core_img) = core_img else {
                     return false;
@@ -5288,9 +5213,6 @@ impl D2DRenderer {
             if let Some(ref blur) = self.sidebar_reflect_blur_effect {
                 blur.SetInput(0, None::<&ID2D1Image>, true);
             }
-            if let Some(ref vib) = self.sidebar_reflect_vibrancy_effect {
-                vib.SetInput(0, None::<&ID2D1Image>, true);
-            }
         }
         if let Some(dbmp) = self.create_sidebar_target_bitmap(down_w, down_h, false) {
             self.sidebar_reflect_down_bmp = Some(dbmp);
@@ -5432,7 +5354,7 @@ impl D2DRenderer {
     /// Cached variant of [`Self::draw_frosted_sidebar_with_right_reflection`].
     /// When `right_content_fp` is `Some(fp)` and matches the previously baked reflection texture
     /// (same right-strip bounds, DPI, theme, render tier, and right-hand content fingerprint),
-    /// skips `flush_dc()`, `CopyFromBitmap`, downsampling, `GaussianBlur`, and `ColorMatrix`,
+    /// skips `flush_dc()`, `CopyFromBitmap`, downsampling, and `GaussianBlur`,
     /// compositing the pre-baked mirrored+masked reflection directly with zero `PushLayer`!
     #[allow(clippy::too_many_arguments)]
     pub fn draw_frosted_sidebar_with_right_reflection_cached(
@@ -5580,7 +5502,7 @@ impl D2DRenderer {
         }
 
         // 1. Sample vertical strip of already-rendered right-hand content adjacent to `sb_rect`
-        //    into a cached downsampled GPU bitmap, then bake blur + vibrancy + horizontal mirror +
+        //    into a cached downsampled GPU bitmap, then bake blur + horizontal mirror +
         //    left-to-right gradient fade into `sidebar_reflect_baked_bmp` (`down_w × down_h`).
         //    When `right_content_fp` matches the cached key, skip ALL GPU capture/blur/flush work!
         let strip_w_dip = if sample_strip_w.is_finite() {
@@ -5686,9 +5608,6 @@ impl D2DRenderer {
                                     .is_ok()
                                 {
                                     blur.SetInput(0, None::<&ID2D1Image>, true);
-                                    if let Some(ref vib) = self.sidebar_reflect_vibrancy_effect {
-                                        vib.SetInput(0, None::<&ID2D1Image>, true);
-                                    }
                                     let mut saved_xf = Matrix3x2::identity();
                                     self.dc.GetTransform(&mut saved_xf);
                                     self.suspend_dirty_clip();
@@ -5700,7 +5619,7 @@ impl D2DRenderer {
                                         bottom: down_h as f32,
                                     };
                                     // Single-pass FP16 GPU effect chain `cap_bmp -> Crop ->
-                                    // 2DAffineTransform(downscale) -> GaussianBlur -> ColorMatrix
+                                    // 2DAffineTransform(downscale) -> GaussianBlur
                                     // -> baked_bmp` (unmasked; full-res smooth mask + TPDF dither
                                     // are applied in FP32 by `HLSL_PS_SIDEBAR_COMPOSITE`).
                                     if let (Some(ref crop), Some(ref down_eff)) =
@@ -5775,31 +5694,7 @@ impl D2DRenderer {
                                         D2D1_PROPERTY_TYPE_ENUM,
                                         &border_mode.to_le_bytes(),
                                     );
-                                    let reflect_img: Option<ID2D1Image> =
-                                        if let Ok(blur_out) = blur.GetOutput() {
-                                            if let Some(ref vib) =
-                                                self.sidebar_reflect_vibrancy_effect
-                                            {
-                                                let (sat, contrast) =
-                                                    if is_light { (1.26, 1.00) } else { (1.38, 1.06) };
-                                                let vmat = mat5x4_bytes(
-                                                    Self::build_glass_vibrancy_matrix(
-                                                        sat, contrast, 0.0,
-                                                    ),
-                                                );
-                                                vib.SetInput(0, &blur_out, true);
-                                                let _ = vib.SetValue(
-                                                    D2D1_COLORMATRIX_PROP_COLOR_MATRIX.0 as u32,
-                                                    D2D1_PROPERTY_TYPE_BLOB,
-                                                    &vmat,
-                                                );
-                                                vib.GetOutput().ok().or(Some(blur_out))
-                                            } else {
-                                                Some(blur_out)
-                                            }
-                                        } else {
-                                            None
-                                        };
+                                    let reflect_img: Option<ID2D1Image> = blur.GetOutput().ok();
 
                                     if let Some(reflect_img) = reflect_img {
                                         self.dc.SetTarget(&baked_bmp);
@@ -6243,9 +6138,6 @@ impl D2DRenderer {
                                     .is_ok()
                                 {
                                     blur.SetInput(0, None::<&ID2D1Image>, true);
-                                    if let Some(ref vib) = self.sidebar_reflect_vibrancy_effect {
-                                        vib.SetInput(0, None::<&ID2D1Image>, true);
-                                    }
                                     let mut saved_xf = Matrix3x2::identity();
                                     self.dc.GetTransform(&mut saved_xf);
                                     self.suspend_dirty_clip();
@@ -6257,7 +6149,7 @@ impl D2DRenderer {
                                         bottom: down_h as f32,
                                     };
                                     // Single-pass FP16 GPU effect chain `cap_bmp -> Crop ->
-                                    // 2DAffineTransform(downscale) -> GaussianBlur -> ColorMatrix -> baked_bmp`
+                                    // 2DAffineTransform(downscale) -> GaussianBlur -> baked_bmp`
                                     if let (Some(ref crop), Some(ref down_eff)) =
                                         (&crop_opt, &down_eff_opt)
                                     {
@@ -6330,34 +6222,7 @@ impl D2DRenderer {
                                         D2D1_PROPERTY_TYPE_ENUM,
                                         &border_mode.to_le_bytes(),
                                     );
-                                    let frost_img: Option<ID2D1Image> =
-                                        if let Ok(blur_out) = blur.GetOutput() {
-                                            if let Some(ref vib) =
-                                                self.sidebar_reflect_vibrancy_effect
-                                            {
-                                                let (sat, contrast) = if is_light {
-                                                    (1.14, 1.00)
-                                                } else {
-                                                    (1.20, 1.03)
-                                                };
-                                                let vmat = mat5x4_bytes(
-                                                    Self::build_glass_vibrancy_matrix(
-                                                        sat, contrast, 0.0,
-                                                    ),
-                                                );
-                                                vib.SetInput(0, &blur_out, true);
-                                                let _ = vib.SetValue(
-                                                    D2D1_COLORMATRIX_PROP_COLOR_MATRIX.0 as u32,
-                                                    D2D1_PROPERTY_TYPE_BLOB,
-                                                    &vmat,
-                                                );
-                                                vib.GetOutput().ok().or(Some(blur_out))
-                                            } else {
-                                                Some(blur_out)
-                                            }
-                                        } else {
-                                            None
-                                        };
+                                    let frost_img: Option<ID2D1Image> = blur.GetOutput().ok();
 
                                     if let Some(frost_img) = frost_img {
                                         self.dc.SetTarget(&baked_bmp);
@@ -6386,9 +6251,6 @@ impl D2DRenderer {
                                     }
 
                                     blur.SetInput(0, None::<&ID2D1Image>, true);
-                                    if let Some(ref vib) = self.sidebar_reflect_vibrancy_effect {
-                                        vib.SetInput(0, None::<&ID2D1Image>, true);
-                                    }
                                     if let Some(ref crop) = crop_opt {
                                         crop.SetInput(0, None::<&ID2D1Image>, true);
                                     }

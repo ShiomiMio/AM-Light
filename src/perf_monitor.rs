@@ -24,7 +24,10 @@ pub const HISTORY_LEN: usize = 120;
 /// Sampler tick cadence (`50 ms` = `20 Hz`).
 pub const SAMPLE_INTERVAL_MS: u64 = 50;
 
+/// Sampling now: the window is open and the screen can be seen.
 static ENABLED: AtomicBool = AtomicBool::new(false);
+static WINDOW_OPEN: AtomicBool = AtomicBool::new(false);
+static SCREEN_HIDDEN: AtomicBool = AtomicBool::new(false);
 static NET_RX_BYTES: AtomicU64 = AtomicU64::new(0);
 static NET_TX_BYTES: AtomicU64 = AtomicU64::new(0);
 static VRAM_CUR_BYTES: AtomicU64 = AtomicU64::new(0);
@@ -211,6 +214,18 @@ pub fn is_enabled() -> bool {
 /// Enables or pauses the 20 Hz AM-Light-only sampler thread. When disabled the thread parks on
 /// a `Condvar` (0% CPU) and closes its PDH query handle.
 pub fn set_enabled(on: bool) {
+    WINDOW_OPEN.store(on, Ordering::Release);
+    apply();
+}
+
+/// Pauses the sampler while the session is locked or its display is off.
+pub fn set_screen_hidden(hidden: bool) {
+    SCREEN_HIDDEN.store(hidden, Ordering::Release);
+    apply();
+}
+
+fn apply() {
+    let on = WINDOW_OPEN.load(Ordering::Acquire) && !SCREEN_HIDDEN.load(Ordering::Acquire);
     let was = ENABLED.swap(on, Ordering::AcqRel);
     if on && !SAMPLER_STARTED.swap(true, Ordering::AcqRel) {
         let _ = thread::Builder::new()
@@ -368,6 +383,10 @@ fn sampler_thread_loop() {
     loop {
         wait_until_enabled();
 
+        // The curve would run on from where it was when the window was last closed.
+        if let Ok(mut h) = HISTORY.lock() {
+            h.len = 0;
+        }
         let _ = take_frame_bucket();
         let mut prev_net_rx = NET_RX_BYTES.load(Ordering::Relaxed);
         let mut prev_net_tx = NET_TX_BYTES.load(Ordering::Relaxed);
