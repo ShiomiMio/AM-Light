@@ -47,7 +47,9 @@ mod bitperfect;
 mod declick;
 mod decode_ahead;
 mod handover;
+mod mf_reader;
 mod stream_address;
+use decode_ahead::DecodeAhead;
 pub use handover::set_next_song_callback;
 pub use stream_address::set_stream_renew_callback;
 use stream_address::{is_refused_status, RangeProxyConfig, StreamAddress};
@@ -8051,61 +8053,10 @@ unsafe fn open_wasapi_render_session(
     })
 }
 
-enum AudioSourceReader {
-    MediaFoundation(IMFSourceReader),
-    BuiltIn(decode_ahead::DecodeAhead),
-}
-
-impl AudioSourceReader {
-    #[inline]
-    fn is_builtin(&self) -> bool {
-        matches!(self, Self::BuiltIn(_))
-    }
-
-    #[inline]
-    fn src_ch_positions(&self) -> &[u32] {
-        match self {
-            Self::BuiltIn(ahead) => ahead.ch_positions(),
-            Self::MediaFoundation(_) => &[],
-        }
-    }
-
-    /// Whether the next read returns at once. Always for Media Foundation, which cannot tell.
-    fn is_ready(&self) -> bool {
-        match self {
-            Self::BuiltIn(ahead) => ahead.is_ready(),
-            Self::MediaFoundation(_) => true,
-        }
-    }
-
-    /// `None` when the wait for audio was given up because it is no longer `wanted`.
-    fn read_builtin_f32(
-        &mut self,
-        out: &mut Vec<f32>,
-        wanted: impl Fn() -> bool,
-    ) -> Option<Result<crate::ogg_decoder::OggReadChunk, String>> {
-        match self {
-            Self::BuiltIn(ahead) => ahead.read(out, wanted),
-            Self::MediaFoundation(_) => unreachable!(),
-        }
-    }
-
-    unsafe fn seek_to(&mut self, clamped_sec: f64) -> Result<(), String> {
-        match self {
-            Self::MediaFoundation(reader) => {
-                let ticks = (clamped_sec * TICKS_PER_SEC).round() as i64;
-                let pv = make_i64_propvariant(ticks);
-                reader
-                    .SetCurrentPosition(&GUID_NULL, &pv)
-                    .map_err(|e| e.to_string())
-            }
-            Self::BuiltIn(ahead) => ahead.seek_to(clamped_sec),
-        }
-    }
-}
-
 struct OpenedMfReader {
-    reader: AudioSourceReader,
+    reader: DecodeAhead,
+    /// Media Foundation can land far from where it was sent to.
+    seeks_may_drift: bool,
     src_sr: u32,
     src_ch: usize,
     /// Speaker of each decoded channel (WAVE channel mask bits), empty when unknown.
@@ -8156,7 +8107,8 @@ fn open_builtin_ogg_reader(
     let native_bps = ogg.native_bps;
     let file_dur_sec = ogg.file_dur_sec;
     Ok(OpenedMfReader {
-        reader: AudioSourceReader::BuiltIn(decode_ahead::DecodeAhead::new(ogg)?),
+        reader: DecodeAhead::new(ogg)?,
+        seeks_may_drift: false,
         src_sr,
         src_ch,
         ch_positions,
@@ -8185,9 +8137,8 @@ fn open_builtin_wav_reader(
     let native_bps = wav.native_bps;
     let file_dur_sec = wav.file_dur_sec;
     Ok(OpenedMfReader {
-        reader: AudioSourceReader::BuiltIn(
-            decode_ahead::DecodeAhead::new(wav).map_err(crate::wav_decoder::WavOpenError::Failed)?,
-        ),
+        reader: DecodeAhead::new(wav).map_err(crate::wav_decoder::WavOpenError::Failed)?,
+        seeks_may_drift: false,
         src_sr,
         src_ch,
         ch_positions,
@@ -8335,7 +8286,14 @@ unsafe fn open_mf_source_reader(
     }
 
     Ok(OpenedMfReader {
-        reader: AudioSourceReader::MediaFoundation(reader),
+        reader: DecodeAhead::new(mf_reader::MfPcmReader::new(
+            reader,
+            (src_sr, src_ch),
+            ch_positions.clone(),
+            source_url_or_path,
+            stream,
+        ))?,
+        seeks_may_drift: true,
         src_sr,
         src_ch,
         ch_positions,
@@ -8724,6 +8682,7 @@ fn render_audio_source_pass(
 
         let opened = open_mf_source_reader(source_url_or_path, stream)?;
         let mut reader = opened.reader;
+        let seeks_may_drift = opened.seeks_may_drift;
         let mut src_ch = opened.src_ch;
         let mut src_sr = opened.src_sr;
         let mut downmix = StereoDownmix::new(src_ch, &opened.ch_positions);
@@ -8834,7 +8793,7 @@ fn render_audio_source_pass(
         // Decoded stereo f32 ring buffer at `src_sr`
         let mut pcm_stereo: VecDeque<[f32; 2]> = VecDeque::with_capacity(src_sr as usize);
         let mut tempo_ola = AudioTempoOla::new();
-        let mut ogg_pcm_buf: Vec<f32> = Vec::new();
+        let mut read_buf: Vec<f32> = Vec::new();
         let mut eof = false;
         let mut played_src_frames: f64 = 0.0;
         let mut last_state_sync = Instant::now();
@@ -8939,7 +8898,8 @@ fn render_audio_source_pass(
                     resampler.reset();
                     played_src_frames = 0.0;
                     seek_base_sec = clamped_target;
-                    let allow_reopen_retry = !is_http_media_url(Path::new(source_url_or_path));
+                    let allow_reopen_retry =
+                        seeks_may_drift && !is_http_media_url(Path::new(source_url_or_path));
                     pending_seek_align = Some((clamped_target, allow_reopen_retry, 0));
                     align_keeps_clock = false;
                     read_recovery = ReadRecovery::default();
@@ -9265,11 +9225,7 @@ fn render_audio_source_pass(
             //    buffer (`urgent_min`), skip synchronous decoding here, top up WASAPI first, and
             //    refill up to `refill_target` (0.50s) right after `ReleaseBuffer` while the 100ms
             //    hardware ring is full! Also break immediately if Pause/Seek arrives mid-refill.
-            const MAX_CONSECUTIVE_EMPTY_READS: usize = 32;
-            const MAX_CONSECUTIVE_STREAM_TICKS: usize = 256;
             const MAX_SEEK_PREROLL_SAMPLES: usize = 2048;
-            let mut empty_reads = 0usize;
-            let mut consecutive_stream_ticks = 0usize;
             let cur_rate = get_playback_rate();
             let rate_active = (cur_rate - 1.0).abs() >= 0.01;
             if !rate_active && tempo_ola.active {
@@ -9316,209 +9272,18 @@ fn render_audio_source_pass(
                 {
                     break;
                 }
-                if reader.is_builtin() {
-                    let before_len = pcm_stereo.len();
-                    let read_started = Instant::now();
-                    let ogg_res = match read_ahead_err.take() {
-                        Some(e) => Some(Err(e)),
-                        None => reader.read_builtin_f32(&mut ogg_pcm_buf, || {
-                            !stop.load(Ordering::Acquire)
-                                && PLAY_SESSION_GEN.load(Ordering::Acquire) == gen
-                                && (need_initial_paused_preroll
-                                    || !NATIVE_PAUSED.load(Ordering::Acquire))
-                                && !PENDING_SEEK_ARMED.load(Ordering::Acquire)
-                        }),
-                    };
-                    if !refill_stall_marked
-                        && client_running
-                        && !need_initial_paused_preroll
-                        && !NATIVE_PAUSED.load(Ordering::Acquire)
-                        && (read_started.elapsed() > Duration::from_millis(350)
-                            || refill_started_at.elapsed() > Duration::from_millis(350))
-                    {
-                        refill_stall_marked = true;
-                        mark_live_audio_clock_uncalibrated(gen);
-                        need_resume_wake = true;
-                    }
-                    let Some(ogg_res) = ogg_res else {
-                        // The checks above say why.
-                        continue;
-                    };
-                    match ogg_res {
-                        Ok(crate::ogg_decoder::OggReadChunk::EndOfStream) => {
-                            eof = true;
-                            break;
-                        }
-                        Ok(crate::ogg_decoder::OggReadChunk::FormatChanged {
-                            src_sr: new_sr,
-                            src_ch: new_ch,
-                        }) => {
-                            if new_sr != src_sr || new_ch != src_ch {
-                                let cur_padding = wasapi
-                                    .as_ref()
-                                    .and_then(|s| s.client.GetCurrentPadding().ok())
-                                    .unwrap_or(0);
-                                seek_base_sec = compute_audible_position_sec(
-                                    seek_base_sec,
-                                    played_src_frames,
-                                    cur_padding,
-                                    step_src_per_out,
-                                    src_sr,
-                                );
-                                played_src_frames = 0.0;
-                                pcm_stereo.clear();
-                                resampler.reset();
-                                src_sr = new_sr;
-                                src_ch = new_ch;
-                                if let Some(ref s) = wasapi {
-                                    step_src_per_out = (src_sr as f64) / (s.out_sr as f64);
-                                    resampler.reconfigure(src_sr, s.out_sr);
-                                }
-                                force_rebind = true;
-                                break;
-                            }
-                            continue;
-                        }
-                        Ok(crate::ogg_decoder::OggReadChunk::Data {
-                            frames,
-                            src_sr: buf_sr,
-                            src_ch: buf_ch,
-                            sample_start_sec,
-                        }) => {
-                            if buf_sr != src_sr || buf_ch != src_ch {
-                                src_sr = buf_sr;
-                                src_ch = buf_ch;
-                                if let Some(ref s) = wasapi {
-                                    step_src_per_out = (src_sr as f64) / (s.out_sr as f64);
-                                    resampler.reconfigure(src_sr, s.out_sr);
-                                }
-                                force_rebind = true;
-                            }
-                            let mut start_frame = 0usize;
-                            let mut discarded_preroll = false;
-                            let clock_before =
-                                (seek_base_sec, audible_onset_base_sec, played_src_frames);
-                            if let Some((target_sec, _allow_reopen, discarded_cnt)) =
-                                pending_seek_align
-                            {
-                                match plan_seek_sample_alignment(
-                                    target_sec,
-                                    sample_start_sec,
-                                    frames,
-                                    src_sr,
-                                ) {
-                                    SeekSampleAlignAction::DiscardEntireSample
-                                        if discarded_cnt < MAX_SEEK_PREROLL_SAMPLES =>
-                                    {
-                                        pending_seek_align =
-                                            Some((target_sec, false, discarded_cnt + 1));
-                                        discarded_preroll = true;
-                                    }
-                                    SeekSampleAlignAction::TrimAndAnchor {
-                                        skip_frames,
-                                        actual_start_sec,
-                                    } => {
-                                        start_frame = skip_frames;
-                                        seek_base_sec = actual_start_sec;
-                                        audible_onset_base_sec = actual_start_sec;
-                                        played_src_frames = 0.0;
-                                        pending_seek_align = None;
-                                    }
-                                    SeekSampleAlignAction::AnchorDirectly { actual_start_sec } => {
-                                        seek_base_sec = actual_start_sec;
-                                        audible_onset_base_sec = actual_start_sec;
-                                        played_src_frames = 0.0;
-                                        pending_seek_align = None;
-                                    }
-                                    SeekSampleAlignAction::DiscardEntireSample => {
-                                        seek_base_sec = sample_start_sec.max(0.0);
-                                        audible_onset_base_sec = seek_base_sec;
-                                        played_src_frames = 0.0;
-                                        pending_seek_align = None;
-                                    }
-                                }
-                            }
-                            if align_keeps_clock && pending_seek_align.is_none() {
-                                (seek_base_sec, audible_onset_base_sec, played_src_frames) =
-                                    clock_before;
-                                align_keeps_clock = false;
-                            }
-                            if discarded_preroll {
-                                empty_reads = 0;
-                                consecutive_stream_ticks = 0;
-                                continue;
-                            }
-                            if !first_audio_pts_captured && frames > start_frame {
-                                record_first_audio_pts(gen, sample_start_sec.max(0.0));
-                                first_audio_pts_captured = true;
-                            }
-                            if downmix.channels != src_ch {
-                                downmix = StereoDownmix::new(src_ch, reader.src_ch_positions());
-                            }
-                            for f in start_frame..frames {
-                                let Some(lr) =
-                                    stereo_frame(&ogg_pcm_buf, f * src_ch, src_ch, &downmix)
-                                else {
-                                    break;
-                                };
-                                pcm_stereo.push_back(lr);
-                            }
-                            if pcm_stereo.len() > before_len {
-                                empty_reads = 0;
-                                consecutive_stream_ticks = 0;
-                                if force_rebind {
-                                    break;
-                                }
-                            }
-                            continue;
-                        }
-                        Err(err_str) => {
-                            if stop.load(Ordering::Acquire)
-                                || PLAY_SESSION_GEN.load(Ordering::Acquire) != gen
-                            {
-                                break;
-                            }
-                            if read_recovery.allow(Instant::now()) {
-                                mark_live_audio_clock_uncalibrated(gen);
-                                need_resume_wake = true;
-                                let at = match pending_seek_align {
-                                    Some((target, ..)) => target,
-                                    None => {
-                                        align_keeps_clock = true;
-                                        seek_base_sec
-                                            + (played_src_frames + pcm_stereo.len() as f64)
-                                                / f64::from(src_sr.max(1))
-                                    }
-                                };
-                                reader = reopen_reader_at(source_url_or_path, stream, at)
-                                    .map_err(|e| {
-                                        format!("OGG 音频流读取中断且恢复失败: {err_str} ({e})")
-                                    })?
-                                    .reader;
-                                pending_seek_align = Some((at, false, 0));
-                                empty_reads = 0;
-                                continue;
-                            }
-                            return Err(err_str.into());
-                        }
-                    }
-                }
-                let mf_reader = match reader {
-                    AudioSourceReader::MediaFoundation(ref r) => r,
-                    AudioSourceReader::BuiltIn(_) => unreachable!(),
-                };
-                let mut flags = 0u32;
-                let mut sample_ts_100ns: i64 = -1;
-                let mut sample_opt = None;
+                let before_len = pcm_stereo.len();
                 let read_started = Instant::now();
-                let read_res = mf_reader.ReadSample(
-                    MF_SOURCE_READER_FIRST_AUDIO_STREAM.0 as u32,
-                    0,
-                    None,
-                    Some(&mut flags),
-                    Some(&mut sample_ts_100ns),
-                    Some(&mut sample_opt),
-                );
+                let read_res = match read_ahead_err.take() {
+                    Some(e) => Some(Err(e)),
+                    None => reader.read(&mut read_buf, || {
+                        !stop.load(Ordering::Acquire)
+                            && PLAY_SESSION_GEN.load(Ordering::Acquire) == gen
+                            && (need_initial_paused_preroll
+                                || !NATIVE_PAUSED.load(Ordering::Acquire))
+                            && !PENDING_SEEK_ARMED.load(Ordering::Acquire)
+                    }),
+                };
                 if !refill_stall_marked
                     && client_running
                     && !need_initial_paused_preroll
@@ -9530,139 +9295,36 @@ fn render_audio_source_pass(
                     mark_live_audio_clock_uncalibrated(gen);
                     need_resume_wake = true;
                 }
-                let fatal_read_err: Option<(u32, String)> = match read_res {
-                    Err(e) => {
-                        if stop.load(Ordering::Acquire)
-                            || PLAY_SESSION_GEN.load(Ordering::Acquire) != gen
-                        {
-                            break;
-                        }
-                        Some((e.code().0 as u32, e.to_string()))
-                    }
-                    Ok(()) => match classify_mf_read_flags(flags) {
-                        MfReadFlagAction::Error => {
-                            Some((0, "MF_SOURCE_READERF_ERROR".to_string()))
-                        }
-                        MfReadFlagAction::EndOfStream => {
-                            eof = true;
-                            break;
-                        }
-                        MfReadFlagAction::MediaTypeChanged => {
-                            let mut re_out_type = mf_reader
-                                .GetCurrentMediaType(MF_SOURCE_READER_FIRST_AUDIO_STREAM.0 as u32)
-                                .ok();
-                            if let Some(ref cur_ty) = re_out_type {
-                                if cur_ty.GetGUID(&MF_MT_SUBTYPE).ok() != Some(MFAudioFormat_Float)
-                                {
-                                    if let Ok(req_ty) = MFCreateMediaType() {
-                                        let _ = req_ty.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Audio);
-                                        let _ = req_ty.SetGUID(&MF_MT_SUBTYPE, &MFAudioFormat_Float);
-                                        if mf_reader
-                                            .SetCurrentMediaType(
-                                                MF_SOURCE_READER_FIRST_AUDIO_STREAM.0 as u32,
-                                                None,
-                                                &req_ty,
-                                            )
-                                            .is_ok()
-                                        {
-                                            re_out_type = mf_reader
-                                                .GetCurrentMediaType(
-                                                    MF_SOURCE_READER_FIRST_AUDIO_STREAM.0 as u32,
-                                                )
-                                                .ok();
-                                        }
-                                    }
-                                }
-                            }
-                            if let Some(ref cur_ty) = re_out_type {
-                                let new_ch = cur_ty
-                                    .GetUINT32(&MF_MT_AUDIO_NUM_CHANNELS)
-                                    .unwrap_or(src_ch as u32)
-                                    .max(1) as usize;
-                                let new_sr = cur_ty
-                                    .GetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND)
-                                    .unwrap_or(src_sr)
-                                    .max(8000);
-                                if new_sr != src_sr || new_ch != src_ch {
-                                    let cur_padding = wasapi
-                                        .as_ref()
-                                        .and_then(|s| s.client.GetCurrentPadding().ok())
-                                        .unwrap_or(0);
-                                    seek_base_sec = compute_audible_position_sec(
-                                        seek_base_sec,
-                                        played_src_frames,
-                                        cur_padding,
-                                        step_src_per_out,
-                                        src_sr,
-                                    );
-                                    played_src_frames = 0.0;
-                                    pcm_stereo.clear();
-                                    resampler.reset();
-                                    src_sr = new_sr;
-                                    src_ch = new_ch;
-                                    if let Some(ref s) = wasapi {
-                                        step_src_per_out = (src_sr as f64) / (s.out_sr as f64);
-                                        resampler.reconfigure(src_sr, s.out_sr);
-                                    }
-                                    force_rebind = true;
-                                }
-                            }
-                            if sample_opt.is_none() {
-                                if force_rebind {
-                                    break;
-                                }
-                                continue;
-                            }
-                            None
-                        }
-                        MfReadFlagAction::StreamTick => {
-                            if sample_opt.is_none() {
-                                consecutive_stream_ticks += 1;
-                                if consecutive_stream_ticks >= MAX_CONSECUTIVE_STREAM_TICKS {
-                                    return Err(
-                                        "音频流持续空帧（STREAMTICK），已中止当前解码"
-                                            .to_string()
-                                            .into(),
-                                    );
-                                }
-                                continue;
-                            }
-                            None
-                        }
-                        MfReadFlagAction::Data => None,
-                    },
+                let Some(read_res) = read_res else {
+                    // The checks above say why.
+                    continue;
                 };
-
-                if let Some((hr_u32, err_str)) = fatal_read_err {
-                    if read_recovery.allow(Instant::now()) {
-                        mark_live_audio_clock_uncalibrated(gen);
-                        need_resume_wake = true;
-                        let at = match pending_seek_align {
-                            Some((target, ..)) => target,
-                            None => {
-                                align_keeps_clock = true;
-                                seek_base_sec
-                                    + (played_src_frames + pcm_stereo.len() as f64)
-                                        / f64::from(src_sr.max(1))
-                            }
-                        };
-                        crate::logger::warn(
-                            "native_player",
-                            &format!(
-                                "MF ReadSample error ({err_str}) at {at:.2}s; attempting clean reader recovery"
-                            ),
-                        );
-                        let reopened = reopen_reader_at(source_url_or_path, stream, at)
-                            .map_err(|e| format!("音频流读取中断且恢复失败: {err_str} ({e})"))?;
-                        reader = reopened.reader;
-                        pending_seek_align = Some((at, false, 0));
-                        if reopened.src_sr != src_sr || reopened.src_ch != src_ch {
-                            seek_base_sec = at;
-                            align_keeps_clock = false;
+                match read_res {
+                    Ok(crate::ogg_decoder::OggReadChunk::EndOfStream) => {
+                        eof = true;
+                        break;
+                    }
+                    Ok(crate::ogg_decoder::OggReadChunk::FormatChanged {
+                        src_sr: new_sr,
+                        src_ch: new_ch,
+                    }) => {
+                        if new_sr != src_sr || new_ch != src_ch {
+                            let cur_padding = wasapi
+                                .as_ref()
+                                .and_then(|s| s.client.GetCurrentPadding().ok())
+                                .unwrap_or(0);
+                            seek_base_sec = compute_audible_position_sec(
+                                seek_base_sec,
+                                played_src_frames,
+                                cur_padding,
+                                step_src_per_out,
+                                src_sr,
+                            );
                             played_src_frames = 0.0;
                             pcm_stereo.clear();
-                            src_sr = reopened.src_sr;
-                            src_ch = reopened.src_ch;
+                            resampler.reset();
+                            src_sr = new_sr;
+                            src_ch = new_ch;
                             if let Some(ref s) = wasapi {
                                 step_src_per_out = (src_sr as f64) / (s.out_sr as f64);
                                 resampler.reconfigure(src_sr, s.out_sr);
@@ -9670,173 +9332,165 @@ fn render_audio_source_pass(
                             force_rebind = true;
                             break;
                         }
-                        empty_reads = 0;
-                        consecutive_stream_ticks = 0;
                         continue;
                     }
-                    return Err(format_mf_decode_error(
-                        source_url_or_path,
-                        stream,
-                        hr_u32,
-                        "音频流读取中断",
-                        &err_str,
-                    )
-                    .into());
-                }
-
-                let before_len = pcm_stereo.len();
-                let Some(sample) = sample_opt else {
-                    empty_reads += 1;
-                    if empty_reads >= MAX_CONSECUTIVE_EMPTY_READS {
-                        return Err("音频流解码无进展，已中止当前解码以避免卡死".to_string().into());
-                    }
-                    continue;
-                };
-                let Ok(buf) = sample.ConvertToContiguousBuffer() else {
-                    empty_reads += 1;
-                    if empty_reads >= MAX_CONSECUTIVE_EMPTY_READS {
-                        return Err("音频流解码无进展，已中止当前解码以避免卡死".to_string().into());
-                    }
-                    continue;
-                };
-                let mut ptr: *mut u8 = std::ptr::null_mut();
-                let mut cur_len = 0u32;
-                let mut discarded_preroll = false;
-                let mut reopened_for_seek_drift = false;
-                if buf.Lock(&mut ptr, None, Some(&mut cur_len)).is_ok() && !ptr.is_null() {
-                    let floats = std::slice::from_raw_parts(ptr as *const f32, cur_len as usize / 4);
-                    let frames = floats.len() / src_ch;
-                    let mut start_frame = 0usize;
-
-                    let clock_before =
-                        (seek_base_sec, audible_onset_base_sec, played_src_frames);
-                    if let Some((target_sec, allow_reopen_retry, discarded_cnt)) =
-                        pending_seek_align
-                    {
-                        let sample_start_sec = if sample_ts_100ns >= 0 {
-                            (sample_ts_100ns as f64) / TICKS_PER_SEC
-                        } else {
-                            -1.0
-                        };
-                        if allow_reopen_retry
-                            && sample_start_sec >= 0.0
-                            && (sample_start_sec - target_sec).abs() > 0.75
-                        {
-                            // Mid-track MF seek landed far from requested target on a local file:
-                            // reopen a fresh reader once (just like start-of-track seek) before trimming!
-                            let _ = buf.Unlock();
-                            if let Ok(mut reopened) =
-                                open_mf_source_reader(source_url_or_path, stream)
-                            {
-                                if reopened.reader.seek_to(target_sec).is_ok() {
-                                    if reopened.src_sr != src_sr || reopened.src_ch != src_ch {
-                                        src_sr = reopened.src_sr;
-                                        src_ch = reopened.src_ch;
-                                        if let Some(ref s) = wasapi {
-                                            step_src_per_out = (src_sr as f64) / (s.out_sr as f64);
-                                            resampler.reconfigure(src_sr, s.out_sr);
-                                        }
-                                        force_rebind = true;
-                                    }
-                                    reader = reopened.reader;
-                                    pending_seek_align = Some((target_sec, false, 0));
-                                    reopened_for_seek_drift = true;
-                                } else {
-                                    pending_seek_align = Some((target_sec, false, discarded_cnt));
-                                }
-                            } else {
-                                pending_seek_align = Some((target_sec, false, discarded_cnt));
+                    Ok(crate::ogg_decoder::OggReadChunk::Data {
+                        frames,
+                        src_sr: buf_sr,
+                        src_ch: buf_ch,
+                        sample_start_sec,
+                    }) => {
+                        if buf_sr != src_sr || buf_ch != src_ch {
+                            src_sr = buf_sr;
+                            src_ch = buf_ch;
+                            if let Some(ref s) = wasapi {
+                                step_src_per_out = (src_sr as f64) / (s.out_sr as f64);
+                                resampler.reconfigure(src_sr, s.out_sr);
                             }
-                            if reopened_for_seek_drift {
-                                empty_reads = 0;
-                                consecutive_stream_ticks = 0;
+                            force_rebind = true;
+                        }
+                        let mut start_frame = 0usize;
+                        let mut discarded_preroll = false;
+                        let clock_before =
+                            (seek_base_sec, audible_onset_base_sec, played_src_frames);
+                        if let Some((target_sec, allow_reopen_retry, discarded_cnt)) =
+                            pending_seek_align
+                        {
+                            if allow_reopen_retry
+                                && sample_start_sec >= 0.0
+                                && (sample_start_sec - target_sec).abs() > 0.75
+                            {
+                                // Mid-track MF seek landed far from the requested target on a local
+                                // file: reopen a fresh reader once before trimming.
+                                pending_seek_align = Some((target_sec, false, 0));
+                                if let Ok(mut reopened) =
+                                    open_mf_source_reader(source_url_or_path, stream)
+                                {
+                                    if reopened.reader.seek_to(target_sec).is_ok() {
+                                        if reopened.src_sr != src_sr || reopened.src_ch != src_ch {
+                                            src_sr = reopened.src_sr;
+                                            src_ch = reopened.src_ch;
+                                            if let Some(ref s) = wasapi {
+                                                step_src_per_out =
+                                                    (src_sr as f64) / (s.out_sr as f64);
+                                                resampler.reconfigure(src_sr, s.out_sr);
+                                            }
+                                            force_rebind = true;
+                                        }
+                                        reader = reopened.reader;
+                                    }
+                                }
                                 continue;
                             }
-                            // Re-lock not needed since we'll fall back on next read
-                            empty_reads = 0;
+                            match plan_seek_sample_alignment(
+                                target_sec,
+                                sample_start_sec,
+                                frames,
+                                src_sr,
+                            ) {
+                                SeekSampleAlignAction::DiscardEntireSample
+                                    if discarded_cnt < MAX_SEEK_PREROLL_SAMPLES =>
+                                {
+                                    pending_seek_align =
+                                        Some((target_sec, false, discarded_cnt + 1));
+                                    discarded_preroll = true;
+                                }
+                                SeekSampleAlignAction::TrimAndAnchor {
+                                    skip_frames,
+                                    actual_start_sec,
+                                } => {
+                                    start_frame = skip_frames;
+                                    seek_base_sec = actual_start_sec;
+                                    audible_onset_base_sec = actual_start_sec;
+                                    played_src_frames = 0.0;
+                                    pending_seek_align = None;
+                                }
+                                SeekSampleAlignAction::AnchorDirectly { actual_start_sec } => {
+                                    seek_base_sec = actual_start_sec;
+                                    audible_onset_base_sec = actual_start_sec;
+                                    played_src_frames = 0.0;
+                                    pending_seek_align = None;
+                                }
+                                SeekSampleAlignAction::DiscardEntireSample => {
+                                    seek_base_sec = sample_start_sec.max(0.0);
+                                    audible_onset_base_sec = seek_base_sec;
+                                    played_src_frames = 0.0;
+                                    pending_seek_align = None;
+                                }
+                            }
+                        }
+                        if align_keeps_clock && pending_seek_align.is_none() {
+                            (seek_base_sec, audible_onset_base_sec, played_src_frames) =
+                                clock_before;
+                            align_keeps_clock = false;
+                        }
+                        if discarded_preroll {
                             continue;
                         }
-
-                        match plan_seek_sample_alignment(
-                            target_sec,
-                            sample_start_sec,
-                            frames,
-                            src_sr,
-                        ) {
-                            SeekSampleAlignAction::DiscardEntireSample
-                                if discarded_cnt < MAX_SEEK_PREROLL_SAMPLES =>
-                            {
-                                pending_seek_align =
-                                    Some((target_sec, false, discarded_cnt + 1));
-                                discarded_preroll = true;
-                            }
-                            SeekSampleAlignAction::TrimAndAnchor {
-                                skip_frames,
-                                actual_start_sec,
-                            } => {
-                                start_frame = skip_frames;
-                                seek_base_sec = actual_start_sec;
-                                audible_onset_base_sec = actual_start_sec;
-                                played_src_frames = 0.0;
-                                pending_seek_align = None;
-                            }
-                            SeekSampleAlignAction::AnchorDirectly { actual_start_sec } => {
-                                seek_base_sec = actual_start_sec;
-                                audible_onset_base_sec = actual_start_sec;
-                                played_src_frames = 0.0;
-                                pending_seek_align = None;
-                            }
-                            SeekSampleAlignAction::DiscardEntireSample => {
-                                seek_base_sec = sample_start_sec.max(0.0);
-                                audible_onset_base_sec = seek_base_sec;
-                                played_src_frames = 0.0;
-                                pending_seek_align = None;
-                            }
-                        }
-                    }
-
-                    if align_keeps_clock && pending_seek_align.is_none() {
-                        (seek_base_sec, audible_onset_base_sec, played_src_frames) = clock_before;
-                        align_keeps_clock = false;
-                    }
-                    if !discarded_preroll {
                         if !first_audio_pts_captured && frames > start_frame {
-                            let first_pts = if sample_ts_100ns >= 0 {
-                                (sample_ts_100ns as f64) / TICKS_PER_SEC
-                            } else {
-                                0.0
-                            };
-                            record_first_audio_pts(gen, first_pts);
+                            record_first_audio_pts(gen, sample_start_sec.max(0.0));
                             first_audio_pts_captured = true;
                         }
                         if downmix.channels != src_ch {
-                            downmix = StereoDownmix::new(src_ch, &[]);
+                            downmix = StereoDownmix::new(src_ch, reader.ch_positions());
                         }
                         for f in start_frame..frames {
-                            let Some(lr) = stereo_frame(floats, f * src_ch, src_ch, &downmix)
+                            let Some(lr) =
+                                stereo_frame(&read_buf, f * src_ch, src_ch, &downmix)
                             else {
                                 break;
                             };
                             pcm_stereo.push_back(lr);
                         }
+                        if force_rebind && pcm_stereo.len() > before_len {
+                            break;
+                        }
                     }
-                    let _ = buf.Unlock();
-                }
-                if discarded_preroll {
-                    empty_reads = 0;
-                    consecutive_stream_ticks = 0;
-                    continue;
-                }
-                if pcm_stereo.len() > before_len {
-                    empty_reads = 0;
-                    consecutive_stream_ticks = 0;
-                    if force_rebind {
-                        break;
-                    }
-                } else {
-                    empty_reads += 1;
-                    if empty_reads >= MAX_CONSECUTIVE_EMPTY_READS {
-                        return Err("音频流解码无进展，已中止当前解码以避免卡死".to_string().into());
+                    Err(err_str) => {
+                        if stop.load(Ordering::Acquire)
+                            || PLAY_SESSION_GEN.load(Ordering::Acquire) != gen
+                        {
+                            break;
+                        }
+                        if read_recovery.allow(Instant::now()) {
+                            mark_live_audio_clock_uncalibrated(gen);
+                            need_resume_wake = true;
+                            let at = match pending_seek_align {
+                                Some((target, ..)) => target,
+                                None => {
+                                    align_keeps_clock = true;
+                                    seek_base_sec
+                                        + (played_src_frames + pcm_stereo.len() as f64)
+                                            / f64::from(src_sr.max(1))
+                                }
+                            };
+                            crate::logger::warn(
+                                "native_player",
+                                &format!("{err_str} at {at:.2}s; reopening the source"),
+                            );
+                            let reopened = reopen_reader_at(source_url_or_path, stream, at)
+                                .map_err(|e| {
+                                    format!("音频流读取中断且恢复失败: {err_str} ({e})")
+                                })?;
+                            reader = reopened.reader;
+                            pending_seek_align = Some((at, false, 0));
+                            if reopened.src_sr != src_sr || reopened.src_ch != src_ch {
+                                seek_base_sec = at;
+                                align_keeps_clock = false;
+                                played_src_frames = 0.0;
+                                pcm_stereo.clear();
+                                src_sr = reopened.src_sr;
+                                src_ch = reopened.src_ch;
+                                if let Some(ref s) = wasapi {
+                                    step_src_per_out = (src_sr as f64) / (s.out_sr as f64);
+                                    resampler.reconfigure(src_sr, s.out_sr);
+                                }
+                                force_rebind = true;
+                                break;
+                            }
+                            continue;
+                        }
+                        return Err(err_str.into());
                     }
                 }
             }
@@ -10073,103 +9727,101 @@ fn render_audio_source_pass(
                     && pending_seek_align.is_none()
                     && read_ahead_err.is_none()
                 {
-                    if reader.is_builtin() {
-                        for _ in 0..4 {
-                            if pcm_stereo.len() >= refill_target
-                                || stop.load(Ordering::Acquire)
-                                || PLAY_SESSION_GEN.load(Ordering::Acquire) != gen
-                                || NATIVE_PAUSED.load(Ordering::Acquire)
-                                || PENDING_SEEK_ARMED.load(Ordering::Acquire)
-                            {
-                                break;
-                            }
-                            // Whatever is not there yet is waited for below, with the device.
-                            let Some(chunk) = reader.read_builtin_f32(&mut ogg_pcm_buf, || false)
-                            else {
-                                break;
-                            };
-                            match chunk {
-                                Ok(crate::ogg_decoder::OggReadChunk::EndOfStream) => {
-                                    eof = true;
-                                    break;
-                                }
-                                Ok(crate::ogg_decoder::OggReadChunk::Data {
-                                    frames,
-                                    src_sr: buf_sr,
-                                    src_ch: buf_ch,
-                                    ..
-                                }) => {
-                                    if buf_sr != src_sr || buf_ch != src_ch {
-                                        src_sr = buf_sr;
-                                        src_ch = buf_ch;
-                                        step_src_per_out = (src_sr as f64) / (s.out_sr as f64);
-                                        resampler.reconfigure(src_sr, s.out_sr);
-                                        force_rebind = true;
-                                        break;
-                                    }
-                                    if downmix.channels != src_ch {
-                                        downmix = StereoDownmix::new(src_ch, reader.src_ch_positions());
-                                    }
-                                    for f in 0..frames {
-                                        let Some(lr) = stereo_frame(
-                                            &ogg_pcm_buf,
-                                            f * src_ch,
-                                            src_ch,
-                                            &downmix,
-                                        ) else {
-                                            break;
-                                        };
-                                        pcm_stereo.push_back(lr);
-                                    }
-                                }
-                                Ok(crate::ogg_decoder::OggReadChunk::FormatChanged {
-                                    src_sr: new_sr,
-                                    src_ch: new_ch,
-                                }) => {
-                                    if new_sr != src_sr || new_ch != src_ch {
-                                        let cur_padding =
-                                            s.client.GetCurrentPadding().unwrap_or(0);
-                                        seek_base_sec = compute_audible_position_sec(
-                                            seek_base_sec,
-                                            played_src_frames,
-                                            cur_padding,
-                                            step_src_per_out,
-                                            src_sr,
-                                        );
-                                        played_src_frames = 0.0;
-                                        pcm_stereo.clear();
-                                        resampler.reset();
-                                        src_sr = new_sr;
-                                        src_ch = new_ch;
-                                        step_src_per_out = (src_sr as f64) / (s.out_sr as f64);
-                                        resampler.reconfigure(src_sr, s.out_sr);
-                                        force_rebind = true;
-                                    }
-                                    break;
-                                }
-                                Err(e) => {
-                                    read_ahead_err = Some(e);
-                                    break;
-                                }
-                            }
-                        }
-                        if force_rebind {
-                            continue;
-                        }
-                        if stop.load(Ordering::Acquire)
+                    for _ in 0..4 {
+                        if pcm_stereo.len() >= refill_target
+                            || stop.load(Ordering::Acquire)
                             || PLAY_SESSION_GEN.load(Ordering::Acquire) != gen
                             || NATIVE_PAUSED.load(Ordering::Acquire)
                             || PENDING_SEEK_ARMED.load(Ordering::Acquire)
                         {
-                            continue;
+                            break;
                         }
-                        // Re-check hardware padding right after opportunistic top-up; avoid sleeping
-                        // if WASAPI drained while we decoded.
-                        if let Ok(new_pad) = s.client.GetCurrentPadding() {
-                            if s.buf_frames.saturating_sub(new_pad) >= 64 {
-                                drain_stall_since = None;
-                                continue;
+                        // Whatever is not there yet is waited for below, with the device.
+                        let Some(chunk) = reader.read(&mut read_buf, || false)
+                        else {
+                            break;
+                        };
+                        match chunk {
+                            Ok(crate::ogg_decoder::OggReadChunk::EndOfStream) => {
+                                eof = true;
+                                break;
                             }
+                            Ok(crate::ogg_decoder::OggReadChunk::Data {
+                                frames,
+                                src_sr: buf_sr,
+                                src_ch: buf_ch,
+                                ..
+                            }) => {
+                                if buf_sr != src_sr || buf_ch != src_ch {
+                                    src_sr = buf_sr;
+                                    src_ch = buf_ch;
+                                    step_src_per_out = (src_sr as f64) / (s.out_sr as f64);
+                                    resampler.reconfigure(src_sr, s.out_sr);
+                                    force_rebind = true;
+                                    break;
+                                }
+                                if downmix.channels != src_ch {
+                                    downmix = StereoDownmix::new(src_ch, reader.ch_positions());
+                                }
+                                for f in 0..frames {
+                                    let Some(lr) = stereo_frame(
+                                        &read_buf,
+                                        f * src_ch,
+                                        src_ch,
+                                        &downmix,
+                                    ) else {
+                                        break;
+                                    };
+                                    pcm_stereo.push_back(lr);
+                                }
+                            }
+                            Ok(crate::ogg_decoder::OggReadChunk::FormatChanged {
+                                src_sr: new_sr,
+                                src_ch: new_ch,
+                            }) => {
+                                if new_sr != src_sr || new_ch != src_ch {
+                                    let cur_padding =
+                                        s.client.GetCurrentPadding().unwrap_or(0);
+                                    seek_base_sec = compute_audible_position_sec(
+                                        seek_base_sec,
+                                        played_src_frames,
+                                        cur_padding,
+                                        step_src_per_out,
+                                        src_sr,
+                                    );
+                                    played_src_frames = 0.0;
+                                    pcm_stereo.clear();
+                                    resampler.reset();
+                                    src_sr = new_sr;
+                                    src_ch = new_ch;
+                                    step_src_per_out = (src_sr as f64) / (s.out_sr as f64);
+                                    resampler.reconfigure(src_sr, s.out_sr);
+                                    force_rebind = true;
+                                }
+                                break;
+                            }
+                            Err(e) => {
+                                read_ahead_err = Some(e);
+                                break;
+                            }
+                        }
+                    }
+                    if force_rebind {
+                        continue;
+                    }
+                    if stop.load(Ordering::Acquire)
+                        || PLAY_SESSION_GEN.load(Ordering::Acquire) != gen
+                        || NATIVE_PAUSED.load(Ordering::Acquire)
+                        || PENDING_SEEK_ARMED.load(Ordering::Acquire)
+                    {
+                        continue;
+                    }
+                    // Re-check hardware padding right after opportunistic top-up; avoid sleeping
+                    // if WASAPI drained while we decoded.
+                    if let Ok(new_pad) = s.client.GetCurrentPadding() {
+                        if s.buf_frames.saturating_sub(new_pad) >= 64 {
+                            drain_stall_since = None;
+                            continue;
                         }
                     }
                 }

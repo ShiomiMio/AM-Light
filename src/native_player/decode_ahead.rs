@@ -17,8 +17,12 @@ const REFILL_BELOW: Duration = Duration::from_millis(1800);
 const INTERRUPT_POLL: Duration = Duration::from_millis(20);
 const SPARE_BUFFERS: usize = 4;
 
-/// A built-in decoder of interleaved `f32` samples.
+/// A decoder of interleaved `f32` samples.
 pub(super) trait PcmReader: Send {
+    /// What the thread that reads and seeks needs, for as long as the result is kept.
+    fn attach_thread(&self) -> Option<Box<dyn std::any::Any>> {
+        None
+    }
     fn read(&mut self, out: &mut Vec<f32>) -> Result<OggReadChunk, String>;
     fn seek(&mut self, target_sec: f64) -> Result<(), String>;
     /// Speaker of each decoded channel; may change with the format.
@@ -69,6 +73,7 @@ struct State {
     /// The last entry is the end of the song or an error.
     ended: bool,
     quit: bool,
+    worker_attached: bool,
     worker_gone: bool,
 }
 
@@ -103,9 +108,18 @@ impl DecodeAhead {
             .spawn(move || {
                 // Other programs that keep every core busy must not hold up the music.
                 let _priority = unsafe { AudioThreadPriorityGuard::boost() };
+                let _attached = reader.attach_thread();
+                worker.lock().worker_attached = true;
+                worker.changed.notify_all();
                 decode(reader, &worker);
             })
             .map_err(|e| format!("无法启动解码线程: {e}"))?;
+        // Until then the caller's thread is all that keeps the reader's environment alive.
+        let mut g = shared.lock();
+        while !g.worker_attached {
+            g = shared.wait(g);
+        }
+        drop(g);
         Ok(Self { shared, ch_positions })
     }
 
