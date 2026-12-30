@@ -494,7 +494,7 @@ impl AppUi {
                     let top_r = RectF::new(kr.x + 1.0, kr.y + 4.0, kr.w - 2.0, 16.0);
                     let bot_r = RectF::new(kr.x + 1.0, kr.y + 20.0, kr.w - 2.0, 15.0);
                     r.draw_text(key.label, top_r, 11.2, 600, fg, TextAlign::Center, true, false);
-                    r.draw_text(slot.short_label(), bot_r, 10.0, 500, sub_fg, TextAlign::Center, true, false);
+                    r.draw_text_raw(&i18n::ui_label(slot.short_label()), bot_r, 10.0, 500, sub_fg, TextAlign::Center, true, false);
                 } else {
                     r.draw_text(key.label, kr, 11.2, 500, fg, TextAlign::Center, true, false);
                 }
