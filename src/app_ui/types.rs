@@ -1422,6 +1422,11 @@ pub enum ActiveDrag {
         dragged: bool,
     },
     QueueRow(QueueRowDrag),
+    SidebarRow(SidebarRowDrag),
+    SidebarEdge {
+        grab: f32,
+        press_x: f32,
+    },
     SearchTextSelect,
 }
 
@@ -1591,12 +1596,13 @@ pub enum UiAction {
     CoverFlowSelect(i32),
     ToggleAlbumsCoverFlow,
     NavigateBack,
+    NavigateBackBy(usize),
     ToggleSidebar,
     ToggleSidebarEdit,
     ToggleSidebarItemHidden(String),
+    DragSidebarEdge,
     ToggleSectionLibrary,
     ToggleSectionPlaylists,
-    NavigateBackBy(usize),
     ToggleSectionBiliSeasons,
     ToggleSectionNeSubPlaylists,
     ToggleMinimalSectionNeSubPlaylists,

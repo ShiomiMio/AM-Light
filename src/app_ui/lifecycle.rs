@@ -265,6 +265,8 @@ impl AppUi {
             sidebar_sel_y_spring: lyrics::Spring1D::paced(0.0, pace::CONTROL),
             sidebar_sel_alpha_spring: lyrics::Spring1D::paced(1.0, pace::CONTROL),
             sidebar_sel_initialized: false,
+            sidebar_fx: Default::default(),
+            sidebar_edge_pressed_at: None,
             sidebar_sel_key: 0,
             last_hovered_interactive: false,
             last_comments_hover_hit: None,
@@ -376,10 +378,10 @@ impl AppUi {
             home_fallback_rev: 0,
             radio_cards_rev: 0,
             detail_data_rev: 0,
-            lib_cards_rev: 0,
-            lib_songs_rev: 0,
             page_title: String::new(),
             page_title_y: 0.0,
+            lib_cards_rev: 0,
+            lib_songs_rev: 0,
             search_results_rev: 0,
             downloads_rev: 0,
             detail_task_abort: None,
@@ -3273,6 +3275,8 @@ impl AppUi {
         self.minimal_sec_ne_sub_playlists_open.hash(&mut h);
         self.sidebar_playlists.len().hash(&mut h);
         self.settings.hidden_sidebar_keys.hash(&mut h);
+        self.settings.sidebar_order.hash(&mut h);
+        self.sidebar_edit_fp().hash(&mut h);
         self.settings.liquid_glass_enabled.hash(&mut h);
         self.surface_style().as_u8().hash(&mut h);
         (self.settings.frosted_glass_opacity * 100.0).round().to_bits().hash(&mut h);
@@ -5514,6 +5518,7 @@ impl AppUi {
             || !self.sec_bili_seasons_spring.is_settled_norm()
             || !self.sec_ne_sub_playlists_spring.is_settled_norm()
             || !self.sidebar_edit_spring.is_settled_norm()
+            || self.sidebar_fx.moving
             || !self.sidebar_sel_y_spring.is_settled()
             || !self.sidebar_sel_alpha_spring.is_settled_norm()
             || !self.minimal_sec_discover_spring.is_settled_norm()
@@ -5848,6 +5853,7 @@ impl AppUi {
             || !self.sec_bili_seasons_spring.is_settled_norm()
             || !self.sec_ne_sub_playlists_spring.is_settled_norm()
             || !self.sidebar_edit_spring.is_settled_norm()
+            || self.sidebar_fx.moving
             || !self.sidebar_sel_y_spring.is_settled()
             || !self.sidebar_sel_alpha_spring.is_settled_norm()
             || !self.minimal_sec_discover_spring.is_settled_norm()

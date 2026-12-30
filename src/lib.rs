@@ -939,7 +939,7 @@ mod win_app {
         WindowFromPoint, GWL_EXSTYLE,
         GWL_STYLE, HCURSOR, HICON,
         HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCAPTION, HTCLIENT, HTLEFT, HTMAXBUTTON, HTRIGHT,
-        HTTOP, HTTOPLEFT, HTTOPRIGHT, HWND_TOP, IDC_ARROW, IDC_HAND, IDC_IBEAM, IDI_APPLICATION,
+        HTTOP, HTTOPLEFT, HTTOPRIGHT, HWND_TOP, IDC_ARROW, IDC_HAND, IDC_IBEAM, IDC_SIZEWE, IDI_APPLICATION,
         MF_CHECKED, MF_GRAYED, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MINMAXINFO, MSG,
         MWMO_INPUTAVAILABLE, NCCALCSIZE_PARAMS, PM_REMOVE, QS_ALLINPUT, SC_KEYMENU,
         SIZE_MINIMIZED, SM_CXSCREEN, SM_CYSCREEN,
@@ -1003,6 +1003,7 @@ mod win_app {
         cursor_arrow: HCURSOR,
         cursor_hand: HCURSOR,
         cursor_ibeam: HCURSOR,
+        cursor_size_we: HCURSOR,
         /// Saved normal desktop window rect `(left, top, width, height, was_maximized)` before entering Minimal Mode.
         saved_normal_window: Option<(i32, i32, i32, i32, bool)>,
         /// Saved pre-fullscreen window style & desktop placement before entering borderless fullscreen.
@@ -2554,7 +2555,9 @@ mod win_app {
                                     let (lx, ly) = ctx.ui.mouse_pos;
                                     let over_text = ctx.ui.is_text_cursor_at(lx, ly);
                                     let over_btn = !over_text && ctx.ui.wants_hand_cursor_at(lx, ly);
-                                    let cur = if over_text {
+                                    let cur = if ctx.ui.is_sidebar_edge_at(lx, ly) {
+                                        ctx.cursor_size_we
+                                    } else if over_text {
                                         ctx.cursor_ibeam
                                     } else if over_btn {
                                         ctx.cursor_hand
@@ -4614,6 +4617,7 @@ mod win_app {
             let cursor = LoadCursorW(None, IDC_ARROW).unwrap_or_default();
             let cursor_hand = LoadCursorW(None, IDC_HAND).unwrap_or(cursor);
             let cursor_ibeam = LoadCursorW(None, IDC_IBEAM).unwrap_or(cursor);
+            let cursor_size_we = LoadCursorW(None, IDC_SIZEWE).unwrap_or(cursor);
 
             let wc = WNDCLASSEXW {
                 cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
@@ -4827,6 +4831,7 @@ mod win_app {
                     cursor_arrow: cursor,
                     cursor_hand,
                     cursor_ibeam,
+                    cursor_size_we,
                     saved_normal_window: None,
                     saved_fullscreen_window: None,
                     last_window_rect_dip: query_window_rect_dip(hwnd, scale),

@@ -3011,7 +3011,7 @@ impl AppUi {
                 {
                     0.0
                 } else {
-                    Theme::SIDEBAR_WIDTH
+                    self.sidebar_width()
                 };
                 let prev_pal = if was_on_detail {
                     self.album_bg_expand

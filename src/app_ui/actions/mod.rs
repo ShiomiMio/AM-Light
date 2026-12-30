@@ -306,6 +306,7 @@ impl AppUi {
                 self.sidebar_edit_mode = !self.sidebar_edit_mode;
                 self.sidebar_edit_spring.target = if self.sidebar_edit_mode { 1.0 } else { 0.0 };
             }
+            UiAction::DragSidebarEdge => {}
             UiAction::ToggleSidebarItemHidden(k) => {
                 if let Some(pos) = self.settings.hidden_sidebar_keys.iter().position(|x| x == &k) {
                     self.settings.hidden_sidebar_keys.remove(pos);

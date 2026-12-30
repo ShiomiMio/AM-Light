@@ -95,7 +95,7 @@ impl AppUi {
                         {
                             0.0
                         } else {
-                            Theme::SIDEBAR_WIDTH
+                            self.sidebar_width()
                         };
                         let default_hero = RectF::new(sb_w + 32.0, 62.0, 228.0, 228.0);
                         let hero_rect = self
@@ -214,7 +214,7 @@ impl AppUi {
                 self.album_bg_expand = Some(AlbumBgExpandState {
                     target_id: id.clone(),
                     artwork_url: art_hint,
-                    origin_rect: RectF::new(Theme::SIDEBAR_WIDTH + 32.0, 62.0, 228.0, 228.0),
+                    origin_rect: RectF::new(self.sidebar_width() + 32.0, 62.0, 228.0, 228.0),
                     origin_radius: 14.0,
                     origin_from_card: false,
                     palette: init_pal,

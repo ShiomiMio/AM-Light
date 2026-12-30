@@ -970,6 +970,7 @@ impl AppUi {
         let pushed_fade = self.push_sidebar_edge_fade(r, nav_clip);
 
         let nav_origin_y = y;
+        self.begin_sidebar_rows(nav_clip);
         y -= self.sidebar_scroll_y;
 
         // Smoothly gliding active-route selection pill (drawn behind sidebar rows!)
@@ -1041,7 +1042,8 @@ impl AppUi {
                             );
                         }
                     }
-                    for slot in &layout.sidebar.primary {
+                    let mut held = None;
+                    for slot in self.sidebar_in_order(&layout.sidebar.primary) {
                         match slot {
                             crate::plugins::ui_layout::ResolvedSlot::Builtin(key) => {
                                 let Some(&(_, label, icon, ref target_route)) =
@@ -1054,11 +1056,17 @@ impl AppUi {
                                 if hidden && edit_t <= 0.005 {
                                     continue;
                                 }
+                                let dy = self.place_sidebar_row(*key, "primary", y, nav_clip);
+                                if self.sidebar_fx.top_row == Some(*key) {
+                                    held = Some((y + dy, *key, label, icon, target_route.clone(), hidden));
+                                    y += SIDEBAR_ROW_STEP;
+                                    continue;
+                                }
                                 y = self.draw_sidebar_row(
                                     r,
                                     x0,
                                     sb.w,
-                                    y,
+                                    y + dy,
                                     nav_clip,
                                     key,
                                     label,
@@ -1067,7 +1075,7 @@ impl AppUi {
                                     hidden,
                                     1.0,
                                     edit_t,
-                                );
+                                ) - dy;
                             }
                             crate::plugins::ui_layout::ResolvedSlot::Plugin(btn) => {
                                 if self.is_layout_plugin_button_active(&btn.plugin_id) {
@@ -1077,6 +1085,11 @@ impl AppUi {
                                 }
                             }
                         }
+                    }
+                    if let Some((y, key, label, icon, route, hidden)) = held {
+                        self.draw_sidebar_row(
+                            r, x0, sb.w, y, nav_clip, key, label, icon, route, hidden, 1.0, edit_t,
+                        );
                     }
                 }
                 "library" => {
@@ -1127,9 +1140,9 @@ impl AppUi {
 
         if lib_t > 0.004 {
             let lib_items = self.sidebar_library_items_for();
-            let lib_slots = self.sidebar_library_slots(&layout);
+            let lib_slots = self.sidebar_in_order(self.sidebar_library_slots(&layout));
             let mut full_lib_h = 0.0f32;
-            for slot in lib_slots {
+            for slot in &lib_slots {
                 match slot {
                     crate::plugins::ui_layout::ResolvedSlot::Builtin(key) => {
                         if !lib_items.iter().any(|(k, _, _, _)| k == key) {
@@ -1160,6 +1173,7 @@ impl AppUi {
             let mut inner_y = y - (1.0 - lib_t) * 8.0;
             let row_alpha = lib_t.powf(0.65);
 
+            let mut held = None;
             if !pushed_sec || sec_clip.h > 0.5 {
                 for slot in lib_slots {
                     match slot {
@@ -1174,11 +1188,18 @@ impl AppUi {
                             if hidden && edit_t <= 0.005 {
                                 continue;
                             }
+                            let dy = self.place_sidebar_row(*key, "library", inner_y, nav_clip);
+                            if self.sidebar_fx.top_row == Some(*key) {
+                                held =
+                                    Some((inner_y + dy, *key, label, icon, target_route.clone(), hidden));
+                                inner_y += SIDEBAR_ROW_STEP;
+                                continue;
+                            }
                             inner_y = self.draw_sidebar_row(
                                 r,
                                 x0,
                                 sb.w,
-                                inner_y,
+                                inner_y + dy,
                                 active_clip,
                                 key,
                                 label,
@@ -1187,7 +1208,7 @@ impl AppUi {
                                 hidden,
                                 row_alpha,
                                 edit_t,
-                            );
+                            ) - dy;
                         }
                         crate::plugins::ui_layout::ResolvedSlot::Plugin(btn) => {
                             if self.is_layout_plugin_button_active(&btn.plugin_id) {
@@ -1198,6 +1219,11 @@ impl AppUi {
                         }
                     }
                 }
+            }
+            if let Some((y, key, label, icon, route, hidden)) = held {
+                self.draw_sidebar_row(
+                    r, x0, sb.w, y, active_clip, key, label, icon, route, hidden, row_alpha, edit_t,
+                );
             }
             if pushed_sec && sec_clip.h > 0.5 {
                 r.pop_clip();
@@ -3208,17 +3234,18 @@ impl AppUi {
         &self,
     ) -> Vec<(&'static str, &'static str, SfIcon, PageRoute)> {
         if self.settings.playback_backend == PlaybackBackend::Bilibili {
-            return vec![
+            let items = vec![
                 ("bili_lib_history", "历史记录", SfIcon::Clock, PageRoute::LibRecent),
                 ("bili_lib_following", "我的关注", SfIcon::PersonSquare, PageRoute::LibArtists),
                 ("bili_lib_dynamic", "动态", SfIcon::Sparkles, PageRoute::LibAlbums),
                 ("bili_lib_sleep", "助眠精选", SfIcon::Moon, PageRoute::LibForYou),
             ];
+            return self.sort_sidebar_items(items, |item| item.0);
         }
         let active_backend = backends::backend_for(self.settings.playback_backend);
         let foryou_lbl = active_backend.sidebar_for_you_label();
         let recent_lbl = active_backend.sidebar_recent_label();
-        vec![
+        let items = vec![
             ("lib_recent", recent_lbl, SfIcon::Clock, PageRoute::LibRecent),
             ("lib_artists", "艺人", SfIcon::Mic, PageRoute::LibArtists),
             ("lib_albums", "专辑", SfIcon::Albums, PageRoute::LibAlbums),
@@ -3226,7 +3253,8 @@ impl AppUi {
             ("lib_foryou", foryou_lbl, SfIcon::PersonSquare, PageRoute::LibForYou),
             ("lib_local", "本地音乐", SfIcon::Folder, PageRoute::LocalMusic),
             ("lib_dl", "已下载", SfIcon::DownloadCircle, PageRoute::LibDownloads),
-        ]
+        ];
+        self.sort_sidebar_items(items, |item| item.0)
     }
 
     #[inline]
@@ -4783,8 +4811,22 @@ impl AppUi {
         }
         let is_sel = self.route == target_route && !self.sidebar_edit_mode;
         let is_hov = nav_clip.contains(self.mouse_pos.0, self.mouse_pos.1)
-            && row.contains(self.mouse_pos.0, self.mouse_pos.1);
+            && row.contains(self.mouse_pos.0, self.mouse_pos.1)
+            && !self.sidebar_row_passed_over(key);
         let hov_t = self.eval_hover_alpha(fnv1a_hover_key("sb_row", key), is_hov);
+        let lift = if self.sidebar_fx.top_row == Some(key) { self.sidebar_fx.lift } else { 0.0 };
+        if lift > 0.0 {
+            // Opaque: it covers the rows it passes over.
+            let base = if Theme::is_light() {
+                r.draw_light_ambient_shadow(row, 9.0, 1.0, 0.0, lift);
+                Theme::bg_elevated()
+            } else {
+                r.draw_ambient_shadow(row, 9.0, Color::rgb(0, 0, 0), 0.22 * lift, 3.0, 10.0);
+                Theme::bg_tertiary().lerp(Theme::text_primary(), 0.08)
+            };
+            r.fill_rounded_rect(row, 9.0, base.with_alpha(lift));
+            r.stroke_rounded_rect_inset(row, 9.0, Theme::ink(0.08 * lift), 1.0);
+        }
 
         // Active selection background is rendered by the smoothly gliding `sel_pill` behind rows;
         // draw hover highlight only on non-selected (or edit-mode) rows!
@@ -4817,7 +4859,7 @@ impl AppUi {
         }
         r.draw_text(
             label,
-            RectF::new(row.x + 40.0, row.y, row.w - 68.0, row.h),
+            RectF::new(row.x + 40.0, row.y, row.w - 68.0 - 26.0 * edit_t, row.h),
             14.2,
             if is_sel { 600 } else { 400 },
             Theme::text_primary().with_alpha(vis_alpha),
@@ -4844,6 +4886,14 @@ impl AppUi {
             );
         }
 
+        if edit_t > 0.02 && self.sidebar_row_movable(key) {
+            // Handle: the row can be dragged.
+            let (gx, gy) = (row.right() - 44.0, row.center_y());
+            let ink = Theme::ink(if is_hov || lift > 0.0 { 0.55 } else { 0.26 } * edit_t * sec_alpha);
+            for dy in [-3.5, 0.0, 3.5] {
+                r.draw_line(gx - 6.0, gy + dy, gx + 6.0, gy + dy, ink, 1.4);
+            }
+        }
         if edit_t > 0.02 {
             let s = 0.65 + 0.35 * edit_t;
             let chk = RectF::new(row.right() - 26.0, row.y + 9.0, 18.0, 18.0);

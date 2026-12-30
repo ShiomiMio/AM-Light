@@ -137,7 +137,11 @@ pub(in crate::app_ui) fn default_false() -> bool {
     false
 }
 
-pub(in crate::app_ui) fn default_local_music_sort_mode() -> LocalMusicSortMode {
+pub(in crate::app_ui) fn default_sidebar_width() -> f32 {
+    Theme::SIDEBAR_WIDTH
+}
+
+fn default_local_music_sort_mode() -> LocalMusicSortMode {
     LocalMusicSortMode::TitleAsc
 }
 
@@ -1257,6 +1261,11 @@ pub struct AppSettings {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub recent_searches: Vec<String>,
     pub hidden_sidebar_keys: Vec<String>,
+    /// Sidebar rows in the user's order. Sections left in their default order are not listed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sidebar_order: Vec<String>,
+    #[serde(default = "default_sidebar_width")]
+    pub sidebar_width: f32,
     /// Sidebar sections the user has folded.
     #[serde(default)]
     pub sidebar_closed_sections: Vec<String>,
@@ -1727,6 +1736,8 @@ impl Default for AppSettings {
             bili_danmaku_blocklist_enabled: true,
             bili_danmaku_blocklist: Vec::new(),
             hidden_sidebar_keys: Vec::new(),
+            sidebar_order: Vec::new(),
+            sidebar_width: default_sidebar_width(),
             sidebar_closed_sections: Vec::new(),
             auto_check_updates: true,
             update_channel: updater::UpdateChannel::Stable,

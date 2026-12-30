@@ -311,7 +311,10 @@ mod settings_window;
 mod shelf;
 pub(crate) use settings_window::{SettingsSurface, SettingsWindowCmd, SETTINGS_TITLEBAR_H};
 mod sidebar;
+mod sidebar_edit;
+pub use sidebar_edit::SidebarRowDrag;
 mod sidebar_nav;
+use sidebar_nav::SIDEBAR_ROW_STEP;
 mod text_edit;
 mod tooltip;
 use text_edit::{FieldTextStyle, TextFieldId};
@@ -397,6 +400,9 @@ pub struct AppUi {
     pub sidebar_sel_y_spring: lyrics::Spring1D,
     pub sidebar_sel_alpha_spring: lyrics::Spring1D,
     sidebar_sel_initialized: bool,
+    sidebar_fx: sidebar_edit::SidebarEditFx,
+    /// Last press on the edge of the sidebar, for the double click.
+    sidebar_edge_pressed_at: Option<Instant>,
     /// Hash of the row the selection pill rests on or travels to.
     sidebar_sel_key: u64,
     last_hovered_interactive: bool,
@@ -517,15 +523,15 @@ pub struct AppUi {
     home_fallback_rev: u64,
     radio_cards_rev: u64,
     detail_data_rev: u64,
+    /// Large title of the page as drawn last, and where its middle is. Empty without one.
+    page_title: String,
+    page_title_y: f32,
     lib_cards_rev: u64,
     lib_songs_rev: u64,
     search_results_rev: u64,
     downloads_rev: u64,
     detail_task_abort: Option<tokio::task::AbortHandle>,
     track_motion_task_abort: Option<(String, tokio::task::AbortHandle)>,
-    /// Large title of the page as drawn last, and where its middle is. Empty without one.
-    page_title: String,
-    page_title_y: f32,
     home_in_flight: std::sync::Arc<std::sync::atomic::AtomicU32>,
     browse_in_flight: std::sync::Arc<std::sync::atomic::AtomicU32>,
     radio_in_flight: std::sync::Arc<std::sync::atomic::AtomicU32>,
