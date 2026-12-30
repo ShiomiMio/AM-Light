@@ -1221,6 +1221,8 @@ impl D2DRenderer {
 
             let liquid_glass_gpu = LiquidGlassGpu::new(&d3d_device, &dc).ok();
 
+            let device_watch = device_watch::DeviceRemovedWatch::new(&d3d_device, hwnd);
+
             let mut renderer = Self {
                 d2d_factory,
                 d3d_device,
@@ -1405,6 +1407,11 @@ impl D2DRenderer {
                 glass_cache_bot_x_span_px: None,
                 frame_stats: std::cell::Cell::new(RenderFrameStats::default()),
                 total_d2d_end_draw_errors: std::cell::Cell::new(0),
+                hwnd,
+                device_lost: Cell::new(false),
+                device_watch,
+                last_device_recovery: Cell::new(None),
+                warp_recoveries: 0,
                 glass_refraction_blend: 1.0,
                 lyrics_latin_letter_spacing: LyricsLatinLetterSpacing::Compact,
                 lyrics_font_style: LyricsFontStyle::default(),
@@ -3377,6 +3384,9 @@ impl D2DRenderer {
                 }
             }
             if hr_end.is_err() || hr_pres.as_ref().is_some_and(|h| h.is_err()) {
+                if self.note_device_loss() {
+                    return;
+                }
                 crate::logger::warn(
                     "d2d",
                     &format!(
@@ -3385,6 +3395,93 @@ impl D2DRenderer {
                     ),
                 );
                 let _ = self.recreate_backbuffer_target();
+            }
+        }
+    }
+
+    /// Checks whether the graphics device is gone after a failed frame. Everything made on it is
+    /// dead then, and only [`Self::recover_lost_device`] helps.
+    pub(in crate::d2d_renderer) fn note_device_loss(&self) -> bool {
+        if self.device_lost.get() {
+            return true;
+        }
+        let Err(reason) = (unsafe { self.d3d_device.GetDeviceRemovedReason() }) else {
+            return false;
+        };
+        crate::logger::warn("d2d", &format!("graphics device lost ({reason:?})"));
+        self.device_lost.set(true);
+        true
+    }
+
+    #[cfg(test)]
+    pub fn mark_device_lost(&self) {
+        self.device_lost.set(true);
+    }
+
+    pub fn is_device_lost(&self) -> bool {
+        self.device_lost.get()
+    }
+
+    /// Whether [`Self::recover_lost_device`] should run now: the device is lost, or a recovery had
+    /// to settle for software rendering while the driver was away and a real adapter is back.
+    pub fn wants_device_recovery(&self) -> bool {
+        const RETRY_LOST: std::time::Duration = std::time::Duration::from_millis(500);
+        const RETRY_HARDWARE: std::time::Duration = std::time::Duration::from_secs(3);
+        const MAX_WARP_RECOVERIES: u8 = 8;
+        if self.device_watch.as_ref().is_some_and(|w| w.fired()) {
+            self.note_device_loss();
+        }
+        let since = self.last_device_recovery.get().map(|t| t.elapsed());
+        if self.device_lost.get() {
+            return since.is_none_or(|t| t >= RETRY_LOST);
+        }
+        if !(1..MAX_WARP_RECOVERIES).contains(&self.warp_recoveries)
+            || since.is_some_and(|t| t < RETRY_HARDWARE * (1 << self.warp_recoveries))
+        {
+            return false;
+        }
+        self.last_device_recovery.set(Some(std::time::Instant::now()));
+        has_hardware_adapter()
+    }
+
+    /// Rebuilds the renderer on a new device after the old one was removed (driver update, GPU
+    /// reset or switch). Settings pushed per frame come back with the next frame, cached pictures
+    /// when they are next drawn.
+    pub fn recover_lost_device(&mut self) -> bool {
+        self.last_device_recovery.set(Some(std::time::Instant::now()));
+        unsafe {
+            // A window takes one composition target at a time.
+            if let Some(vis) = self.dcomp_visual.take() {
+                let _ = vis.SetContent(None::<&windows::core::IUnknown>);
+            }
+            if let Some(target) = self.dcomp_target.take() {
+                let _ = target.SetRoot(None::<&IDCompositionVisual>);
+            }
+            if let Some(dcomp) = self.dcomp_device.take() {
+                let _ = dcomp.Commit();
+            }
+        }
+        match Self::new(self.hwnd, self.width_px, self.height_px, self.dpi_scale) {
+            // The window has no surface of its own to fall back to: wait for the composition engine.
+            Ok(fresh) if self.premultiplied_swapchain && !fresh.premultiplied_swapchain => {
+                self.device_lost.set(true);
+                false
+            }
+            Ok(mut fresh) => {
+                fresh.lyrics_font_rev = self.lyrics_font_rev.wrapping_add(1);
+                fresh.pending_capture_path = self.pending_capture_path.take();
+                fresh.last_device_recovery.set(self.last_device_recovery.get());
+                if fresh.d3d_is_warp && (self.warp_recoveries > 0 || !self.d3d_is_warp) {
+                    fresh.warp_recoveries = self.warp_recoveries.saturating_add(1);
+                }
+                *self = fresh;
+                crate::logger::info("d2d", "renderer rebuilt on a new graphics device");
+                true
+            }
+            Err(e) => {
+                self.device_lost.set(true);
+                crate::logger::warn("d2d", &format!("graphics device not back yet: {e}"));
+                false
             }
         }
     }
@@ -6117,6 +6214,20 @@ impl D2DRenderer {
                 }
             }
         }
+    }
+}
+
+/// Whether Windows lists a graphics adapter other than its software renderer.
+fn has_hardware_adapter() -> bool {
+    use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1};
+    unsafe {
+        let Ok(factory) = CreateDXGIFactory1::<IDXGIFactory1>() else {
+            return false;
+        };
+        (0..)
+            .map_while(|i| factory.EnumAdapters(i).ok())
+            .filter_map(|adapter| adapter.GetDesc().ok())
+            .any(|desc| !(desc.VendorId == 0x1414 && desc.DeviceId == 0x008C))
     }
 }
 

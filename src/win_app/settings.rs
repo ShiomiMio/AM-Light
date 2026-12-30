@@ -439,6 +439,9 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
             }
             let next = access(|prefs, ui| {
                 let r = &mut prefs.renderer;
+                if r.wants_device_recovery() {
+                    r.recover_lost_device();
+                }
                 if r.width_px != rc.right as u32
                     || r.height_px != rc.bottom as u32
                     || (r.dpi_scale - scale).abs() > 0.001
@@ -461,7 +464,9 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                     );
                 }
                 prefs.surface.draw_ex(ui, r, IsZoomed(hwnd).as_bool());
-                if prefs.surface.animating {
+                if r.is_device_lost() {
+                    Some(250)
+                } else if prefs.surface.animating {
                     Some(8)
                 } else if ui.banner_text.as_ref().is_some_and(|(_, _, time)| {
                     time.elapsed().as_millis() < ui.banner_duration_ms as u128

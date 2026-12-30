@@ -363,6 +363,7 @@ fn is_cjk_lyrics_glyph(c: char) -> bool {
 mod arc_ring;
 mod aurora_and_media;
 mod core;
+mod device_watch;
 mod glass;
 mod icon_art;
 pub mod lyrics_glyphs;
@@ -579,6 +580,12 @@ pub struct D2DRenderer {
     glass_cache_bot_x_span_px: Option<(u32, u32)>,
     frame_stats: std::cell::Cell<RenderFrameStats>,
     total_d2d_end_draw_errors: std::cell::Cell<u64>,
+    hwnd: HWND,
+    device_lost: Cell<bool>,
+    device_watch: Option<device_watch::DeviceRemovedWatch>,
+    last_device_recovery: Cell<Option<std::time::Instant>>,
+    /// Recoveries in a row that found no usable adapter and ended in software rendering.
+    warp_recoveries: u8,
     glass_refraction_blend: f32,
     lyrics_latin_letter_spacing: LyricsLatinLetterSpacing,
     lyrics_font_style: LyricsFontStyle,

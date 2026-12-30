@@ -2938,6 +2938,14 @@ impl AppUi {
         .sanitized()
     }
 
+    /// Drops what the interface keeps on the graphics device, before the renderer moves to another.
+    pub fn release_device_resources(&mut self, r: &mut D2DRenderer) {
+        self.lyrics_view.release_gpu_caches(r);
+        self.viz_state.release_all_resources();
+        self.viz_state.set_custom_viz_cover_srv(None);
+        self.attach_dxgi_device_manager(None, None);
+    }
+
     pub fn attach_dxgi_device_manager(
         &mut self,
         mgr: Option<IMFDXGIDeviceManager>,

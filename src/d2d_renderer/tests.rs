@@ -2619,3 +2619,69 @@ fn single_line_text_shares_one_baseline_across_scripts() {
         let _ = DestroyWindow(hwnd);
     }
 }
+
+#[test]
+fn renderer_draws_again_in_the_same_window_after_device_loss() {
+    unsafe extern "system" fn test_wnd_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+        DefWindowProcW(h, m, w, l)
+    }
+    let hwnd = unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let hinst: HINSTANCE = GetModuleHandleW(None).unwrap_or_default().into();
+        let cls = w!("AMLightDeviceLossTestHost");
+        let wc = WNDCLASSW {
+            lpfnWndProc: Some(test_wnd_proc),
+            hInstance: hinst,
+            lpszClassName: cls,
+            ..Default::default()
+        };
+        let _ = RegisterClassW(&wc);
+        CreateWindowExW(
+            WS_EX_NOREDIRECTIONBITMAP, cls, w!("AM Light Device Loss Test"), WS_POPUP, 0, 0, 160,
+            120, None, None, Some(hinst), None,
+        )
+        .expect("CreateWindowExW")
+    };
+    let mut r = D2DRenderer::new(hwnd, 160, 120, 1.0).expect("D2DRenderer::new");
+    let premultiplied = r.premultiplied_swapchain;
+    let frame = |r: &mut D2DRenderer, c: Color| {
+        r.begin_draw(Color::rgb(0, 0, 0));
+        r.fill_rect(RectF::new(20.0, 20.0, 80.0, 60.0), c);
+        r.end_draw_and_present(false);
+        assert_eq!(r.total_d2d_end_draw_errors(), 0);
+        let (_, _, shot) = r.readback_backbuffer_bgra().expect("readback");
+        let at = (40 * 160 + 40) * 4;
+        [shot[at + 2], shot[at + 1], shot[at]]
+    };
+    assert_eq!(frame(&mut r, Color::rgb(200, 30, 40)), [200, 30, 40]);
+    assert!(!r.wants_device_recovery());
+
+    if let Some(watch) = &r.device_watch {
+        assert!(!watch.fired());
+        watch.signal();
+        let start = std::time::Instant::now();
+        while !watch.fired() {
+            assert!(start.elapsed().as_secs() < 10, "removal event not noticed");
+            std::thread::yield_now();
+        }
+    }
+
+    let fonts = r.lyrics_font_revision();
+    for color in [[30, 180, 60], [40, 60, 220]] {
+        let old_device = r.d3d_device().unwrap().as_raw();
+        r.mark_device_lost();
+        // The second loss comes right after the first recovery and waits its turn.
+        assert_eq!(r.wants_device_recovery(), color[0] == 30);
+        assert!(r.recover_lost_device());
+        assert!(!r.is_device_lost());
+        assert_ne!(r.d3d_device().unwrap().as_raw(), old_device);
+        assert_eq!(r.premultiplied_swapchain, premultiplied, "composition target not released");
+        assert_eq!((r.width_px, r.height_px), (160, 120));
+        assert_eq!(frame(&mut r, Color::rgb(color[0], color[1], color[2])), color);
+    }
+    assert!(r.lyrics_font_revision() > fonts, "text laid out on the old renderer must go");
+    drop(r);
+    unsafe {
+        let _ = DestroyWindow(hwnd);
+    }
+}
