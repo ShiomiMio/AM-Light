@@ -5513,6 +5513,7 @@ impl AppUi {
                     }
                 }
             }
+            UiAction::SetBiliVideoSpeed(speed) => self.set_bili_video_speed(speed),
             UiAction::ToggleBiliVideoPopover(pop) => {
                 if self.bili_video_stage.active_popover == Some(pop) {
                     if pop == BiliVideoPopover::Volume

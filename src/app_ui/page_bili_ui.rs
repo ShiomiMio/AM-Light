@@ -415,6 +415,33 @@ impl AppUi {
         self.hit_regions.push(HitRegion { rect: row, action });
     }
 
+    /// Entry of a menu with one choice, with a tick at the current one.
+    pub(in crate::app_ui) fn draw_bili_check_row(
+        &mut self,
+        r: &mut D2DRenderer,
+        row: RectF,
+        key: u64,
+        label: &str,
+        current: bool,
+        action: UiAction,
+    ) {
+        self.draw_bili_menu_row(r, row, key, current.then_some(BILI_PINK), action);
+        r.draw_text(
+            label,
+            RectF::new(row.x + 10.0, row.y, row.w - 34.0, row.h),
+            12.0,
+            if current { 600 } else { 500 },
+            if current { BILI_PINK } else { HUD_FG },
+            TextAlign::Left,
+            true,
+            false,
+        );
+        if current {
+            let tick = RectF::new(row.right() - 22.0, row.center_y() - 6.0, 12.0, 12.0);
+            r.draw_icon(SfIcon::Check, tick, BILI_PINK);
+        }
+    }
+
     /// Small on/off switch whose knob slides.
     pub(in crate::app_ui) fn draw_bili_mini_switch(
         &mut self,
@@ -426,7 +453,7 @@ impl AppUi {
         let target = if on { 1.0 } else { 0.0 };
         let t = self.eval_bili_slide(fnv1a_hover_key("bv_switch", key), target, 0.01);
         let rad = rect.h * 0.5;
-        r.fill_rounded_rect(rect, rad, Color::rgba(255, 255, 255, 0.22).lerp(BILI_BLUE, t));
+        r.fill_rounded_rect(rect, rad, Color::rgba(255, 255, 255, 0.22).lerp(BILI_PINK, t));
         let knob_x = rect.x + rad + (rect.w - rad * 2.0) * t;
         r.fill_circle(knob_x, rect.center_y() + 0.5, rad - 2.0, Color::rgba(0, 0, 0, 0.18));
         r.fill_circle(knob_x, rect.center_y(), rad - 2.3, Color::rgb(255, 255, 255));
@@ -439,7 +466,6 @@ impl AppUi {
         r: &mut D2DRenderer,
         row: RectF,
         key: &str,
-        accent: Color,
         choices: [(Cow<'_, str>, bool, UiAction); N],
     ) {
         const GAP: f32 = 6.0;
@@ -463,8 +489,8 @@ impl AppUi {
         let slide_key = fnv1a_hover_key("bv_choice_sel", key);
         if let Some(sel) = choices.iter().position(|c| c.1) {
             let at = cell(self.eval_bili_slide(slide_key, sel as f32, land::UNIT));
-            r.fill_rounded_rect(at, 7.0, accent.with_alpha(0.28));
-            r.stroke_rounded_rect(at, 7.0, accent.with_alpha(0.55), 0.8);
+            r.fill_rounded_rect(at, 7.0, BILI_PINK.with_alpha(0.28));
+            r.stroke_rounded_rect(at, 7.0, BILI_PINK.with_alpha(0.55), 0.8);
         } else {
             self.seg_slide_anims.remove(&slide_key);
         }
@@ -475,7 +501,7 @@ impl AppUi {
                 rect.inset(3.0, 0.0),
                 11.0,
                 600,
-                if on { accent } else { HUD_FG },
+                if on { BILI_PINK } else { HUD_FG },
                 TextAlign::Center,
                 true,
                 false,
@@ -497,7 +523,7 @@ impl AppUi {
         let key = fnv1a_hover_key("bv_chip", label);
         let hov_t = self.eval_hover_alpha(key, rect.contains(self.mouse_pos.0, self.mouse_pos.1));
         let on_t = self.eval_bili_slide(key, if on { 1.0 } else { 0.0 }, land::UNIT);
-        let accent = dot.unwrap_or(BILI_BLUE);
+        let accent = dot.unwrap_or(BILI_PINK);
         let bg = Color::rgba(255, 255, 255, 0.08 + 0.06 * hov_t)
             .lerp(accent.with_alpha(0.22 + 0.08 * hov_t), on_t);
         r.fill_rounded_rect(rect, 7.0, bg);

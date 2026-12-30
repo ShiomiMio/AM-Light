@@ -282,10 +282,11 @@ impl AppUi {
     }
 
     fn tip_fullscreen(&self) -> Tip {
+        let keys = if self.bili_video_stage.open { "F" } else { "F11" };
         if self.is_window_fullscreen {
-            ("退出全屏", "F11")
+            ("退出全屏", keys)
         } else {
-            ("进入全屏", "F11")
+            ("进入全屏", keys)
         }
     }
 
@@ -360,7 +361,17 @@ impl AppUi {
                 ("弹幕设置", "")
             }
             UiAction::ToggleBiliVideoPopover(BiliVideoPopover::PlayerSettings) => ("播放设置", ""),
+            UiAction::ToggleBiliVideoPopover(BiliVideoPopover::Quality) => ("清晰度", ""),
+            UiAction::ToggleBiliVideoPopover(BiliVideoPopover::Speed) => ("播放速度", ""),
+            UiAction::ToggleBiliVideoPopover(BiliVideoPopover::Codec) => ("视频编码", ""),
+            UiAction::ToggleBiliVideoPopover(BiliVideoPopover::Volume) => ("音量", ""),
+            UiAction::ExpandBiliPiP => ("返回播放器", ""),
+            UiAction::ToggleBiliVideoStats => ("关闭统计信息", ""),
             UiAction::SubmitBiliDanmaku => ("发送", ""),
+            UiAction::AddBiliToView(_) => ("稍后再看", ""),
+            UiAction::PlayBiliVideo { open_stage: false, .. } => ("听音频", ""),
+            UiAction::BiliCarouselStep(step) if *step < 0 => ("上一个视频", ""),
+            UiAction::BiliCarouselStep(_) => ("下一个视频", ""),
             UiAction::BiliPortraitStepVideo(step) if *step < 0 => ("上一个视频", ""),
             UiAction::BiliPortraitStepVideo(_) => ("下一个视频", ""),
             UiAction::ToggleBiliVideoLike => ("点赞", ""),

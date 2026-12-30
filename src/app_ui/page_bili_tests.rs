@@ -829,6 +829,21 @@ fn bili_shortcuts_and_long_press_speed_boost() {
     assert!(!ui.bili_video_stage.right_key_long_press_active);
     assert_eq!(native_player::get_playback_rate(), 1.0);
 
+    // The speed menu: a held key goes back to the chosen speed, the next video keeps it.
+    ui.execute_action(UiAction::SetBiliVideoSpeed(1.5));
+    assert_eq!(native_player::get_playback_rate(), 1.5);
+    ui.bili_video_stage.right_key_down_at =
+        Some(Instant::now() - std::time::Duration::from_millis(350));
+    ui.step_bili_video_hold_shortcuts();
+    assert_eq!(native_player::get_playback_rate(), 2.0);
+    assert!(ui.on_key_up(0x27));
+    assert_eq!(native_player::get_playback_rate(), 1.5);
+    native_player::set_playback_rate(1.0);
+    ui.step_bili_video_hold_shortcuts();
+    assert_eq!(native_player::get_playback_rate(), 1.5);
+    ui.execute_action(UiAction::SetBiliVideoSpeed(1.0));
+    assert_eq!(native_player::get_playback_rate(), 1.0);
+
     // F toggles fullscreen; Q likes video
     assert!(ui.on_bili_video_key_down(b'F' as u16, false, false, false, false));
     assert!(ui.is_window_fullscreen);

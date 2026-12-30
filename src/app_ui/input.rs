@@ -1900,6 +1900,7 @@ impl AppUi {
                         UiAction::ToggleBiliVideoPopover(_)
                             | UiAction::CloseBiliVideoPopover
                             | UiAction::SetBiliVideoMaxHeight(_)
+                            | UiAction::SetBiliVideoSpeed(_)
                             | UiAction::SetBiliVideoCodecPref(_)
                             | UiAction::ToggleBiliVideoHwAccel
                             | UiAction::ScrubBiliDanmakuOpacity(_)
