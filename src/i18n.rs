@@ -284,10 +284,10 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ("下一首播放", ["下一首播放", "Play Next", "次に再生", "다음에 재생"]),
         ("选择要前往的艺人", ["選擇要前往的藝人", "Choose Artist", "アーティストを選択", "아티스트 선택"]),
         ("添加到资料库", ["加入資料庫", "Add to Library", "ライブラリに追加", "보관함에 추가"]),
-        ("跨平台复制", ["跨平台複製", "Transfer", "別サービスへ複製", "플랫폼 복사"]),
-        ("跨平台歌单复制", ["跨平台歌單複製", "Cross-Platform Playlist Transfer", "クロスプラットフォーム複製", "크로스 플랫폼 플레이리스트 복사"]),
+        ("跨平台复制", ["跨平台複製", "Transfer", "別サービスへコピー", "플랫폼 복사"]),
+        ("跨平台歌单复制", ["跨平台歌單複製", "Cross-Platform Playlist Transfer", "別サービスへコピー", "크로스 플랫폼 플레이리스트 복사"]),
         ("选择目标平台：", ["選擇目標平台：", "Destination platform:", "コピー先プラットフォーム：", "대상 플랫폼 선택:"]),
-        ("开始跨平台复制", ["開始跨平台複製", "Start Transfer", "複製を開始", "복사 시작"]),
+        ("开始跨平台复制", ["開始跨平台複製", "Start Transfer", "コピーを開始", "복사 시작"]),
         ("切换平台并播放", ["切換平台並播放", "Switch & Play", "切替えて再生", "전환 후 재생"]),
         ("Apple Music 云端歌单", ["Apple Music 雲端歌單", "Apple Music Cloud", "Apple Music クラウド", "Apple Music 클라우드"]),
         ("网易云云端歌单", ["網易雲雲端歌單", "NetEase Cloud", "NetEase クラウド", "넷이즈 클라우드"]),
@@ -849,13 +849,13 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ("提示：尚未绑定 Apple Music Media-User-Token，请先前往「设置」绑定后再复制。", [
             "提示：尚未綁定 Apple Music Media-User-Token，請先前往「設定」綁定後再複製。",
             "Note: Bind your Apple Music Media-User-Token in Settings before transferring to Apple Music.",
-            "ヒント：設定で Apple Music Media-User-Token を登録してから複製してください。",
+            "ヒント：設定で Apple Music Media-User-Token を登録してからコピーしてください。",
             "안내: Apple Music으로 복사하려면 먼저 설정에서 Media-User-Token을 등록하세요."
         ]),
         ("提示：尚未登录网易云音乐账号，请先前往「设置」扫码或粘贴 Cookie 登录。", [
             "提示：尚未登入網易雲音樂帳號，請先前往「設定」掃碼或貼上 Cookie 登入。",
             "Note: Sign in to NetEase via QR or Cookie in Settings before transferring to NetEase.",
-            "ヒント：設定で NetEase にQRまたはCookieログインしてから複製してください。",
+            "ヒント：設定で NetEase にQRまたはCookieログインしてからコピーしてください。",
             "안내: 넷이즈로 복사하려면 먼저 설정에서 QR 또는 쿠키로 로그인하세요."
         ]),
         ("若原版 Apple Music 仍遇到点歌秒切、0:00 无声，可点击「一键修复」重置设备身份（自动备份）", [
@@ -1087,7 +1087,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ("可从 Windows 回收站还原。", ["可從 Windows 資源回收筒還原。", "You can restore it from the Windows Recycle Bin.", "Windows のごみ箱から元に戻せます。", "Windows 휴지통에서 복원할 수 있습니다."]),
         ("移到回收站", ["移到資源回收筒", "Move to Recycle Bin", "ごみ箱に移動", "휴지통으로 이동"]),
         ("无法移到回收站，文件未删除", ["無法移到資源回收筒，檔案未刪除", "Couldn't move to the Recycle Bin. The file was not deleted.", "ごみ箱に移動できませんでした。ファイルは削除されていません。", "휴지통으로 이동할 수 없습니다. 파일은 삭제되지 않았습니다."]),
-        ("添加到本地音乐？", ["加入本機音樂？", "Add to Local Music?", "ローカルミュージックに追加しますか？", "로컬 음악에 추가하시겠습니까?"]),
+        ("添加到本地音乐？", ["加入本機音樂？", "Add to Local Music?", "ローカル音楽に追加しますか？", "로컬 음악에 추가하시겠습니까?"]),
         ("添加后将扫描文件夹中的歌曲。", ["加入後將掃描資料夾中的歌曲。", "The folder will be scanned for songs.", "追加すると、フォルダ内の曲がスキャンされます。", "추가하면 폴더의 노래를 스캔합니다."]),
         ("粘贴的内容不是有效的 Media-User-Token，未保存", ["貼上的內容不是有效的 Media-User-Token，未儲存", "The pasted text is not a valid Media-User-Token and was not saved", "貼り付けた内容は有効な Media-User-Token ではないため、保存されませんでした", "붙여넣은 내용이 유효한 Media-User-Token이 아니므로 저장하지 않았습니다"]),
 
@@ -1991,7 +1991,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
             "Spotify · 라디오 믹스"
         ]),
         ("随心听", ["隨心聽", "Radio Mix", "ラジオミックス", "라디오 믹스"]),
-        ("为你推荐", ["為你推薦", "Made For You", "あなたへのおすすめ", "맞춤 추천"]),
+        ("为你推荐", ["為你推薦", "Made For You", "あなたにおすすめ", "맞춤 추천"]),
         ("Spotify 网页播放引擎 (实验性)", [
             "Spotify 網頁播放引擎 (實驗性)",
             "Spotify Web Player Engine (Experimental)",
