@@ -728,7 +728,7 @@ fn queue_next_container_menu_and_order_preservation() {
         )),
         "Container menu must expose QueueNextContainerTracks hit region"
     );
-    assert_eq!(i18n::translate_ui_text_for("插播到下一首（实验性）", i18n::ResolvedLang::En), "Play Next (Experimental)");
+    assert_eq!(i18n::translate_ui_text_for("插播到下一首（实验性）", i18n::ResolvedLang::En), "Play Next (Beta)");
     assert_eq!(r.total_d2d_end_draw_errors(), 0);
     drop(ui);
     drop(r);
