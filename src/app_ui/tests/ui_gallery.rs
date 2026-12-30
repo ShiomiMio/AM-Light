@@ -196,10 +196,10 @@ const SCENES: &[(&str, SceneFn)] = &[
         s.at(icon.center_x(), icon.center_y());
     }),
     ("output_devices", |s| {
-        s.home();
-        s.frames(3);
-        s.act(UiAction::ToggleOutputDevicePopover);
+        s.settings(SettingsSectionId::Audio);
         s.ui.devices = devices();
+        s.settle();
+        s.act(UiAction::ToggleOutputDevicePopover);
     }),
     ("more", |s| {
         s.home();

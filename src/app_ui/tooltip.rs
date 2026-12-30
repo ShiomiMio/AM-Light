@@ -371,6 +371,8 @@ impl AppUi {
             }
             UiAction::ToggleBiliVideoStage => ("打开视频", ""),
             UiAction::OpenCommentsModal => ("评论", ""),
+            UiAction::Comments(CommentsModalAction::Refresh) => ("刷新", ""),
+            UiAction::Comments(CommentsModalAction::Close) => ("关闭评论", "Esc"),
             // Video page
             UiAction::CloseBiliVideoStage => ("关闭视频", "Esc"),
             UiAction::SwitchBiliVideoToLyrics => ("歌词", ""),
@@ -393,6 +395,7 @@ impl AppUi {
             UiAction::OpenListenTogetherModal => ("一起听", ""),
             UiAction::StartNetEaseHeartbeatMode { .. } => ("心动模式", ""),
             // Top bar and sidebar
+            UiAction::Navigate(PageRoute::Settings) => ("设置", "Ctrl+,"),
             UiAction::NavigateBack => ("返回", "Alt+←"),
             UiAction::MinimalNavigateBack => ("返回", ""),
             UiAction::ToggleSidebar if self.settings.sidebar_collapsed => ("显示侧栏", ""),
@@ -412,6 +415,7 @@ impl AppUi {
             UiAction::RefreshCurrentDetail | UiAction::RefreshCurrentView => ("刷新", "F5"),
             UiAction::RescanLocalMedia => ("重新扫描", ""),
             UiAction::AddContainerToLibrary { .. } => ("添加到资料库", ""),
+            UiAction::PlayDetailTracks { shuffle: true, .. } => ("随机播放", ""),
             UiAction::DownloadTrack(_) => ("下载歌曲", ""),
             UiAction::CancelDownloadTask(_) => ("取消下载", ""),
             UiAction::RetryDownloadTask(_) => ("重试", ""),
