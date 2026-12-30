@@ -3070,14 +3070,7 @@ impl AppUi {
                     (modifiers & HOTKEY_MOD_SHIFT) != 0,
                     (modifiers & HOTKEY_MOD_WIN) != 0,
                 ) {
-                    for other in GlobalHotkeySlot::ALL {
-                        if other != slot && self.settings.global_hotkey_for(other) == binding {
-                            self.settings
-                                .set_global_hotkey_for(other, GlobalHotkeyBinding::unbound());
-                            self.global_hotkey_conflicts[other.index()] = false;
-                            self.global_hotkey_fallback_active[other.index()] = false;
-                        }
-                    }
+                    self.free_global_hotkey(slot, binding);
                     self.settings.set_global_hotkey_for(slot, binding);
                     self.selected_global_hotkey = slot;
                     self.recording_global_hotkey = None;

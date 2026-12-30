@@ -552,26 +552,42 @@ impl AppUi {
                 false,
             );
             self.hit_regions.push(HitRegion {
-                rect: item_r,
+                rect: RectF::new(seg_r.x + (i as f32) * half_w, seg_r.y, half_w, seg_h),
                 action: UiAction::SetGlobalHotkeyEditorLayer(*mask),
             });
         }
         cy += kb_card_h + GROUP_GAP;
 
         // 2. Selected Shortcut Inspector Bar
-        let sel_h = 52.0f32;
+        let sel_binding = self.settings.global_hotkey_for(selected);
+        let sel_recording = recording == Some(selected);
+        let sel_lbl_txt = i18n::translate_ui_text(selected.label());
+        let rec_lbl = if sel_recording { "取消录制" } else { "重新录制" };
+        let rec_w = Self::settings_button_width(r, rec_lbl);
+        let clears = sel_binding.is_bound() && !sel_recording;
+        let clr_w = if clears { Self::settings_button_width(r, "清除") } else { 0.0 };
+        let sel_parts = sel_binding.display_parts();
+        let part_widths: Vec<f32> = sel_parts
+            .iter()
+            .map(|part| (r.measure_single_line_text_width(part, 11.2, 500) + 14.0).max(26.0))
+            .collect();
+        let keys_w = if clears { part_widths.iter().map(|w| w + 5.0).sum() } else { 140.0f32 };
+        let buttons_w = rec_w + if clears { clr_w + 8.0 } else { 0.0 };
+        let full_lbl_w = r.measure_single_line_text_width(&sel_lbl_txt, 13.0, 600).max(64.0);
+        // Without room for all of it in one line, the keys and their buttons go below the name.
+        let two_lines = 26.0 + full_lbl_w.min(148.0) + keys_w + 12.0 + buttons_w + 74.0 > cw;
+        let line_h = 52.0f32;
+        let sel_h = if two_lines { line_h + 40.0 } else { line_h };
+        let keys_y = if two_lines { cy + 40.0 } else { cy };
         let sel_r = RectF::new(cx, cy, cw, sel_h);
         r.fill_rounded_rect(sel_r, 12.0, Theme::card_surface());
         r.stroke_rounded_rect_inset(sel_r, 12.0, Theme::card_border(), 1.0);
 
-        let sel_binding = self.settings.global_hotkey_for(selected);
         let sel_enabled = self.settings.is_global_hotkey_slot_enabled(selected);
-        let sel_recording = recording == Some(selected);
-        let sel_lbl_txt = i18n::translate_ui_text(selected.label());
-        let sel_lbl_w = r.measure_single_line_text_width(&sel_lbl_txt, 13.0, 600).clamp(64.0, 148.0);
+        let sel_lbl_w = full_lbl_w.min(if two_lines { cw - 100.0 } else { 148.0 });
         r.draw_text(
             selected.label(),
-            RectF::new(cx + 16.0, cy, sel_lbl_w + 4.0, sel_h),
+            RectF::new(cx + 16.0, cy, sel_lbl_w + 4.0, line_h),
             13.0,
             600,
             Theme::text_primary(),
@@ -580,11 +596,11 @@ impl AppUi {
             false,
         );
 
-        let chip_start_x = cx + 26.0 + sel_lbl_w;
+        let chip_start_x = if two_lines { cx + 16.0 } else { cx + 26.0 + sel_lbl_w };
         if sel_recording {
             r.draw_text(
                 "按下组合键…",
-                RectF::new(chip_start_x, cy, 140.0, sel_h),
+                RectF::new(chip_start_x, keys_y, 140.0, line_h),
                 12.0,
                 500,
                 accent,
@@ -595,7 +611,7 @@ impl AppUi {
         } else if !sel_binding.is_bound() {
             r.draw_text(
                 "未设置",
-                RectF::new(chip_start_x, cy, 120.0, sel_h),
+                RectF::new(chip_start_x, keys_y, 120.0, line_h),
                 12.0,
                 400,
                 Theme::text_muted(),
@@ -604,11 +620,9 @@ impl AppUi {
                 false,
             );
         } else {
-            let parts = sel_binding.display_parts();
             let mut px = chip_start_x;
-            for part in &parts {
-                let pw = (r.measure_single_line_text_width(part, 11.2, 500) + 14.0).max(26.0);
-                let pr = RectF::new(px, cy + (sel_h - 24.0) * 0.5, pw, 24.0);
+            for (part, &pw) in sel_parts.iter().zip(&part_widths) {
+                let pr = RectF::new(px, keys_y + (line_h - 24.0) * 0.5, pw, 24.0);
                 r.fill_rounded_rect(pr, 6.0, Theme::ink(if is_light { 0.08 } else { 0.13 }));
                 if !is_light {
                     r.stroke_rounded_rect_inset(pr, 6.0, Theme::ink(0.14), 0.75);
@@ -627,7 +641,7 @@ impl AppUi {
         }
 
         // Right-side controls: Clear (when bound) + Record/Cancel + Per-slot Enable Toggle
-        let toggle_row = RectF::new(cx + cw - 72.0, cy, 72.0, sel_h);
+        let toggle_row = RectF::new(cx + cw - 72.0, cy, 72.0, line_h);
         self.draw_ipad_switch(
             r,
             toggle_row,
@@ -636,13 +650,13 @@ impl AppUi {
             0.0,
         );
         self.hit_regions.push(HitRegion {
-            rect: RectF::new(cx + cw - 66.0, cy + 8.0, 56.0, sel_h - 16.0),
+            rect: RectF::new(cx + cw - 66.0, cy + 8.0, 56.0, line_h - 16.0),
             action: UiAction::ToggleGlobalHotkeySlotEnabled(selected),
         });
 
-        let rec_lbl = if sel_recording { "取消录制" } else { "重新录制" };
-        let rec_w = Self::settings_button_width(r, rec_lbl);
-        let rec_r = RectF::new(cx + cw - 74.0 - rec_w, cy + (sel_h - 28.0) * 0.5, rec_w, 28.0);
+        let buttons_right = cx + cw - if two_lines { 16.0 } else { 74.0 };
+        let buttons_y = keys_y + (line_h - 28.0) * 0.5;
+        let rec_r = RectF::new(buttons_right - rec_w, buttons_y, rec_w, 28.0);
         self.draw_ipad_pill_btn(
             r,
             rec_r,
@@ -652,9 +666,8 @@ impl AppUi {
             Some(UiAction::StartRecordGlobalHotkey(selected)),
         );
 
-        if sel_binding.is_bound() && !sel_recording {
-            let clr_w = Self::settings_button_width(r, "清除");
-            let clr_r = RectF::new(rec_r.x - 8.0 - clr_w, cy + (sel_h - 28.0) * 0.5, clr_w, 28.0);
+        if clears {
+            let clr_r = RectF::new(rec_r.x - 8.0 - clr_w, buttons_y, clr_w, 28.0);
             self.draw_ipad_pill_btn(
                 r,
                 clr_r,
@@ -666,7 +679,7 @@ impl AppUi {
         }
         cy += sel_h + GROUP_GAP;
 
-        // 3. Two-column "全部快捷键" Grid + Footer Reset Row
+        // 3. "全部快捷键" Grid, in two columns where a name and four keys fit side by side + Footer Reset Row
         r.draw_text(
             "全部快捷键",
             RectF::new(cx + 6.0, cy, cw - 12.0, 22.0),
@@ -679,9 +692,9 @@ impl AppUi {
         );
         cy += 26.0;
 
-        let cols = 2usize;
         let gutter = 10.0f32;
-        let cell_w = ((cw - gutter) / (cols as f32)).max(160.0);
+        let cols = if cw >= 610.0 { 2usize } else { 1 };
+        let cell_w = (cw - gutter * (cols - 1) as f32) / (cols as f32);
         let cell_h = 42.0f32;
         let row_gap = 6.0f32;
         let row_count = GlobalHotkeySlot::ALL.len().div_ceil(cols);

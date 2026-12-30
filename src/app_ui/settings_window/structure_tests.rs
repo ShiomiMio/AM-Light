@@ -1001,10 +1001,80 @@ fn settings_animations_come_to_rest() {
     settle(&mut b, &mut s, "scrolling back");
     let entry = hit(&s, |a| matches!(a, UiAction::OpenSettingsDetail(Detail::Motion))).unwrap();
     click(&mut s, &mut b.ui, entry);
-    assert!(s.page_move == PageMove::Push);
+    assert!(s.slide.as_ref().is_some_and(|slide| slide.at == 0.0));
     settle(&mut b, &mut s, "push");
     assert!(s.escape(&mut b.ui));
-    assert!(s.page_move == PageMove::Pop);
+    assert!(s.slide.as_ref().is_some_and(|slide| slide.at == 1.0));
     settle(&mut b, &mut s, "pop");
+    assert!(s.slide.is_none());
+    b.close();
+}
+
+#[test]
+fn a_page_slides_over_its_parent_and_turns_round_on_the_way() {
+    let mut b = Bench::new("settings_slide", 980, 1400);
+    b.ui.settings.reduce_motion = false;
+    everything_on(&mut b.ui);
+    let mut s = SettingsSurface::detached();
+    s.open(&mut b.ui);
+    let frames = |b: &mut Bench, s: &mut SettingsSurface, n: usize| {
+        for _ in 0..n {
+            s.last_frame_at = Some(Instant::now() - std::time::Duration::from_millis(16));
+            s.draw(&mut b.ui, &mut b.r);
+        }
+    };
+    let at = |s: &SettingsSurface| s.slide.as_ref().map(|slide| slide.at);
+    for page in Detail::ALL {
+        b.show(&mut s, page.parent(), None);
+        frames(&mut b, &mut s, 1);
+        s.navigate(&mut b.ui, UiAction::OpenSettingsDetail(page));
+        // Both pages are drawn now; the one that leaves takes no clicks.
+        frames(&mut b, &mut s, 6);
+        let half = at(&s).expect("on its way");
+        assert!(half > 0.1 && half < 0.95, "{page:?} is at {half}");
+        assert!(hit(&s, |a| matches!(a, UiAction::OpenSettingsDetail(_))).is_none(), "{page:?}");
+        s.navigate(&mut b.ui, UiAction::CloseSettingsDetail);
+        assert_eq!(at(&s), Some(half), "{page:?} jumps when it turns round");
+        frames(&mut b, &mut s, 90);
+        assert!(at(&s).is_none() && !s.animating, "{page:?} does not arrive");
+        assert!(hit(&s, |a| matches!(a, UiAction::CloseSettingsDetail)).is_none());
+    }
+    // With less motion the page is there at once.
+    b.ui.settings.reduce_motion = true;
+    s.navigate(&mut b.ui, UiAction::OpenSettingsDetail(Detail::Supporters));
+    assert!(s.slide.is_none());
+    b.close();
+}
+
+#[test]
+fn hotkey_editor_fits_a_narrow_window_and_says_which_action_lost_its_keys() {
+    let mut b = Bench::new("settings_hotkeys", 620, 1400);
+    let mut s = SettingsSurface::detached();
+    s.open(&mut b.ui);
+    b.ui.settings.global_hotkeys_enabled = true;
+    b.ui.selected_global_hotkey = GlobalHotkeySlot::ToggleDesktopLyricsLock;
+    b.show(&mut s, Section::General, Some(Detail::Hotkeys));
+    let slot = b.ui.selected_global_hotkey;
+    let keys = b.ui.settings.global_hotkey_for(slot);
+    assert!(keys.is_bound());
+    let buttons = [
+        hit(&s, |a| matches!(a, UiAction::ClearGlobalHotkey(_))).unwrap(),
+        hit(&s, |a| matches!(a, UiAction::ToggleGlobalHotkeySlotEnabled(_))).unwrap(),
+        hit(&s, |a| matches!(a, UiAction::ResetGlobalHotkeys)).unwrap(),
+    ];
+    for rect in buttons {
+        assert!(rect.right() <= 620.0 && rect.h >= 28.0, "{rect:?}");
+    }
+    // The keys of the action have a line of their own when they do not fit beside the name.
+    assert!(buttons[0].y >= buttons[1].bottom() - 8.0, "{buttons:?}");
+
+    b.ui.execute_action(UiAction::BindGlobalHotkeyFromKey {
+        slot: GlobalHotkeySlot::PlayPause,
+        modifiers: keys.modifiers,
+        vk: keys.vk,
+    });
+    assert!(!b.ui.settings.global_hotkey_for(slot).is_bound());
+    let (said, is_error, _) = b.ui.banner_text.clone().expect("the user is told");
+    assert!(said.contains(slot.label()) && !is_error);
     b.close();
 }

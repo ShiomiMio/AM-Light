@@ -408,7 +408,10 @@ const SCENES: &[(&str, SceneFn)] = &[
     ("settings_lyrics", |s| s.settings(SettingsSectionId::Lyrics)),
     ("settings_advanced", |s| s.settings(SettingsSectionId::Advanced)),
     ("settings_about", |s| s.settings(SettingsSectionId::About)),
-    ("settings_hotkeys", |s| s.settings_detail(SettingsDetailPage::Hotkeys)),
+    ("settings_hotkeys", |s| {
+        s.ui.settings.global_hotkeys_enabled = true;
+        s.settings_detail(SettingsDetailPage::Hotkeys);
+    }),
     ("settings_colors", |s| s.settings_detail(SettingsDetailPage::CustomColors)),
     ("settings_background", |s| s.settings_detail(SettingsDetailPage::AppBackground)),
     ("settings_background_media", |s| {
@@ -424,6 +427,29 @@ const SCENES: &[(&str, SceneFn)] = &[
     ("settings_custom_sources", |s| s.settings_detail(SettingsDetailPage::CustomSources)),
     ("settings_plugins", |s| s.settings_detail(SettingsDetailPage::Plugins)),
     ("settings_bili", |s| s.settings_detail(SettingsDetailPage::BiliPlayback)),
+    ("settings_proxy", |s| s.settings_detail(SettingsDetailPage::Proxy)),
+    ("settings_diagnostics", |s| s.settings_detail(SettingsDetailPage::Diagnostics)),
+    ("settings_spatial", |s| {
+        s.ui.binaural.active = true;
+        s.settings_detail(SettingsDetailPage::SpatialAudio);
+    }),
+    ("settings_quality_badge", |s| {
+        s.ui.settings.lyrics_audio_quality_badge.enabled = true;
+        s.settings_detail(SettingsDetailPage::QualityBadge);
+    }),
+    ("settings_refresh_rates", |s| s.settings_detail(SettingsDetailPage::RefreshRates)),
+    ("settings_supporters", |s| s.settings_detail(SettingsDetailPage::Supporters)),
+    ("settings_background_gradient", |s| {
+        s.ui.settings.custom_bg_mode = CustomBgMode::SolidColor;
+        s.ui.settings.custom_bg_gradient_enabled = true;
+        s.settings_detail(SettingsDetailPage::AppBackground);
+    }),
+    ("settings_netease", |s| {
+        s.ui.settings.playback_backend = PlaybackBackend::NetEase;
+        s.settings(SettingsSectionId::Sources);
+    }),
+    ("settings_search", |s| s.settings_search("歌词")),
+    ("settings_search_none", |s| s.settings_search("zzz")),
     ("settings_window", |s| {
         s.home();
         s.frames(3);
@@ -507,11 +533,6 @@ const SCENES: &[(&str, SceneFn)] = &[
             ..qr
         });
         s.act(UiAction::OpenQrZoomModal);
-    }),
-    ("settings_window_appearance", |s| {
-        s.home();
-        s.frames(3);
-        s.ui.open_settings_overlay(Some(SettingsSectionId::Appearance));
     }),
     ("custom_source_home", |s| {
         s.ui.settings.playback_backend = PlaybackBackend::CustomSource;
@@ -689,6 +710,12 @@ const STRIPS: &[(&str, SceneFn, SceneFn)] = &[
     }),
     ("move_sidebar", |s| s.home(), |s| s.act(UiAction::ToggleSidebar)),
     ("move_settings_window", |s| s.home(), |s| s.ui.open_settings_overlay(None)),
+    ("move_settings_push", |s| s.settings(SettingsSectionId::Lyrics), |s| {
+        s.settings_click(|a| matches!(a, UiAction::OpenSettingsDetail(SettingsDetailPage::DesktopLyrics)));
+    }),
+    ("move_settings_pop", |s| s.settings_detail(SettingsDetailPage::DesktopLyrics), |s| {
+        s.settings_click(|a| matches!(a, UiAction::CloseSettingsDetail));
+    }),
     ("move_toast", |s| s.home(), |s| s.toast("已添加到资料库", false)),
     ("move_shelf", |s| s.home(), |s| {
         let next = |a: &UiAction| matches!(a, UiAction::PageShelf { forward: true, .. });
@@ -1000,14 +1027,30 @@ impl Stage {
         self.ui.playhead_anchor_inst = Instant::now();
     }
 
+    /// The settings as they open over the main window.
     fn settings(&mut self, id: SettingsSectionId) {
-        self.route(PageRoute::Settings);
-        self.ui.settings_nav.open_subpage_instant(id);
+        self.home();
+        self.ui.open_settings_overlay(Some(id));
     }
 
     fn settings_detail(&mut self, page: SettingsDetailPage) {
-        self.route(PageRoute::Settings);
-        self.act(UiAction::OpenSettingsDetail(page));
+        self.ui.pending_settings_detail = Some(page);
+        self.settings(page.parent());
+    }
+
+    fn settings_click(&mut self, want: fn(&UiAction) -> bool) {
+        let panel = self.ui.settings_overlay_rect;
+        let surface = self.ui.settings_overlay_surface.as_ref().expect("the settings are open");
+        let hit = surface.hits.iter().find(|h| want(&h.action)).expect("the control is not on screen");
+        let (x, y) = (panel.x + hit.rect.center_x(), panel.y + hit.rect.center_y());
+        self.ui.settings_overlay_mouse_down(x, y);
+        self.ui.settings_overlay_mouse_up(x, y);
+    }
+
+    fn settings_search(&mut self, text: &str) {
+        self.settings(SettingsSectionId::General);
+        self.ui.settings_overlay_focus_search();
+        self.ui.settings_overlay_paste(text);
     }
 
     fn bili(&mut self, route: PageRoute) {

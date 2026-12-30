@@ -3352,6 +3352,22 @@ impl AppUi {
         true
     }
 
+    /// Takes `binding` from the action that has it, so that `slot` can have it, and says so.
+    pub(in crate::app_ui) fn free_global_hotkey(
+        &mut self,
+        slot: GlobalHotkeySlot,
+        binding: GlobalHotkeyBinding,
+    ) {
+        for other in GlobalHotkeySlot::ALL {
+            if other != slot && self.settings.global_hotkey_for(other) == binding {
+                self.settings.set_global_hotkey_for(other, GlobalHotkeyBinding::unbound());
+                self.global_hotkey_conflicts[other.index()] = false;
+                self.global_hotkey_fallback_active[other.index()] = false;
+                self.set_banner(format!("“{}”不再有快捷键", other.label()), false);
+            }
+        }
+    }
+
     pub fn handle_global_hotkey_record_key(
         &mut self,
         vk: u16,
@@ -3395,15 +3411,7 @@ impl AppUi {
             );
             return true;
         };
-        // Avoid self-conflict if another slot already held this exact key combo
-        for other in GlobalHotkeySlot::ALL {
-            if other != slot && self.settings.global_hotkey_for(other) == binding {
-                self.settings
-                    .set_global_hotkey_for(other, GlobalHotkeyBinding::unbound());
-                self.global_hotkey_conflicts[other.index()] = false;
-                self.global_hotkey_fallback_active[other.index()] = false;
-            }
-        }
+        self.free_global_hotkey(slot, binding);
         self.settings.set_global_hotkey_for(slot, binding);
         self.recording_global_hotkey = None;
         if self.wake_hwnd != 0 {
