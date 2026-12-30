@@ -83,6 +83,8 @@ pub(in crate::d2d_renderer) struct LyricsBackdropTransition {
     pub(in crate::d2d_renderer) waiting_ready: bool,
     pub(in crate::d2d_renderer) last_sig: Option<(LyricsBackdropStyle, LyricsAuroraPipeline, bool, bool)>,
     shader_frame: Option<ShaderBackdropFrame>,
+    /// The page shows the plain colours because its shader is not compiled or loaded yet.
+    shader_pending: bool,
 }
 
 /// The shader backdrop frame the page drew last.
@@ -109,7 +111,7 @@ impl LyricsBackdropTransition {
     }
 
     pub(in crate::d2d_renderer) fn is_active(&self) -> bool {
-        self.waiting_ready || self.started.is_some()
+        self.waiting_ready || self.shader_pending || self.started.is_some()
     }
 }
 
@@ -661,6 +663,7 @@ impl D2DRenderer {
         let sig = (style, self.lyrics_aurora_pipeline, free_blur, will_have_cover);
         if let Some(old_sig) = self.lyrics_backdrop_trans.last_sig {
             if old_sig != sig {
+                self.lyrics_backdrop_trans.shader_pending = false;
                 if style == LyricsBackdropStyle::ArtworkAurora {
                     self.mesh_last_bake_at = None;
                     self.mesh_last_fallback_bake_at = None;
@@ -690,6 +693,12 @@ impl D2DRenderer {
                 match self.draw_paced_shader_backdrop(win_rect, params) {
                     GpuShaderDrawOutcome::Ready => {
                         self.fill_rect(win_rect, Color::rgba(8, 10, 16, veil));
+                        if std::mem::take(&mut self.lyrics_backdrop_trans.shader_pending)
+                            && !reduce_motion
+                            && self.capture_lyrics_backdrop_snapshot(win_rect)
+                        {
+                            self.lyrics_backdrop_trans.waiting_ready = true;
+                        }
                         if let Some(bmp) = self
                             .viz_shaders_gpu
                             .as_ref()
@@ -711,6 +720,7 @@ impl D2DRenderer {
                             self.draw_d2d_bitmap_interp(&prev, win_rect, 0.0, true, 1.0);
                             return true;
                         }
+                        self.lyrics_backdrop_trans.shader_pending = true;
                         self.draw_lyrics_fallback_aurora_bg(
                             win_rect,
                             phase,
@@ -721,6 +731,7 @@ impl D2DRenderer {
                         return false;
                     }
                     GpuShaderDrawOutcome::Failed => {
+                        self.lyrics_backdrop_trans.shader_pending = false;
                         let drew = self.draw_lyrics_artwork_mesh_bg_inner(
                             win_rect,
                             artwork_key,
@@ -6809,6 +6820,29 @@ mod aurora_opt_tests {
         let second = draw(&mut r, page);
         shown(&mut r, now - FAST_BAKE_INTERVAL);
         assert_ne!(draw(&mut r, page), second);
+
+        // The plain colours shown while the shader was loading fade out under its first frame.
+        r.draw_lyrics_fallback_aurora_bg(page, 0.0, 0.0, &palette(), true);
+        r.lyrics_backdrop_trans.shader_pending = true;
+        assert!(r.lyrics_style_is_crossfading(), "a paused page has to come back for the shader");
+        let mut fades = [false; 2];
+        for on in &mut fades {
+            r.draw_lyrics_backdrop_unified(
+                page,
+                LyricsBackdropStyle::Silk,
+                None,
+                true,
+                0.0,
+                [0.0; 3],
+                &palette(),
+                true,
+                false,
+                Some(&params),
+            );
+            *on = r.lyrics_style_is_crossfading();
+            r.lyrics_backdrop_trans.started = None;
+        }
+        assert_eq!(fades, [r.supports_fp16_effects(), false]);
         assert!(unsafe { r.dc.EndDraw(None, None) }.is_ok());
         drop(r);
         unsafe {
