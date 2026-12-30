@@ -1,7 +1,7 @@
 //! Search page: recent searches and categories before typing, then the result overview and the
 //! single-type lists.
 
-use super::shelf::{ShelfCard, ShelfItems};
+use super::shelf::{ShelfCard, ShelfGrid, ShelfItems};
 use super::*;
 
 /// `search_filter` value for the matches in the user's own library.
@@ -142,9 +142,40 @@ fn kind_word(kind: &str, fallback: &'static str) -> &'static str {
     }
 }
 
+/// The word for one result. The table has the plural of the section titles, which only English
+/// tells apart.
+fn one_of_kind(kind: &'static str, lang: i18n::ResolvedLang) -> String {
+    let word = i18n::translate_ui_text_for(kind, lang);
+    let one = word.strip_suffix('s').filter(|_| lang == i18n::ResolvedLang::En);
+    one.unwrap_or(&word).to_string()
+}
+
 /// Errors that name something the user can fix are told as they are, the rest is technical.
 fn is_account_error(err: &str) -> bool {
-    ["登录", "Cookie", "Token", "会员", "音源"].iter().any(|word| err.contains(word))
+    err.contains("登录")
+        || err.contains("会员")
+        || err.contains("音源")
+        || err.contains("Cookie")
+        || err.contains("Token")
+}
+
+/// The second line of a tile: names stay as they are, a number of songs is put into words.
+fn tile_line(kind: String, detail: &str, lang: i18n::ResolvedLang) -> String {
+    let detail = detail.trim();
+    if detail.is_empty() || detail == kind {
+        return kind;
+    }
+    let mut line = kind;
+    for part in detail.split(" · ") {
+        let part = if is_track_count_subtitle_label(part) {
+            i18n::translate_ui_text_for(part, lang)
+        } else {
+            part.into()
+        };
+        line.push_str(" · ");
+        line.push_str(&part);
+    }
+    line
 }
 
 struct Tile<'a> {
@@ -210,7 +241,12 @@ impl AppUi {
         if !has_remote {
             if searching {
                 if filter == 0 {
-                    y = self.draw_skeleton_tiles(r, x0, y + 36.0, w) + SECTION_GAP;
+                    y = self.draw_skeleton_heading(r, x0, y);
+                    y = self.draw_skeleton_tiles(r, x0, y, w) + SECTION_GAP;
+                    y = self.draw_skeleton_heading(r, x0, y);
+                    if !is_bili {
+                        return self.draw_skeleton_songs(r, x0, y, w) + 24.0;
+                    }
                 }
                 return self.draw_skeleton_track_rows(r, x0, y, w, 5) + 24.0;
             }
@@ -585,6 +621,28 @@ impl AppUi {
         y + rows as f32 * (TILE_H + TILE_GAP) - if rows > 0 { TILE_GAP } else { 0.0 }
     }
 
+    fn draw_skeleton_heading(&self, r: &mut D2DRenderer, x0: f32, y: f32) -> f32 {
+        let bar = RectF::new(x0, y + 6.0, 92.0, 16.0);
+        r.fill_rounded_rect(bar, 6.0, Theme::ink(self.skeleton_pulse_alpha(0.0)));
+        y + 36.0
+    }
+
+    /// In the columns of the song shelf that takes its place.
+    fn draw_skeleton_songs(&self, r: &mut D2DRenderer, x0: f32, y: f32, w: f32) -> f32 {
+        let grid = ShelfGrid::new(HomeSectionLayout::TrackGrid, w, 12, 4, false);
+        for i in 0..grid.cols * grid.rows {
+            let at = grid.rect(i);
+            let (x, top) = (x0 + at.x, y + at.y);
+            let a = self.skeleton_pulse_alpha(i as f32 * 0.14);
+            r.fill_rounded_rect(RectF::new(x + 6.0, top + 5.0, 48.0, 48.0), 7.0, Theme::ink(a * 1.25));
+            let (tx, tw) = (x + 66.0, (at.w - 90.0).max(40.0));
+            let long = [0.62, 0.48, 0.70, 0.54][i % 4];
+            r.fill_rounded_rect(RectF::new(tx, top + 14.0, tw * long, 12.0), 5.5, Theme::ink(a * 1.3));
+            r.fill_rounded_rect(RectF::new(tx, top + 35.0, tw * 0.36, 10.0), 4.5, Theme::ink(a));
+        }
+        y + grid.height()
+    }
+
     fn draw_skeleton_tiles(&self, r: &mut D2DRenderer, x0: f32, y: f32, w: f32) -> f32 {
         let cap = tile_cap(w);
         for slot in 0..cap {
@@ -746,13 +804,9 @@ impl AppUi {
             true,
             false,
         );
-        let kind = i18n::translate_ui_text(tile.kind);
-        let detail = tile.detail.trim();
-        let line = if detail.is_empty() || detail == tile.kind || detail == kind {
-            kind.into_owned()
-        } else {
-            format!("{kind} · {detail}")
-        };
+        let lang = i18n::active_resolved_language();
+        let detail = if tile.detail.trim() == tile.kind { "" } else { tile.detail };
+        let line = tile_line(one_of_kind(tile.kind, lang), detail, lang);
         r.draw_text_raw(
             &line,
             RectF::new(tx, rect.y + 37.0, tw, 18.0),
@@ -992,6 +1046,26 @@ mod tests {
         );
         assert_eq!(pick_top_hits("nobody", &artists, &songs, &albums, &[], 2)[0], TopHit::Artist(1));
         assert!(pick_top_hits("x", &[], &[], &[], &[], 6).is_empty());
+    }
+
+    #[test]
+    fn a_result_is_named_in_the_singular() {
+        use i18n::ResolvedLang::*;
+        assert_eq!(one_of_kind("专辑", En), "Album");
+        assert_eq!(one_of_kind("艺人", En), "Artist");
+        assert_eq!(one_of_kind("歌曲", En), "Song");
+        assert_eq!(one_of_kind("播放列表", En), "Playlist");
+        assert_eq!(one_of_kind("专辑", Ja), "アルバム");
+    }
+
+    #[test]
+    fn the_second_line_of_a_tile_counts_songs_in_the_language_of_the_app() {
+        use i18n::ResolvedLang::*;
+        assert_eq!(tile_line("Playlist".into(), "Mina · 24 首", En), "Playlist · Mina · 24 songs");
+        assert_eq!(tile_line("Playlist".into(), "24 首歌曲", En), "Playlist · 24 songs");
+        assert_eq!(tile_line("Song".into(), "首里 · 晴れ", En), "Song · 首里 · 晴れ");
+        assert_eq!(tile_line("Album".into(), " Album ", En), "Album");
+        assert_eq!(tile_line("专辑".into(), "", ZhCn), "专辑");
     }
 
     #[test]
