@@ -356,6 +356,20 @@ impl AppUi {
         r.draw_crossfade_overlay(area, smoothstep(0.0, 1.0, t));
     }
 
+    /// Glides a scrolled page back to its top. `false` when it is there already.
+    pub(in crate::app_ui) fn scroll_page_to_top(&mut self) -> bool {
+        let lists = self.route == PageRoute::LocalMusic && self.local_master_scroll_target_y > 1.0;
+        if self.scroll_target_y <= 1.0 && !lists {
+            return false;
+        }
+        self.scroll_restore = None;
+        self.scroll_target_y = 0.0;
+        if lists {
+            self.local_master_scroll_target_y = 0.0;
+        }
+        true
+    }
+
     /// Takes a picture of the old page when the route has changed, then fades it out.
     pub(in crate::app_ui) fn step_page_fade(&mut self, r: &mut D2DRenderer, dt: f32) {
         if std::mem::take(&mut self.page_fade_pending) {
@@ -419,6 +433,8 @@ impl AppUi {
                 }
                 self.scroll_y = y;
                 self.scroll_target_y = y;
+                // Nobody scrolled, so the bar has nothing to show.
+                self.page_scrollbar.last_observed_scroll_y = y;
                 if back.want > max + 1.0 {
                     back.held_at = Some(y);
                     self.scroll_restore = Some(back);
@@ -1252,6 +1268,14 @@ mod tests {
         }
         assert_eq!(ui.route, PageRoute::LibSongs);
         assert_eq!(ui.scroll_y, scrolled, "back where it was");
+        assert_eq!(ui.page_scrollbar.activity_t, 0.0, "nobody scrolled");
+
+        // Its own sidebar row leads back to the top, and stays on the page.
+        ui.navigate_to(PageRoute::LibSongs);
+        for _ in 0..90 {
+            ui.step_and_render(&mut r, DT);
+        }
+        assert_eq!((&ui.route, ui.scroll_y), (&PageRoute::LibSongs, 0.0));
 
         // No movement, but still a fade.
         ui.settings.reduce_motion = true;
@@ -1285,6 +1309,24 @@ mod tests {
         drop(ui);
         drop(r);
         destroy_offscreen_test_window(hwnd, com);
+    }
+
+    #[test]
+    fn the_scrollbar_waits_without_frames_and_wakes_to_fade() {
+        let mut bar = PageScrollbarState::default();
+        for i in 1..40 {
+            bar.step(1.0 / 60.0, i as f32 * 10.0, 600.0, 4000.0, false, false, false);
+        }
+        assert_eq!(bar.activity_t, 1.0);
+        assert!(!bar.is_animating(false), "nothing moves while it waits");
+        let ms = bar.wake_ms().expect("asks for the frame that starts the fade");
+        bar.pass_time(ms as f32 / 1000.0 - 0.08);
+        bar.step(0.08, 390.0, 0.0, 4000.0, false, false, false);
+        assert!(bar.is_animating(false) && bar.wake_ms().is_none());
+        for _ in 0..120 {
+            bar.step(1.0 / 60.0, 390.0, 0.0, 4000.0, false, false, false);
+        }
+        assert_eq!((bar.activity_t, bar.is_animating(false)), (0.0, false));
     }
 
     /// Opening a page tinted by its cover, from the sidebar or from a card, with the cover at hand

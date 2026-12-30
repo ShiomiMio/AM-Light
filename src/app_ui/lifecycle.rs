@@ -2121,10 +2121,16 @@ impl AppUi {
                 let left = self.banner_duration_ms.max(1500) as u128;
                 left.saturating_sub(shown_at.elapsed().as_millis()) as u32 + 1
             });
-        [self.marquee_next_wake_ms(), self.tooltip.wake_ms(), banner_ends]
-            .into_iter()
-            .flatten()
-            .min()
+        [
+            self.marquee_next_wake_ms(),
+            self.tooltip.wake_ms(),
+            banner_ends,
+            self.page_scrollbar.wake_ms(),
+            self.sidebar_scrollbar.wake_ms(),
+        ]
+        .into_iter()
+        .flatten()
+        .min()
     }
 
     pub fn set_test_mini_player_marquee_metrics(

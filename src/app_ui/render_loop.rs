@@ -1228,6 +1228,9 @@ impl AppUi {
             } else {
                 0.0
             };
+            // Frames may pause while the thumb only waits to fade.
+            self.page_scrollbar.pass_time(raw_dt - dt);
+            self.sidebar_scrollbar.pass_time(raw_dt - dt);
             self.page_scrollbar.step(
                 dt,
                 self.scroll_y,

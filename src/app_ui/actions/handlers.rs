@@ -270,6 +270,8 @@ impl AppUi {
             self.scroll_y = restored_scroll;
             self.scroll_target_y = restored_scroll;
             self.scroll_vel_y = 0.0;
+            self.page_scrollbar.reset_for_route(restored_scroll);
+            self.alpha_index.reset_for_route();
             self.narrow_sidebar_overlay_open = false;
             self.show_queue_popover = false;
             self.show_more_popover = false;
