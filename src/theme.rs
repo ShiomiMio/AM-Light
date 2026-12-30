@@ -1523,6 +1523,20 @@ impl Theme {
     /// rendered over the intentionally dark Lyrics Overlay still match the active theme pack.
     /// When no custom palette or extended override is active, returns the exact built-in defaults.
     pub fn modal_tokens_for(is_light: bool) -> ModalColorTokens {
+        let mut t = Self::modal_tokens_without_contrast(is_light);
+        if Self::is_high_contrast() {
+            let ink = t.text_primary;
+            t.panel_tint.a = 1.0;
+            t.text_secondary = ink.with_alpha(0.90);
+            t.text_tertiary = ink.with_alpha(0.70);
+            (t.panel_rim, t.card_border, t.menu_border) =
+                (ink.with_alpha(0.50), ink.with_alpha(0.50), ink.with_alpha(0.50));
+            (t.control_border, t.control_border_strong) = (ink.with_alpha(0.60), ink);
+        }
+        t
+    }
+
+    fn modal_tokens_without_contrast(is_light: bool) -> ModalColorTokens {
         let custom_canvas = Self::load_slot_for(&CANVAS_ON_DARK, &CANVAS_ON_LIGHT, is_light);
         let custom_surface = Self::load_slot_for(&SURFACE_ON_DARK, &SURFACE_ON_LIGHT, is_light);
         let custom_text = Self::load_slot_for(&TEXT_ON_DARK, &TEXT_ON_LIGHT, is_light);
@@ -1552,7 +1566,7 @@ impl Theme {
                     panel_tint: Color::rgba(249, 249, 251, 0.95),
                     panel_rim: Color::rgba(255, 255, 255, 0.85),
                     text_primary: Color::rgb(28, 28, 30),
-                    text_secondary: Color::rgba(60, 60, 67, 0.72),
+                    text_secondary: Color::rgba(60, 60, 67, 0.76),
                     text_tertiary: Color::rgba(60, 60, 67, 0.40),
                     card_fill: Color::rgb(255, 255, 255),
                     card_border: Color::rgba(15, 23, 42, 0.13),
@@ -1972,6 +1986,13 @@ mod light_theme_token_tests {
             assert!(Theme::text_secondary().contrast_ratio(bg) >= 7.0);
             assert!(Theme::text_muted().contrast_ratio(bg) >= 7.0);
             assert!(line(Theme::separator()) > normal && line(Theme::control_border()) >= 3.0);
+            let modal = Theme::modal_tokens_for(light);
+            let on_panel = |c: Color| {
+                let panel = modal.panel_tint.with_alpha(1.0);
+                panel.lerp(c.with_alpha(1.0), c.a).contrast_ratio(panel)
+            };
+            assert!(on_panel(modal.text_secondary) >= 7.0);
+            assert!(on_panel(modal.control_border) >= 3.0 && on_panel(modal.card_border) >= 2.5);
             Theme::set_high_contrast(false);
         }
         Theme::set_light_mode(prev);
