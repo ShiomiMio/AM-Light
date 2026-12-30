@@ -53,6 +53,19 @@ pub(in crate::app_ui) fn all_hires(tracks: &[AgentTrackInput]) -> bool {
             .all(|t| t.audio_traits.iter().any(|a| a == "hi-res-lossless"))
 }
 
+/// Whether the header may carry the Hi-Res mark: an album with such songs, or a list of nothing else.
+/// On an artist it would say nothing.
+fn page_is_hires(detail: &ContainerDetailData) -> bool {
+    let is_hires = |t: &AgentTrackInput| t.audio_traits.iter().any(|a| a == "hi-res-lossless");
+    if is_artist_media_kind(&detail.kind) {
+        false
+    } else if detail.kind.contains("album") {
+        detail.tracks.iter().any(is_hires)
+    } else {
+        all_hires(&detail.tracks)
+    }
+}
+
 /// Adds what Apple Music says about a song on this page but no other list needs.
 pub(in crate::app_ui) fn with_am_marks(
     mut tr: AgentTrackInput,
@@ -118,6 +131,10 @@ pub struct DetailPageUi {
     /// `0` = three lines, `1` = the whole description.
     pub desc_spring: lyrics::Spring1D,
     pub all_top_songs: bool,
+    /// Bottom of the title in the header, measured from the top of the page.
+    pub title_end: f32,
+    /// Top of the first row at scroll position 0, and the width of the list.
+    pub rows: (f32, f32),
 }
 
 impl Default for DetailPageUi {
@@ -129,6 +146,8 @@ impl Default for DetailPageUi {
             desc_open: false,
             desc_spring: lyrics::Spring1D::paced(0.0, pace::PANEL),
             all_top_songs: false,
+            title_end: 60.0,
+            rows: (0.0, 0.0),
         }
     }
 }
@@ -302,24 +321,98 @@ pub(in crate::app_ui) fn widest_gap(
     best
 }
 
+/// Between the line below the header and the first row, so that its highlight stays clear of the line.
+pub(in crate::app_ui) const HERO_LIST_GAP: f32 = 6.0;
+
+/// Below this width the cover stands above the text instead of beside it.
+const HERO_STACK_W: f32 = 540.0;
+
+/// Where the words and buttons of the header go: beside the cover, or centred below it.
+#[derive(Clone, Copy, Debug)]
+pub(in crate::app_ui) struct HeroColumn {
+    pub x: f32,
+    pub w: f32,
+    /// The title is placed from here.
+    pub top: f32,
+    pub centred: bool,
+}
+
+impl HeroColumn {
+    /// Cover and column for a page `w` wide. `wide_art` is a video still instead of a square cover.
+    pub fn layout(x0: f32, y: f32, w: f32, win_h: f32, wide_art: bool) -> (RectF, Self) {
+        let centred = w < HERO_STACK_W;
+        let (art_w, art_h) = match (wide_art, centred) {
+            (true, false) => {
+                let aw = 288.0f32.min(w * 0.40).max(210.0);
+                (aw, (aw * 9.0 / 16.0).round())
+            }
+            (true, true) => {
+                let aw = (w * 0.84).min(360.0).round();
+                (aw, (aw * 9.0 / 16.0).round())
+            }
+            (false, false) => {
+                let side = 228.0f32.min(w * 0.34).max(164.0);
+                (side, side)
+            }
+            (false, true) => {
+                let side = (win_h * 0.31).min(w * 0.60).clamp(148.0, 260.0).round();
+                (side, side)
+            }
+        };
+        if centred {
+            let art = RectF::new((x0 + (w - art_w) * 0.5).round(), y, art_w, art_h);
+            return (art, Self { x: x0, w, top: art.bottom() - 8.0, centred });
+        }
+        let art = RectF::new(x0, y, art_w, art_h);
+        let x = art.right() + 28.0;
+        (art, Self { x, w: (x0 + w - x).max(140.0), top: y, centred })
+    }
+
+    /// The buttons end here when there is little text. Nothing holds them down below a cover.
+    pub fn floor(&self, art: RectF) -> f32 {
+        if self.centred {
+            art.bottom()
+        } else {
+            art.bottom().max(art.y + 188.0)
+        }
+    }
+
+    /// Left edge of something `w` wide in this column.
+    pub fn place(&self, w: f32) -> f32 {
+        if self.centred {
+            self.x + ((self.w - w) * 0.5).max(0.0)
+        } else {
+            self.x
+        }
+    }
+
+    fn align(&self) -> TextAlign {
+        if self.centred {
+            TextAlign::Center
+        } else {
+            TextAlign::Left
+        }
+    }
+}
+
 /// Title in one line if it fits, else a little smaller in two. Returns its bottom edge.
 pub(in crate::app_ui) fn draw_hero_title(
     r: &mut D2DRenderer,
     title: &str,
-    x: f32,
-    y: f32,
-    w: f32,
+    col: &HeroColumn,
 ) -> f32 {
     let ink = Theme::text_primary();
-    if r.measure_single_line_text_width(title, 26.0, 700) <= w {
+    let (x, y, w) = (col.x, col.top, col.w);
+    let (one, two) = if col.centred { (22.0, [20.0, 17.0]) } else { (26.0, [23.0, 19.0]) };
+    if r.measure_single_line_text_width(title, one, 700) <= w {
         let rect = RectF::new(x, y + 24.0, w, 36.0);
-        r.draw_text_raw(title, rect, 26.0, 700, ink, TextAlign::Left, false, false);
+        r.draw_text_raw(title, rect, one, 700, ink, col.align(), false, false);
         return y + 60.0;
     }
-    let mut size = 23.0;
+    let mut size = two[0];
     let mut two_lines = 0.0;
     let mut h = 0.0;
-    for s in [23.0, 19.0] {
+    for s in two {
         size = s;
         two_lines = r.measure_wrapped_text_height_raw("国g", 400.0, s, 700) * 2.0;
         h = r.measure_wrapped_text_height_raw(title, w, s, 700);
@@ -328,18 +421,12 @@ pub(in crate::app_ui) fn draw_hero_title(
         }
     }
     let h = h.min(two_lines);
-    let top = y + 8.0;
-    r.draw_text_raw(
-        title,
-        RectF::new(x, top, w, h + 1.0),
-        size,
-        700,
-        ink,
-        TextAlign::Left,
-        false,
-        true,
-    );
-    top + h + 4.0
+    let top = y + if col.centred { 24.0 } else { 8.0 };
+    let rect = RectF::new(x, top, w, h + 1.0);
+    r.push_clip(rect);
+    r.draw_text_wrapped_ellipsis(title, rect, size, 700, ink, col.align());
+    r.pop_clip();
+    top + h + if col.centred { 8.0 } else { 4.0 }
 }
 
 impl AppUi {
@@ -347,7 +434,8 @@ impl AppUi {
     /// Follows the scroll position, so it needs no animation of its own.
     pub(in crate::app_ui) fn detail_title_collapse_t(&self) -> f32 {
         if matches!(self.route, PageRoute::ContainerDetail { .. }) {
-            smoothstep(60.0, 104.0, self.scroll_y)
+            let end = self.detail_ui.title_end;
+            smoothstep(end, end + 44.0, self.scroll_y)
         } else {
             0.0
         }
@@ -444,16 +532,76 @@ impl AppUi {
         self.detail_data = Some(detail);
     }
 
+    /// Whether this page has an add and a refresh button. Known before the songs are.
+    pub(in crate::app_ui) fn hero_buttons(&self, kind: &str, id: &str) -> (bool, bool) {
+        let is_artist = is_artist_media_kind(kind);
+        let is_virtual = kind == "am-virtual-playlist" || am_import::is_virtual_playlist_id(id);
+        let add = !kind.starts_with("library-")
+            && !is_virtual
+            && !is_artist
+            && kind != bilibili_api::BILI_HIRES_KIND;
+        let is_cloud_backend = matches!(
+            self.settings.playback_backend,
+            PlaybackBackend::AppleMusicNative
+                | PlaybackBackend::AppleMusicWeb
+                | PlaybackBackend::NetEase
+                | PlaybackBackend::QQMusic
+                | PlaybackBackend::KuGou
+                | PlaybackBackend::Bilibili
+                | PlaybackBackend::Spotify
+        );
+        let is_local = ["local-", "webdav-", "subsonic-"].iter().any(|p| kind.starts_with(p));
+        (add, is_cloud_backend && !is_artist && !is_virtual && !is_local)
+    }
+
+    /// Grey shapes where the credits and buttons will be. Returns where the separator goes.
+    pub(in crate::app_ui) fn draw_hero_placeholder(
+        &self,
+        r: &mut D2DRenderer,
+        col: &HeroColumn,
+        art: RectF,
+        title_bottom: f32,
+        (add, refresh): (bool, bool),
+    ) -> f32 {
+        let a1 = self.skeleton_pulse_alpha(0.25);
+        let a2 = self.skeleton_pulse_alpha(0.50);
+        let bar = |r: &mut D2DRenderer, dy: f32, w: f32, h: f32, a: f32| {
+            r.fill_rounded_rect(
+                RectF::new(col.place(w), title_bottom + dy, w, h),
+                h * 0.4,
+                Theme::ink(a),
+            );
+        };
+        bar(r, 6.0, (col.w * 0.34).clamp(110.0, 220.0), 16.0, a1 * 1.2);
+        bar(r, 34.0, (col.w * 0.26).clamp(90.0, 160.0), 12.0, a2);
+        if !col.centred {
+            bar(r, 58.0, (col.w * 0.62).clamp(160.0, 400.0), 12.0, a2 * 0.9);
+        }
+        let row_y = (col.floor(art) - 42.0).max(title_bottom + 62.0);
+        let circles = 1 + add as usize + refresh as usize;
+        let play_w = 138.0f32.min(col.w - 108.0 - 52.0 * (circles - 1) as f32).max(80.0);
+        let mut x = col.place(play_w + 108.0 + 52.0 * (circles - 1) as f32);
+        let mut pill = |r: &mut D2DRenderer, w: f32, gap: f32, a: f32| {
+            r.fill_rounded_rect(RectF::new(x, row_y, w, 42.0), 21.0, Theme::ink(a));
+            x += w + gap;
+        };
+        pill(r, 42.0, 12.0, a1 * 1.15);
+        pill(r, play_w, 12.0, a1 * 1.35);
+        for _ in 0..circles {
+            pill(r, 42.0, 10.0, a1 * 1.15);
+        }
+        art.bottom().max(row_y + 42.0) + if col.centred { 16.0 } else { 26.0 }
+    }
+
     /// Artist (or playlist owner) line of the header. Names are links, the rest is plain text.
     pub(in crate::app_ui) fn draw_hero_credit(
         &mut self,
         r: &mut D2DRenderer,
         detail: &ContainerDetailData,
-        x: f32,
+        col: &HeroColumn,
         y: f32,
-        w: f32,
     ) {
-        const SIZE: f32 = 18.5;
+        let size = if col.centred { 16.5 } else { 18.5 };
         let is_album = detail.kind.contains("album") && !is_artist_media_kind(&detail.kind);
         let artist = if is_album { album_subtitle_artist_segment(&detail.subtitle) } else { "" };
         let line = if artist.is_empty() {
@@ -489,28 +637,29 @@ impl AppUi {
         } else if artist.is_empty() {
             Theme::text_secondary()
         } else {
-            Theme::accent().with_alpha(0.88)
+            Theme::accent()
         };
         let (mx, my) = self.mouse_pos;
-        let mut px = x;
+        let mut px = if col.centred {
+            col.place(r.measure_single_line_text_width(&line, size, 500))
+        } else {
+            col.x
+        };
+        let right = col.x + col.w;
         let mut at = 0;
         let mut links = links.into_iter().peekable();
-        while at < line.len() && px + 6.0 < x + w {
+        while at < line.len() && px + 6.0 < right {
             let (end, action) = match links.next_if(|(s, _)| s.start <= at) {
                 Some((s, act)) => (s.end, Some(act)),
                 None => (links.peek().map_or(line.len(), |(s, _)| s.start), None),
             };
             let text = &line[at..end];
-            let tw = r.measure_single_line_text_width(text, SIZE, 500);
-            let rect = RectF::new(px, y, (tw + 2.0).min(x + w - px), 26.0);
+            let tw = r.measure_single_line_text_width(text, size, 500);
+            let rect = RectF::new(px, y, (tw + 2.0).min(right - px), 26.0);
             let hit = RectF::new(px, y - 1.0, rect.w, 28.0);
             let hov = action.is_some() && my >= TOP_BAR_GUARD_H && hit.contains(mx, my);
-            let color = match (&action, hov) {
-                (None, _) => plain,
-                (Some(_), true) => Theme::accent(),
-                (Some(_), false) => Theme::accent().with_alpha(0.88),
-            };
-            r.draw_text_raw(text, rect, SIZE, 500, color, TextAlign::Left, false, false);
+            let color = if action.is_some() { Theme::accent() } else { plain };
+            r.draw_text_raw(text, rect, size, 500, color, TextAlign::Left, false, false);
             if hov {
                 let ly = y + 23.5;
                 r.draw_line(px, ly, px + tw.min(rect.w), ly, color.with_alpha(0.6), 1.0);
@@ -528,32 +677,26 @@ impl AppUi {
         &mut self,
         r: &mut D2DRenderer,
         detail: &ContainerDetailData,
-        x: f32,
+        col: &HeroColumn,
         y: f32,
-        w: f32,
     ) -> f32 {
+        const HIRES_W: f32 = 66.0;
         let facts = hero_facts(detail, &self.detail_ui.about);
-        let hires_tracks = detail
-            .tracks
-            .iter()
-            .any(|t| t.audio_traits.iter().any(|a| a == "hi-res-lossless"));
         let is_hires_tag = |t: &str| t.trim().eq_ignore_ascii_case("Hi-Res");
-        let hires = hires_tracks || self.detail_extra_tags.iter().any(|t| is_hires_tag(t));
-        let mut px = x;
+        let hires = page_is_hires(detail) || self.detail_extra_tags.iter().any(|t| is_hires_tag(t));
+        let max_w = col.w.min(560.0);
+        // Widths first: a centred line has to know how long it gets.
+        let mut used = 0.0;
+        let mut facts_w = 0.0;
         if !facts.is_empty() {
-            let tw = r.measure_single_line_text_width(&facts, 12.8, 500) + 2.0;
-            let room = if hires { w - 76.0 } else { w };
-            let rect = RectF::new(px, y, tw.min(room), 20.0);
-            let ink = Theme::text_secondary();
-            r.draw_text_raw(&facts, rect, 12.8, 500, ink, TextAlign::Left, true, false);
-            px = rect.right() + 8.0;
+            let room = if hires { col.w - HIRES_W - 10.0 } else { col.w };
+            facts_w = (r.measure_single_line_text_width(&facts, 12.8, 500) + 2.0).min(room);
+            used = facts_w + 8.0;
         }
         if hires {
-            let badge = RectF::new(px, y + 1.5, 66.0, 17.0);
-            r.draw_hires_badge(badge, false, Theme::text_secondary());
-            px = badge.right() + 8.0;
+            used += HIRES_W + 8.0;
         }
-        let max_x = x + w.min(560.0);
+        let mut chips: Vec<(&str, f32)> = Vec::new();
         for tag in self.detail_extra_tags.iter().take(4) {
             let t = tag.trim();
             if t.is_empty() || is_hires_tag(t) {
@@ -561,23 +704,37 @@ impl AppUi {
             }
             let tw = (r.measure_single_line_text_width(&i18n::translate_ui_text(t), 11.0, 500) + 18.0)
                 .clamp(40.0, 180.0);
-            if px + tw > max_x && px > x {
+            if used + tw > max_w && used > 0.0 {
                 break;
             }
+            chips.push((t, tw));
+            used += tw + 6.0;
+        }
+        if used <= 0.0 {
+            return y;
+        }
+        let ink = Theme::text_secondary();
+        let mut px = col.place(used - if chips.is_empty() { 8.0 } else { 6.0 });
+        if facts_w > 0.0 {
+            let rect = RectF::new(px, y, facts_w, 20.0);
+            r.draw_text_raw(&facts, rect, 12.8, 500, ink, TextAlign::Left, true, false);
+            px = rect.right() + 8.0;
+        }
+        if hires {
+            let badge = RectF::new(px, y + 1.5, HIRES_W, 17.0);
+            r.draw_hires_badge(badge, false, ink);
+            px = badge.right() + 8.0;
+        }
+        for (t, tw) in chips {
             let chip = RectF::new(px, y, tw, 20.0);
             r.fill_rounded_rect(chip, 10.0, Theme::control_fill());
             if !Theme::is_light() {
                 r.stroke_rounded_rect(chip, 10.0, Theme::control_border(), 1.0);
             }
-            let ink = Theme::text_secondary();
             r.draw_text(t, chip.inset(6.0, 0.0), 11.0, 500, ink, TextAlign::Center, true, false);
             px += tw + 6.0;
         }
-        if px > x {
-            y + 20.0
-        } else {
-            y
-        }
+        y + 20.0
     }
 
     /// Three lines of the description that scroll in place; “更多” opens all of it. Returns the bottom.
@@ -621,17 +778,25 @@ impl AppUi {
             self.detail_desc_rect = rect;
         }
         let sc = self.detail_desc_scroll_y;
-        let top_fade = (sc * 1.1).clamp(0.0, 13.0);
-        let bot_fade = ((max_sc - sc) * 1.1).clamp(0.0, (folded_h * 0.3).min(15.0));
-        r.push_clip(rect);
-        let faded = (top_fade > 0.2 || bot_fade > 0.2)
-            && r.push_scroll_box_fade_layer(rect, top_fade, bot_fade);
-        let body = RectF::new(x, y - sc, text_w, full_h + 8.0);
-        r.draw_text(text, body, SIZE, 400, ink, TextAlign::Left, false, true);
-        if faded {
-            r.pop_layer();
+        if sc < 0.5 && open_t <= 0.0 {
+            // At rest the text ends in "…" instead of a line that is half faded.
+            let shown = i18n::translate_ui_text(text);
+            r.push_clip(rect);
+            r.draw_text_wrapped_ellipsis(&shown, rect, SIZE, 400, ink, TextAlign::Left);
+            r.pop_clip();
+        } else {
+            let top_fade = (sc * 1.1).clamp(0.0, 13.0);
+            let bot_fade = ((max_sc - sc) * 1.1).clamp(0.0, (folded_h * 0.3).min(15.0));
+            r.push_clip(rect);
+            let faded = (top_fade > 0.2 || bot_fade > 0.2)
+                && r.push_scroll_box_fade_layer(rect, top_fade, bot_fade);
+            let body = RectF::new(x, y - sc, text_w, full_h + 8.0);
+            r.draw_text(text, body, SIZE, 400, ink, TextAlign::Left, false, true);
+            if faded {
+                r.pop_layer();
+            }
+            r.pop_clip();
         }
-        r.pop_clip();
 
         let link = RectF::new(x + w - label_w, rect.bottom() - 19.0, label_w, 18.0);
         let hit = RectF::new(link.x - 8.0, link.y - 5.0, link.w + 16.0, 28.0);

@@ -31,6 +31,10 @@ impl AppUi {
         self.local_master_rect = RectF::default();
         self.local_filter_rect = RectF::default();
         self.detail_desc_rect = RectF::default();
+        self.detail_desc_max_scroll_y = 0.0;
+        self.last_visible_playing_row_rect = None;
+        self.last_detail_hero_rect = None;
+        self.last_detail_dots_btn_rect = None;
         self.search_box_rect = RectF::default();
         self.alpha_index.reset_for_route();
         self.page_scrollbar.last_hit_rect = RectF::default();
@@ -88,10 +92,7 @@ impl AppUi {
         match &route {
             _ if custom => y = self.draw_custom_sources_home_page(r, 14.0, y, win.w - 28.0),
             PageRoute::ContainerDetail { .. } => {
-                if let Some(detail) = self.detail_data.take() {
-                    y = self.compact_detail(r, win, safe_band, y, &detail);
-                    self.detail_data = Some(detail);
-                }
+                y = self.draw_container_detail_page(r, 20.0, y + 4.0, win.w - 40.0);
             }
             PageRoute::Search => y = self.compact_search(r, win, safe_band, y),
             PageRoute::LibPlaylists => {
@@ -618,126 +619,6 @@ impl AppUi {
             );
         }
         y + tracks.len() as f32 * ROW
-    }
-
-    fn compact_detail(
-        &mut self,
-        r: &mut D2DRenderer,
-        clip: RectF,
-        safe_band: RectF,
-        mut y: f32,
-        detail: &ContainerDetailData,
-    ) -> f32 {
-        let side = (safe_band.h * 0.39).clamp(128.0, clip.w * 0.53);
-        let art = RectF::new(clip.center_x() - side * 0.5, y + 8.0, side, side);
-        if art.bottom() > clip.y && art.y < clip.bottom() {
-            self.compact_art(r, detail.artwork_url.as_deref(), art);
-        }
-        y = art.bottom() + 12.0;
-        if y + 28.0 >= clip.y && y <= clip.bottom() {
-            r.draw_text(
-                &detail.title,
-                RectF::new(18.0, y, clip.w - 36.0, 28.0),
-                20.0,
-                700,
-                Theme::text_primary(),
-                TextAlign::Center,
-                true,
-                false,
-            );
-        }
-        y += 28.0;
-        if y + 22.0 >= clip.y && y <= clip.bottom() {
-            r.draw_text(
-                &detail.subtitle,
-                RectF::new(18.0, y, clip.w - 36.0, 22.0),
-                14.0,
-                500,
-                Theme::text_secondary(),
-                TextAlign::Center,
-                true,
-                false,
-            );
-        }
-        y += 32.0;
-        let tracks = self.detail_tracks_sorted_arc_for(detail);
-        if !tracks.is_empty() {
-            if y + 40.0 >= clip.y && y <= clip.bottom() {
-                let play = RectF::new(clip.center_x() - 83.0, y, 166.0, 40.0);
-                let color = Theme::text_primary();
-                r.fill_rounded_rect(play, 20.0, color);
-                r.draw_icon(
-                    SfIcon::Play,
-                    RectF::new(play.x + 29.0, y + 12.0, 16.0, 16.0),
-                    Theme::bg_primary(),
-                );
-                r.draw_text(
-                    "播放",
-                    RectF::new(play.x + 44.0, y, play.w - 64.0, 40.0),
-                    15.0,
-                    600,
-                    Theme::bg_primary(),
-                    TextAlign::Center,
-                    true,
-                    false,
-                );
-                self.hit_regions.push(HitRegion {
-                    rect: play,
-                    action: UiAction::PlayDetailTracks {
-                        start_index: 0,
-                        shuffle: false,
-                    },
-                });
-                let more = RectF::new(play.right() + 14.0, y, 40.0, 40.0);
-                let shuffle = RectF::new(play.x - 54.0, y, 40.0, 40.0);
-                for (rect, icon, action) in [
-                    (
-                        shuffle,
-                        SfIcon::Shuffle,
-                        UiAction::PlayDetailTracks {
-                            start_index: 0,
-                            shuffle: true,
-                        },
-                    ),
-                    (
-                        more,
-                        SfIcon::MoreDots,
-                        UiAction::OpenDetailContextMenu { anchor: more },
-                    ),
-                ] {
-                    r.fill_rounded_rect(rect, 20.0, Theme::control_fill());
-                    r.draw_icon(icon, rect.inset(10.0, 10.0), color);
-                    self.hit_regions.push(HitRegion { rect, action });
-                }
-            }
-            y += 54.0;
-            y = self.compact_tracks(
-                r,
-                clip,
-                safe_band,
-                y,
-                &tracks,
-                Some(TrackListSource::DetailTracks),
-            );
-        }
-        y = self.draw_bili_fav_detail_more(r, 20.0, y, clip.w - 40.0, detail);
-        y = self.compact_cards(r, clip, safe_band, y, &detail.related_albums);
-        for section in &detail.release_sections {
-            if y + 36.0 >= clip.y && y <= clip.bottom() {
-                r.draw_text(
-                    &section.title,
-                    RectF::new(20.0, y, clip.w - 40.0, 36.0),
-                    16.0,
-                    600,
-                    Theme::text_primary(),
-                    TextAlign::Left,
-                    true,
-                    false,
-                );
-            }
-            y = self.compact_cards(r, clip, safe_band, y + 36.0, &section.items);
-        }
-        y
     }
 
     fn compact_search(

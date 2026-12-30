@@ -3992,7 +3992,9 @@ impl AppUi {
         }
 
         let top_overlap_y = 78.0f32;
-        let bot_overlap_y = (win_h - 106.0).max(0.0);
+        // The compact window has the tab bar below the player bar.
+        let bars_h = if r.logical_width() < Theme::COMPACT_WIDTH { 178.0 } else { 106.0 };
+        let bot_overlap_y = (win_h - bars_h).max(0.0);
         let motion_on = self.settings.motion_artwork_enabled && !self.settings.reduce_motion;
         let (motion_top_hash, motion_bottom_hash) = if motion_on && !self.show_lyrics_overlay {
             if self.route == PageRoute::Home {

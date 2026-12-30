@@ -100,7 +100,27 @@ const SCENES: &[(&str, SceneFn)] = &[
         s.ui.detail_data = None;
         s.ui.detail_error = Some("request timed out".into());
     }),
+    ("album_long", |s| s.album_long()),
+    ("album_single", |s| {
+        let mut data = s.album_data();
+        data.title = "Low Tide – Single".into();
+        data.description = String::new();
+        data.tracks.truncate(1);
+        data.related_albums.clear();
+        s.open_detail(data);
+    }),
     ("playlist", |s| s.playlist()),
+    ("playlist_hover", |s| {
+        s.playlist();
+        s.frames(4);
+        s.hover(|a| matches!(a, UiAction::PlayTrackList { index: 2, .. }));
+    }),
+    ("playlist_empty", |s| {
+        s.playlist();
+        let data = s.ui.detail_data.as_mut().unwrap();
+        data.tracks.clear();
+        data.description = String::new();
+    }),
     ("playlist_scrolled", |s| {
         s.playlist();
         s.scroll(500.0);
@@ -611,6 +631,32 @@ impl Stage {
             related_albums: cards("albums", 3, 8),
             release_sections: Vec::new(),
         }
+    }
+
+    /// Two discs, guests, long names and a long text.
+    fn album_long(&mut self) {
+        let mut data = self.album_data();
+        data.title = "Paper Planes Over Taipei: The Complete Night Sessions (20th Anniversary Deluxe Edition)".into();
+        data.subtitle = "The International Philharmonic Lumen Orchestra & Mina Lin · 2026-03-14".into();
+        data.description = data.description.repeat(5);
+        for (i, t) in data.tracks.iter_mut().enumerate() {
+            t.artist_name = "The International Philharmonic Lumen Orchestra & Mina Lin".into();
+            if i % 5 == 3 {
+                t.artist_name += ", Sora Takahashi & Haru & The Keys featuring Kaito Ensemble";
+                t.name += " (Live at the Harbour Hall, Second Night, With an Introduction by the Conductor)";
+            }
+            if i % 3 == 0 {
+                t.audio_traits.push(TRAIT_EXPLICIT.into());
+            }
+            let (disc, number) = if i < 6 { (1, i + 1) } else { (2, i - 5) };
+            t.audio_traits.extend(album_position_traits(Some(disc), Some(number as u64)));
+        }
+        self.open_detail(data);
+        self.ui.detail_ui.about = DetailAbout {
+            genre: Some("独立流行".into()),
+            release_date: Some("2026-03-14".into()),
+            copyright: Some("℗ 2026 Lumen Records".into()),
+        };
     }
 
     fn album(&mut self) {

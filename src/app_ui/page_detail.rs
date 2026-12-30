@@ -1298,16 +1298,8 @@ impl AppUi {
                     .as_ref()
                     .is_some_and(|d| is_artist_media_kind(&d.kind)));
         let bili_wide_hero = self.is_bili_video_mode() && !is_route_artist;
-        let (art_w, art_h) = if bili_wide_hero {
-            let aw = 288.0f32.min(w * 0.40).max(210.0);
-            (aw, (aw * 9.0 / 16.0).round())
-        } else {
-            let az = 228.0f32.min(w * 0.34).max(164.0);
-            (az, az)
-        };
-        let art_sz = art_h;
-        let art_rect = RectF::new(x0, y, art_w, art_h);
-        let hero_floor_y = art_rect.bottom().max(y + 188.0);
+        let (art_rect, col) = HeroColumn::layout(x0, y, w, r.logical_height(), bili_wide_hero);
+        let art_sz = art_rect.h;
         self.last_detail_hero_rect = Some(art_rect);
         let pending_rad = if is_route_artist { art_sz * 0.5 } else { 14.0 };
         self.last_detail_hero_radius = pending_rad;
@@ -1402,8 +1394,6 @@ impl AppUi {
             if let Some(ref mut anim) = self.cover_launch_anim {
                 anim.shown_loading_skeleton = true;
             }
-            let rx = art_rect.right() + 28.0;
-            let rw = (x0 + w - rx).max(140.0);
             let pending_title = if !self.pending_detail_title.is_empty() && self.pending_detail_id == route_id {
                 self.pending_detail_title.clone()
             } else {
@@ -1462,48 +1452,21 @@ impl AppUi {
                 } else {
                     i18n::translate_ui_text(&pending_title)
                 };
-                draw_hero_title(r, &title, rx, y, rw)
+                draw_hero_title(r, &title, &col)
             } else {
                 let a = self.skeleton_pulse_alpha(0.0);
+                let bw = (col.w * 0.56).clamp(140.0, 320.0);
                 r.fill_rounded_rect(
-                    RectF::new(rx, y + 28.0, (rw * 0.56).clamp(140.0, 320.0), 24.0),
+                    RectF::new(col.place(bw), col.top + 28.0, bw, 24.0),
                     8.0,
                     Theme::ink(a * 1.45),
                 );
-                y + 60.0
+                col.top + 60.0
             };
-            // Sleek pulsing hero metadata & action pills + skeleton tracklist rows!
-            let a1 = self.skeleton_pulse_alpha(0.25);
-            let a2 = self.skeleton_pulse_alpha(0.50);
-            r.fill_rounded_rect(
-                RectF::new(rx, title_bottom + 6.0, (rw * 0.34).clamp(110.0, 220.0), 16.0),
-                6.0,
-                Theme::ink(a1 * 1.2),
-            );
-            r.fill_rounded_rect(
-                RectF::new(rx, title_bottom + 36.0, (rw * 0.62).clamp(160.0, 400.0), 12.0),
-                5.0,
-                Theme::ink(a2),
-            );
-            r.fill_rounded_rect(
-                RectF::new(rx, title_bottom + 56.0, (rw * 0.44).clamp(120.0, 300.0), 12.0),
-                5.0,
-                Theme::ink(a2 * 0.9),
-            );
-            let skel_btn_y = hero_floor_y - 42.0;
-            r.fill_rounded_rect(
-                RectF::new(rx, skel_btn_y, 42.0, 42.0),
-                21.0,
-                Theme::ink(a1 * 1.15),
-            );
-            r.fill_rounded_rect(
-                RectF::new(rx + 54.0, skel_btn_y, 138.0, 42.0),
-                21.0,
-                Theme::ink(a1 * 1.35),
-            );
-            let sep_y = hero_floor_y + 26.0;
+            let buttons = self.hero_buttons(&route_kind, &route_id);
+            let sep_y = self.draw_hero_placeholder(r, &col, art_rect, title_bottom, buttons);
             r.draw_line(x0, sep_y, x0 + w, sep_y, Theme::separator(), 1.0);
-            let tracks_top_y = sep_y + 2.0;
+            let tracks_top_y = sep_y + HERO_LIST_GAP;
             let mini_safe_bottom =
                 r.logical_height() - Theme::MINI_PLAYER_HEIGHT - Theme::MINI_PLAYER_BOTTOM_MARGIN - 24.0;
             let avail_h = (mini_safe_bottom - tracks_top_y).max(120.0);
@@ -1594,7 +1557,7 @@ impl AppUi {
         thread_local! {
             static HERO_HEIGHT: std::cell::Cell<Option<(u64, f32)>> = const { std::cell::Cell::new(None) };
         }
-        let hero_key = self.detail_hero_key(&detail, w, art_h);
+        let hero_key = self.detail_hero_key(&detail, w, art_sz);
         let hidden_h = HERO_HEIGHT
             .with(std::cell::Cell::get)
             .filter(|&(key, h)| key == hero_key && y + h < 0.0 && !is_launching)
@@ -1611,8 +1574,8 @@ impl AppUi {
                 r,
                 &detail,
                 art_rect,
+                &col,
                 hero_rad,
-                hero_floor_y,
                 x0,
                 w,
                 fallback_pending_art.as_deref(),
@@ -1627,7 +1590,7 @@ impl AppUi {
             album_artist: if is_album { album_artist_of(&detail) } else { "" },
             has_albums: lists_albums(hybrid_tracks),
             album_sub: is_artist,
-            hide_hires: is_album && all_hires(&detail.tracks),
+            hide_hires: !is_artist && all_hires(&detail.tracks),
         };
         let mut tracks_top_y = y;
         let mut out_y = if self.is_bili_video_mode() {
@@ -1646,6 +1609,7 @@ impl AppUi {
                 let cols = row_style.columns(w, self.lists_quick_button(hybrid_tracks));
                 tracks_top_y = self.draw_sort_header(r, x0, y, w, &cols);
             }
+            self.detail_ui.rows = (tracks_top_y + self.scroll_y, w);
             let source = TrackListSource::DetailTracks;
             let bottom =
                 self.draw_styled_tracklist(r, x0, tracks_top_y, w, hybrid_tracks, source, &row_style);
@@ -1897,15 +1861,14 @@ impl AppUi {
         r: &mut D2DRenderer,
         detail: &ContainerDetailData,
         art_rect: RectF,
+        col: &HeroColumn,
         hero_rad: f32,
-        hero_floor_y: f32,
         x0: f32,
         w: f32,
         fallback_art: Option<&str>,
         is_launching: bool,
         can_play: bool,
     ) -> f32 {
-        let y = art_rect.y;
         let is_artist = is_artist_media_kind(&detail.kind);
         let is_album = detail.kind.contains("album") && !is_artist;
         let motion_on = self.settings.motion_artwork_enabled && !self.settings.reduce_motion;
@@ -1977,95 +1940,30 @@ impl AppUi {
                     detail.tracks.iter().any(|t| t.effective_adam_id_str() == tid)
                 }));
 
-        let rx = art_rect.right() + 28.0;
-        let rw = (x0 + w - rx).max(140.0);
-
         // An album title is a name. Playlist titles can be ours ("每日推荐") and are translated.
         let title = if is_album {
             std::borrow::Cow::Borrowed(detail.title.as_str())
         } else {
             i18n::translate_ui_text(&detail.title)
         };
-        let title_bottom = draw_hero_title(r, &title, rx, y, rw);
-        self.draw_hero_credit(r, detail, rx, title_bottom, rw);
+        let title_bottom = draw_hero_title(r, &title, col);
+        self.detail_ui.title_end = title_bottom - art_rect.y;
+        self.draw_hero_credit(r, detail, col, title_bottom);
         let credit_bottom = title_bottom + 26.0;
-        let mut text_bottom = self.draw_hero_facts(r, detail, rx, credit_bottom + 4.0, rw);
-        if !detail.description.is_empty() {
+        let mut text_bottom = self.draw_hero_facts(r, detail, col, credit_bottom + 4.0);
+        let floor_y = col.floor(art_rect);
+        if !detail.description.is_empty() && !col.centred {
             let desc_y = text_bottom + 6.0;
-            text_bottom = self.draw_hero_description(
-                r,
-                &detail.description,
-                rx,
-                desc_y,
-                rw,
-                hero_floor_y - 50.0 - desc_y,
-            );
+            let room = floor_y - 50.0 - desc_y;
+            text_bottom =
+                self.draw_hero_description(r, &detail.description, col.x, desc_y, col.w, room);
         }
 
         // Hero Action Row: [Shuffle] [▶ 播放] [+ 资料库] [↻] [•••]
         // Wraps overflow buttons cleanly onto a second row at narrow widths (e.g. w = 532..700)
         // so neither pills nor `•••` ever clip off-screen or misalign HitRegions.
-        let is_virtual_pl =
-            detail.kind == "am-virtual-playlist" || am_import::is_virtual_playlist_id(&detail.id);
-        let show_detail_add = !detail.kind.starts_with("library-")
-            && !is_virtual_pl
-            && !is_artist
-            && detail.kind != bilibili_api::BILI_HIRES_KIND;
-        let is_cloud_backend = matches!(
-            self.settings.playback_backend,
-            PlaybackBackend::AppleMusicNative
-                | PlaybackBackend::AppleMusicWeb
-                | PlaybackBackend::NetEase
-                | PlaybackBackend::QQMusic
-                | PlaybackBackend::KuGou
-                | PlaybackBackend::Bilibili
-                | PlaybackBackend::Spotify
-        );
-        let show_detail_refresh = is_cloud_backend
-            && !is_artist
-            && !is_virtual_pl
-            && !detail.kind.starts_with("local-")
-            && !detail.kind.starts_with("webdav-")
-            && !detail.kind.starts_with("subsonic-");
+        let (show_detail_add, show_detail_refresh) = self.hero_buttons(&detail.kind, &detail.id);
         let allow_page_hov = self.mouse_pos.1 >= TOP_BAR_GUARD_H;
-        let row_max_x = x0 + w;
-        let mut next_bx = rx;
-        let first_btn_y = (hero_floor_y - 42.0).max(text_bottom + 12.0);
-        let mut btn_y = first_btn_y;
-        let mut place_hero_btn = |btn_w: f32, gap_after: f32| -> RectF {
-            if next_bx > rx && next_bx + btn_w > row_max_x {
-                next_bx = rx;
-                btn_y += 50.0;
-            }
-            let rect = RectF::new(next_bx, btn_y, btn_w, 42.0);
-            next_bx = rect.right() + gap_after;
-            rect
-        };
-        // Nothing to play: the buttons stay in place but are dimmed and don't react.
-        let dimmed = !can_play
-            && r.push_opacity_layer(RectF::new(rx - 8.0, first_btn_y - 8.0, rw + 16.0, 110.0), 0.38);
-        let shuf_btn = place_hero_btn(42.0, 12.0);
-        let shuf_hov = can_play && allow_page_hov && shuf_btn.contains(self.mouse_pos.0, self.mouse_pos.1);
-        r.draw_liquid_glass_button(
-            shuf_btn,
-            21.0,
-            GlassBtnVariant::Regular,
-            shuf_hov,
-            self.mouse_down,
-            self.mouse_pos,
-            self.glass_off(),
-        );
-        r.draw_icon(SfIcon::Shuffle, shuf_btn.inset(11.0, 11.0), Theme::text_primary());
-        if can_play {
-            self.hit_regions.push(HitRegion {
-                rect: shuf_btn,
-                action: UiAction::PlayDetailTracks {
-                    start_index: 0,
-                    shuffle: true,
-                },
-            });
-        }
-
         let hero_start_idx = self
             .detail_initial_track_index
             .filter(|&i| i < detail.tracks.len())
@@ -2091,9 +1989,48 @@ impl AppUi {
             + if show_detail_refresh { 52.0 } else { 0.0 }
             + 54.0;
         let play_pill_w = play_min_w
-            .min(rw - others)
+            .min(col.w - others)
             .max((play_icon_w + play_gap + play_text_w + 32.0).ceil())
-            .min(rw.max(play_min_w));
+            .min(col.w.max(play_min_w));
+        let row_x = col.place(play_pill_w + others);
+        let row_max_x = x0 + w;
+        let mut next_bx = row_x;
+        let first_btn_y = (floor_y - 42.0).max(text_bottom + 12.0);
+        let mut btn_y = first_btn_y;
+        let mut place_hero_btn = |btn_w: f32, gap_after: f32| -> RectF {
+            if next_bx > row_x && next_bx + btn_w > row_max_x + 0.5 {
+                next_bx = row_x;
+                btn_y += 50.0;
+            }
+            let rect = RectF::new(next_bx, btn_y, btn_w, 42.0);
+            next_bx = rect.right() + gap_after;
+            rect
+        };
+        // Nothing to play: the buttons stay in place but are dimmed and don't react.
+        let dimmed = !can_play
+            && r.push_opacity_layer(RectF::new(col.x - 8.0, first_btn_y - 8.0, col.w + 16.0, 110.0), 0.38);
+        let shuf_btn = place_hero_btn(42.0, 12.0);
+        let shuf_hov = can_play && allow_page_hov && shuf_btn.contains(self.mouse_pos.0, self.mouse_pos.1);
+        r.draw_liquid_glass_button(
+            shuf_btn,
+            21.0,
+            GlassBtnVariant::Regular,
+            shuf_hov,
+            self.mouse_down,
+            self.mouse_pos,
+            self.glass_off(),
+        );
+        r.draw_icon(SfIcon::Shuffle, shuf_btn.inset(11.0, 11.0), Theme::text_primary());
+        if can_play {
+            self.hit_regions.push(HitRegion {
+                rect: shuf_btn,
+                action: UiAction::PlayDetailTracks {
+                    start_index: 0,
+                    shuffle: true,
+                },
+            });
+        }
+
         let play_pill = place_hero_btn(play_pill_w, 12.0);
         let play_hov = can_play && allow_page_hov && play_pill.contains(self.mouse_pos.0, self.mouse_pos.1);
         r.draw_liquid_glass_button(
@@ -2332,10 +2269,15 @@ impl AppUi {
             action: UiAction::OpenDetailContextMenu { anchor: more_btn },
         });
 
-        let action_bottom = btn_y + 42.0;
-        let sep_y = art_rect.bottom().max(action_bottom) + 26.0;
+        let mut hero_bottom = art_rect.bottom().max(btn_y + 42.0);
+        if col.centred && !detail.description.is_empty() {
+            let desc_y = hero_bottom + 16.0;
+            hero_bottom =
+                self.draw_hero_description(r, &detail.description, col.x, desc_y, col.w, 62.0);
+        }
+        let sep_y = hero_bottom + if col.centred { 16.0 } else { 26.0 };
         r.draw_line(x0, sep_y, x0 + w, sep_y, Theme::separator(), 1.0);
-        sep_y + 2.0
+        sep_y + HERO_LIST_GAP
     }
 
     pub(in crate::app_ui) fn draw_tracklist_rows(
