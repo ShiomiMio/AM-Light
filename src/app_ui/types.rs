@@ -725,6 +725,7 @@ pub enum AsyncMsg {
         cards: Vec<MediaCardItem>,
     },
     LibrarySongsLoaded {
+        epoch: u64,
         backend: PlaybackBackend,
         songs: Vec<AgentTrackInput>,
     },
@@ -851,7 +852,15 @@ pub enum AsyncMsg {
         id: String,
         title: String,
     },
+    /// `liked` is what was asked for.
+    SongLikeFinished {
+        track: String,
+        liked: bool,
+        res: Result<(), String>,
+    },
     TrackRemovedFromPlaylist {
+        backend: PlaybackBackend,
+        playlist_kind: String,
         playlist_id: String,
         track_id: String,
         playlist_name: String,
@@ -1093,22 +1102,36 @@ pub enum AsyncMsg {
         code: i64,
         message: String,
     },
+    /// The internet can be reached again.
+    BackOnline,
+    /// Folders are not watched since a drive was released.
+    LocalFoldersUnwatched,
     NetEaseBrowseCategoryLoaded {
         category: String,
-        cards: Vec<PlatformCard>,
+        res: Result<Vec<PlatformCard>, String>,
     },
-    NetEaseInboxUnreadLoaded(netease_api::NeMsgUnreadCounts),
-    NetEaseInboxConversationsLoaded(Result<Vec<netease_api::NePrivateConversation>, String>),
+    /// `account` is the `NetEaseInboxUiState::account` the answer was asked for.
+    NetEaseInboxUnreadLoaded {
+        account: u64,
+        counts: netease_api::NeMsgUnreadCounts,
+    },
+    NetEaseInboxConversationsLoaded {
+        account: u64,
+        res: Result<Vec<netease_api::NePrivateConversation>, String>,
+    },
     NetEaseInboxThreadLoaded {
+        account: u64,
         peer_uid: u64,
         res: Result<Vec<netease_api::NePrivateMessageItem>, String>,
     },
     NetEaseInboxSendFinished {
+        account: u64,
         peer_uid: u64,
         text: String,
         res: Result<(), String>,
     },
     NetEaseInboxNoticesLoaded {
+        account: u64,
         tab: u8,
         res: Result<Vec<netease_api::NeNoticeItem>, String>,
     },
@@ -1156,6 +1179,7 @@ pub enum AsyncMsg {
     },
     LocalPlayHistoryLoaded(PlayHistoryDiskStore),
     PlayHistoryLoaded {
+        epoch: u64,
         backend: PlaybackBackend,
         bundle: PlayHistoryBundle,
     },
@@ -3745,10 +3769,31 @@ impl PlayHistoryDiskStore {
     }
 
     pub fn load_from_path(path: &std::path::Path) -> Self {
-        fs::read_to_string(path)
-            .ok()
-            .and_then(|txt| serde_json::from_str::<Self>(&txt).ok())
-            .unwrap_or_default()
+        let Ok(raw) = AppSettings::read_file_patiently(path) else {
+            return Self::default();
+        };
+        serde_json::from_slice(&raw).unwrap_or_else(|e| {
+            crate::logger::warn("History", &format!("the listening history is damaged: {e}"));
+            AppSettings::keep_corrupt_copy(path, &raw);
+            Self::readable_part(&raw)
+        })
+    }
+
+    /// Every play of a damaged file that can still be read.
+    fn readable_part(raw: &[u8]) -> Self {
+        let mut out = Self { schema_version: PLAY_HISTORY_SCHEMA_VERSION, ..Self::default() };
+        let json: serde_json::Value = serde_json::from_slice(raw).unwrap_or_default();
+        let readable =
+            |v: &serde_json::Value| serde_json::from_value::<PlayHistoryEntry>(v.clone()).is_ok();
+        for (backend, plays) in json["by_backend"].as_object().into_iter().flatten() {
+            let plays = plays.as_array().into_iter().flatten().filter_map(|play| {
+                let play = salvage_json(play, &readable)?;
+                serde_json::from_value::<PlayHistoryEntry>(play).ok()
+            });
+            let plays = plays.filter(|p| !p.track.id.is_empty() || !p.track.name.is_empty());
+            out.by_backend.insert(backend.clone(), plays.collect());
+        }
+        out
     }
 
     pub fn save_to_path(&self, path: &std::path::Path) {

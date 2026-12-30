@@ -71,8 +71,10 @@ const ONLINE_COVER_ALBUM_MATCH_THRESHOLD: f32 = 0.80;
 
 const MAX_LOCAL_SCAN_DEPTH: usize = 16;
 const MAX_LOCAL_FILES_PER_SOURCE: usize = 50_000;
-const MAX_WEBDAV_DEPTH: usize = 5;
-const MAX_WEBDAV_FILES: usize = 2_000;
+const MAX_WEBDAV_DEPTH: usize = 8;
+const MAX_WEBDAV_FILES: usize = 20_000;
+/// Folders of a WebDAV server that are listed at the same time.
+const WEBDAV_CONCURRENCY: usize = 4;
 const MAX_EMBEDDED_ART_BYTES: usize = 12 * 1024 * 1024;
 const MAX_TAG_READ_BYTES: usize = 16 * 1024 * 1024;
 const SUBSONIC_API_VERSION: &str = "1.16.1";
@@ -234,6 +236,9 @@ struct DiskIndexEntry {
     /// See `cue::can_play_in_parts`; `None` until a cue sheet asks.
     #[serde(default)]
     plays_in_parts: Option<bool>,
+    /// The path as it is written on disk, when the lower-case key does not say it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    path: Option<String>,
 }
 
 static LOCAL_TRACK_PATHS: Lazy<RwLock<HashMap<String, PathBuf>>> =
@@ -245,6 +250,10 @@ static KEPT_LOCAL_PATHS: Lazy<RwLock<HashMap<String, PathBuf>>> =
 static TRACK_RECORDS_BY_ID: Lazy<RwLock<HashMap<String, TrackRecord>>> =
     Lazy::new(|| RwLock::new(HashMap::new()));
 static LAST_SNAPSHOT: Lazy<RwLock<Option<Arc<CachedSnapshot>>>> = Lazy::new(|| RwLock::new(None));
+/// What each server last answered in this session, by source ID.
+static LAST_REMOTE_ANSWERS: Lazy<Mutex<HashMap<String, RemoteAnswer>>> =
+    Lazy::new(|| Mutex::new(HashMap::new()));
+static UNREACHED_SERVER: AtomicBool = AtomicBool::new(false);
 static SNAPSHOT_SCAN_LOCK: Lazy<tokio::sync::Mutex<()>> =
     Lazy::new(|| tokio::sync::Mutex::new(()));
 

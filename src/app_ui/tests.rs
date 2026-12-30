@@ -5077,7 +5077,31 @@ fn stale_async_sidebar_and_library_cards_rejected_after_switch_and_logout() {
 
     // Same-backend logout clears live sidebar & disk bucket and rejects stale responses/verifications.
     let pre_logout_epoch = ui.sidebar_epoch;
+    let daily = AppUi::detail_cache_key(PlaybackBackend::NetEase, "ne-daily", "daily");
+    ui.put_detail_history_cache(
+        daily.clone(),
+        ContainerDetailData {
+            id: "daily".to_string(),
+            kind: "ne-daily".to_string(),
+            title: String::new(),
+            subtitle: String::new(),
+            description: String::new(),
+            artwork_url: None,
+            motion_video_url: None,
+            tracks: Vec::new(),
+            related_albums: Vec::new(),
+            release_sections: Vec::new(),
+        },
+        None,
+    );
+    ui.lib_songs = vec![test_track("ne:1", "Song", "Artist")];
+    ui.lib_cards.insert(
+        "albums".to_string(),
+        vec![make_sidebar_test_card("ne_album", "ne-album", "Album")],
+    );
     ui.execute_action(UiAction::ClearNetEaseAuth);
+    assert!(ui.lib_songs.is_empty() && ui.lib_cards.is_empty());
+    assert!(ui.get_detail_history_cache(&daily).is_none(), "made for the old account");
     assert!(ui.sidebar_playlists.is_empty());
     assert!(ui.playlist_cache.sidebar_for(PlaybackBackend::NetEase).is_empty());
     assert!(ui.sidebar_epoch > pre_logout_epoch);
@@ -5096,6 +5120,11 @@ fn stale_async_sidebar_and_library_cards_rejected_after_switch_and_logout() {
             ..Default::default()
         },
     });
+    let _ = ui.tx.send(AsyncMsg::LibrarySongsLoaded {
+        epoch: pre_logout_epoch,
+        backend: PlaybackBackend::NetEase,
+        songs: vec![test_track("ne:1", "Song", "Artist")],
+    });
     // Guest LibraryCardsLoaded("playlists") populates lib_cards for browsing but NOT sidebar_playlists.
     let _ = ui.tx.send(AsyncMsg::LibraryCardsLoaded {
         backend: PlaybackBackend::NetEase,
@@ -5104,6 +5133,7 @@ fn stale_async_sidebar_and_library_cards_rejected_after_switch_and_logout() {
         cards: vec![make_sidebar_test_card("ne_guest_chart", "ne-playlist", "游客推荐歌单")],
     });
     ui.drain_messages(&mut renderer);
+    assert!(ui.lib_songs.is_empty(), "liked songs of the old account");
     assert!(
         ui.sidebar_playlists.is_empty(),
         "post-logout stale payloads and guest playlist pages must not populate sidebar_playlists"
@@ -25393,5 +25423,54 @@ fn dev_051_menus_backdrop_audiolink_perf_hud_proof() {
     i18n::set_active_language(prev_lang);
     drop(ui);
     drop(r);
+    destroy_offscreen_test_window(hwnd, com_init);
+}
+
+#[test]
+fn a_damaged_listening_history_loses_only_what_is_damaged() {
+    let dir = crate::paths::ScopedTestDataDir::temp_unique("history");
+    let path = dir.root().join("play_history.json");
+    let mut store = PlayHistoryDiskStore::default();
+    for (id, at) in [("ne:1", 1000), ("ne:2", 2000)] {
+        store.record_play(PlaybackBackend::NetEase, test_track(id, id, "Artist"), at, None);
+    }
+    let text = serde_json::to_string(&store).unwrap();
+    fs::write(&path, text.replace(":2000,", ":\"?\",")).unwrap();
+    let loaded = PlayHistoryDiskStore::load_from_path(&path);
+    let kept: Vec<_> = (loaded.entries_for(PlaybackBackend::NetEase).iter())
+        .map(|e| (e.track.id.as_str(), e.played_at_unix))
+        .collect();
+    assert_eq!(kept, [("ne:2", None), ("ne:1", Some(1000))]);
+    let copies = fs::read_dir(dir.root()).unwrap().flatten();
+    assert_eq!(copies.filter(|f| f.file_name().to_string_lossy().contains("corrupt")).count(), 1);
+}
+
+#[test]
+fn a_like_that_was_not_saved_is_taken_back() {
+    use windows::core::w;
+
+    let (hwnd, com_init, mut renderer) = create_offscreen_test_renderer(w!("AMLightLikeTest"));
+    let mut ui = AppUi::new(0);
+    ui.settings.netease_cookie = "MUSIC_U=ne_tok_1".to_string();
+    ui.smtc.adam_id = Some("ne:7".to_string());
+    let answer = |ui: &AppUi, liked: bool, res: Result<(), String>| {
+        let _ = ui.tx.send(AsyncMsg::SongLikeFinished { track: "7".to_string(), liked, res });
+    };
+    ui.toggle_like_current_track();
+    assert!(ui.is_current_track_liked());
+    answer(&ui, true, Err("offline".to_string()));
+    ui.drain_messages(&mut renderer);
+    assert!(!ui.is_current_track_liked());
+
+    // The first answer comes when the user has already changed their mind.
+    ui.toggle_like_current_track();
+    ui.toggle_like_current_track();
+    answer(&ui, true, Err("offline".to_string()));
+    answer(&ui, false, Ok(()));
+    ui.drain_messages(&mut renderer);
+    assert!(!ui.is_current_track_liked());
+
+    drop(ui);
+    drop(renderer);
     destroy_offscreen_test_window(hwnd, com_init);
 }

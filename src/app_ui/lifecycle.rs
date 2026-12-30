@@ -460,8 +460,7 @@ impl AppUi {
             official_account,
             netease_account: init_ne_account,
             netease_qr: None,
-            netease_qr_poll_in_flight: false,
-            netease_qr_last_poll: now,
+            netease_qr_seq: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
             qq_account: init_qq_account,
             qq_qr_session: None,
             qq_qr_poll_in_flight: false,
@@ -471,6 +470,7 @@ impl AppUi {
             qq_qr_create_seq: 0,
             kugou_account: init_kg_account,
             kugou_qr: None,
+            kugou_qr_seq: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
             kugou_qr_mode: kugou_api::KuGouQrLoginMode::Standard,
             local_home_summary: String::new(),
             local_scanning: false,
@@ -1392,6 +1392,7 @@ impl AppUi {
         let lyrics_dirs = self.settings.lyrics_library_dirs.clone();
         let tx = self.tx.clone();
         let hwnd = self.wake_hwnd;
+        local_media::set_device_notify_window(hwnd as isize);
         self.rt.spawn(async move {
             let sources_idx = sources.clone();
             let lyrics_idx = lyrics_dirs.clone();
@@ -1418,6 +1419,105 @@ impl AppUi {
                 );
             })
             .await;
+        });
+    }
+
+    /// Has everything that failed while the internet was away loaded again once it is back. The
+    /// name lookup can lag a little behind the connection, hence the second look.
+    fn watch_internet(&self) {
+        let (tx, hwnd, rt) = (self.tx.clone(), self.wake_hwnd, self.rt.handle().clone());
+        crate::win_compat::watch_internet(move || {
+            let tx = tx.clone();
+            rt.spawn(async move {
+                for wait_sec in [2, 8] {
+                    tokio::time::sleep(std::time::Duration::from_secs(wait_sec)).await;
+                    let _ = tx.send(AsyncMsg::BackOnline);
+                    Self::post_ui_wake(hwnd);
+                }
+            });
+        });
+    }
+
+    /// Loads what is missing. Pages that have content are left alone.
+    pub(in crate::app_ui) fn on_back_online(&mut self) {
+        self.failed_art.clear();
+        let backend = self.settings.playback_backend;
+        match backend {
+            PlaybackBackend::NetEase if !self.settings.netease_cookie.is_empty() => {
+                self.verify_netease_account_async(self.settings.netease_cookie.clone());
+            }
+            PlaybackBackend::QQMusic
+                if !self.qq_account.logged_in && !self.settings.qq_cookie.is_empty() =>
+            {
+                self.verify_qq_account_async(self.settings.qq_cookie.clone(), false);
+            }
+            PlaybackBackend::KuGou
+                if !self.kugou_account.logged_in && !self.settings.kugou_cookie.is_empty() =>
+            {
+                self.verify_kugou_account_async(self.settings.kugou_cookie.clone(), false);
+            }
+            PlaybackBackend::Bilibili
+                if !self.bili_account.logged_in && !self.settings.bili_cookie.is_empty() =>
+            {
+                self.verify_bili_account_async(self.settings.bili_cookie.clone(), false);
+            }
+            PlaybackBackend::Spotify
+                if !self.spotify_account.as_ref().is_some_and(|a| a.logged_in)
+                    && (!self.settings.spotify_token.trim().is_empty()
+                        || spotify_api::has_saved_session()) =>
+            {
+                self.verify_spotify_account_async(self.settings.spotify_token.clone(), false);
+            }
+            _ => {}
+        }
+        if backend != PlaybackBackend::Local {
+            if self.home_albums.is_empty()
+                && self.home_playlists.is_empty()
+                && self.home_sections.is_empty()
+                && !Self::is_counter_active(&self.home_in_flight)
+            {
+                self.fetch_home_charts();
+            }
+            if self.sidebar_playlists.is_empty() {
+                self.fetch_sidebar_playlists();
+            }
+        } else if !self.local_scanning && local_media::has_unreached_server() {
+            self.start_local_scan(local_media::LocalScan::Folders);
+        }
+        let page_failed = match &self.route {
+            PageRoute::ContainerDetail { .. } => self.detail_error.is_some() && !self.detail_loading,
+            PageRoute::Search => self.search_error.is_some() && !self.search_loading,
+            PageRoute::Radio => self.radio_shelves.is_empty() && self.radio_cards.is_empty(),
+            route => {
+                Self::route_to_lib_key(route).is_some() && !self.library_page_has_content(route)
+            }
+        };
+        if page_failed && !self.is_showing_loading_skeleton() {
+            self.execute_action(UiAction::RefreshCurrentView);
+        }
+    }
+
+    /// A drive was plugged in. Songs on it may have changed, and nobody watches its folders yet.
+    pub fn on_drives_added(&mut self, drive_mask: u32) {
+        if !local_media::has_source_on_drives(&self.settings.local_sources, drive_mask) {
+            return;
+        }
+        if self.local_scanning {
+            self.local_rescan_queued = true;
+        } else {
+            self.start_local_scan(local_media::LocalScan::Folders);
+        }
+        self.sync_local_library_watcher_and_lyrics_index();
+    }
+
+    /// Stops watching all folders so that a drive can be ejected, and watches those that are still
+    /// there a little later.
+    pub fn release_drive(&self) {
+        let (tx, hwnd) = (self.tx.clone(), self.wake_hwnd);
+        self.rt.spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+            let _ = tx.send(AsyncMsg::LocalFoldersUnwatched);
+            Self::post_ui_wake(hwnd);
         });
     }
 
@@ -2392,6 +2492,7 @@ impl AppUi {
         // Detect official Apple Music desktop account & legacy credentials asynchronously
         // off the UI thread so cold start never blocks on `%LOCALAPPDATA%\...\INetCache` walks!
         if self.wake_hwnd != 0 {
+            self.watch_internet();
             let tx_hist = self.tx.clone();
             let hwnd_hist = self.wake_hwnd;
             self.rt.spawn(async move {
@@ -4875,6 +4976,73 @@ impl AppUi {
         self.save_playlist_cache_async();
     }
 
+    /// NetEase's liked songs are read again the next time they are opened.
+    pub(in crate::app_ui) fn forget_liked_songs_page(&mut self) {
+        let backend = PlaybackBackend::NetEase;
+        self.lib_route_fetched_at.remove(&Self::lib_route_cache_key(backend, "songs"));
+        let liked = self
+            .sidebar_playlists
+            .iter()
+            .find(|c| c.kind == "ne-playlist" && netease_api::is_liked_music_playlist(&c.title, None))
+            .map(|c| (c.kind.clone(), c.id.clone()));
+        if let Some((kind, id)) = liked {
+            self.invalidate_container_detail_cache(backend, &kind, &id);
+        }
+    }
+
+    /// Drops the pages that were loaded for an account that has signed out or was replaced. They
+    /// would otherwise be shown to the next one for as long as they count as fresh. The page on
+    /// screen is loaded again, except Home after a sign-in, which every sign-in loads by itself.
+    pub(in crate::app_ui) fn forget_account_pages(
+        &mut self,
+        backend: PlaybackBackend,
+        signed_out: bool,
+    ) {
+        self.clear_source_playlist_cache(backend);
+        self.search_cache.clear();
+        self.liked_track_ids_optimistic.clear();
+        let is_same = |be: PlaybackBackend| {
+            be == backend || (be.is_apple_music() && backend.is_apple_music())
+        };
+        if !is_same(self.settings.playback_backend) {
+            return;
+        }
+        self.lib_route_fetched_at.clear();
+        self.lib_cards.clear();
+        self.lib_songs.clear();
+        self.recent_history_bundle = PlayHistoryBundle::default();
+        self.home_shelves.clear();
+        self.home_sections.clear();
+        self.home_albums.clear();
+        self.home_playlists.clear();
+        self.home_songs.clear();
+        self.browse_shelves.clear();
+        self.browse_sections.clear();
+        self.radio_shelves.clear();
+        self.radio_cards.clear();
+        for rev in [
+            &mut self.lib_cards_rev,
+            &mut self.lib_songs_rev,
+            &mut self.recent_history_rev,
+            &mut self.home_shelves_rev,
+            &mut self.home_fallback_rev,
+            &mut self.browse_shelves_rev,
+            &mut self.radio_shelves_rev,
+            &mut self.radio_cards_rev,
+        ] {
+            *rev = rev.wrapping_add(1);
+        }
+        if self.wake_hwnd == 0 {
+            return;
+        }
+        match self.route.clone() {
+            PageRoute::Home | PageRoute::Browse if signed_out => self.fetch_home_charts(),
+            PageRoute::Radio => self.fetch_radio_mixes(),
+            route if Self::route_to_lib_key(&route).is_some() => self.fetch_library_route(&route),
+            _ => {}
+        }
+    }
+
     pub(in crate::app_ui) fn invalidate_container_detail_cache(
         &mut self,
         backend: PlaybackBackend,
@@ -5167,9 +5335,10 @@ impl AppUi {
                 PlaybackBackend::NetEase => {
                     let ck_opt = non_empty_opt(&ne_ck);
                     let radio_fut = netease_api::fetch_radio_shelves(ck_opt.as_deref());
+                    // The songs of a signed-in user are loaded with their page: they can be thousands.
                     let songs_fut = async {
                         if !ne_ck.is_empty() {
-                            netease_api::fetch_daily_songs(&ne_ck).await.ok()
+                            None
                         } else {
                             netease_api::fetch_container_detail(
                                 "ne-playlist",
@@ -5214,7 +5383,7 @@ impl AppUi {
                         });
                     }
                     if let Some(songs) = s_res {
-                        let _ = tx.send(AsyncMsg::LibrarySongsLoaded { backend, songs });
+                        let _ = tx.send(AsyncMsg::LibrarySongsLoaded { epoch: sidebar_epoch, backend, songs });
                     }
                     if let Some(pls) = p_res {
                         let mapped: Vec<MediaCardItem> = pls
@@ -5242,12 +5411,15 @@ impl AppUi {
                 PlaybackBackend::QQMusic => {
                     let ck_opt = non_empty_opt(&qq_ck);
                     let radio_fut = qq_api::fetch_radio_shelves(ck_opt.as_deref());
-                    let songs_fut = qq_api::fetch_container_detail(
-                        "qq-toplist",
-                        "26",
-                        "QQ 热歌榜",
-                        ck_opt.as_deref(),
-                    );
+                    let songs_fut = async {
+                        if qq_ck.trim().is_empty() {
+                            qq_api::fetch_container_detail("qq-toplist", "26", "QQ 热歌榜", None)
+                                .await
+                                .ok()
+                        } else {
+                            None
+                        }
+                    };
                     let pls_fut = async {
                         if !qq_ck.trim().is_empty() {
                             qq_api::fetch_user_playlists(&qq_ck).await.ok()
@@ -5279,8 +5451,9 @@ impl AppUi {
                             cards: mapped,
                         });
                     }
-                    if let Ok(det) = s_res {
+                    if let Some(det) = s_res {
                         let _ = tx.send(AsyncMsg::LibrarySongsLoaded {
+                            epoch: sidebar_epoch,
                             backend,
                             songs: det.tracks,
                         });
@@ -5454,7 +5627,7 @@ impl AppUi {
                         });
                     }
                     if let Ok(songs) = s_res {
-                        let _ = tx.send(AsyncMsg::LibrarySongsLoaded { backend, songs });
+                        let _ = tx.send(AsyncMsg::LibrarySongsLoaded { epoch: sidebar_epoch, backend, songs });
                     }
                     Self::post_ui_wake(hwnd);
                 }
