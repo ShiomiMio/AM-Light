@@ -3948,7 +3948,11 @@ impl AppUi {
         }
         let u = open_t.max(0.0);
         let tc = open_t.clamp(0.0, 1.0);
-        let translated = i18n::translate_ui_text(msg);
+        let translated = if is_err {
+            i18n::error_text_for(msg, i18n::active_resolved_language())
+        } else {
+            i18n::translate_ui_text(msg)
+        };
         let tr = translated.as_ref();
         let single_w = r.measure_single_line_text_width(tr, 12.8, 500).ceil();
         let icon = Self::banner_icon(msg, is_err);

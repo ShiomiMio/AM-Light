@@ -7902,7 +7902,7 @@ pub struct NeNoticeItem {
     pub time_ms: i64,
 }
 
-/// Formats a millisecond unix timestamp relative to `now_unix_sec` (`4分钟前`, `昨天 22:26`, `12-26`).
+/// Formats a millisecond unix timestamp relative to `now_unix_sec` (`4 分钟前`, `昨天 22:26`, `12-26`).
 pub fn format_relative_msg_time(now_unix_sec: u64, ts_ms: i64) -> String {
     if ts_ms <= 0 {
         return String::new();
@@ -7916,7 +7916,7 @@ pub fn format_relative_msg_time(now_unix_sec: u64, ts_ms: i64) -> String {
         return "刚刚".to_string();
     }
     if diff < 3600 {
-        return format!("{}分钟前", diff / 60);
+        return format!("{} 分钟前", diff / 60);
     }
     let utc_off_sec: i64 = 8 * 3600;
     let day_now = (now_unix_sec as i64 + utc_off_sec).div_euclid(86400);
@@ -7929,7 +7929,7 @@ pub fn format_relative_msg_time(now_unix_sec: u64, ts_ms: i64) -> String {
         return format!("{hh:02}:{mm:02}");
     }
     if day_now - day_ts == 1 {
-        return format!("昨天{hh:02}:{mm:02}");
+        return format!("昨天 {hh:02}:{mm:02}");
     }
     // Convert civil date from days since 1970-01-01 (Howard Hinnant algorithm).
     let z = day_ts + 719_468;
@@ -9668,7 +9668,7 @@ mod tests {
         assert_eq!(format_compact_play_count(180_000_000), "1.8亿");
 
         let now = 1_766_900_000u64;
-        assert_eq!(format_relative_msg_time(now, (now as i64 - 240) * 1000), "4分钟前");
+        assert_eq!(format_relative_msg_time(now, (now as i64 - 240) * 1000), "4 分钟前");
         assert_eq!(format_relative_msg_time(now, (now as i64 - 20) * 1000), "刚刚");
 
         let cnt = parse_msg_unread_counts(&json!({"msg": 3, "comment": 1, "forward": 2, "notice": 4}));

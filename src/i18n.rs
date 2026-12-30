@@ -228,7 +228,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ("Apple Music 原生", ["Apple Music 原生", "Apple Music Native", "Apple Music ネイティブ", "Apple Music 네이티브"]),
         ("Apple Music 网页", ["Apple Music 網頁", "Apple Music Web", "Apple Music Web", "Apple Music 웹"]),
         ("Apple Music 网页版", ["Apple Music 網頁版", "Apple Music Web", "Apple Music Web", "Apple Music 웹"]),
-        ("网易云音乐", ["網易雲音樂", "NetEase Cloud", "NetEase Music", "넷이즈 클라우드"]),
+        ("网易云音乐", ["網易雲音樂", "NetEase Cloud Music", "NetEase Music", "넷이즈 클라우드"]),
         ("QQ 音乐", ["QQ 音樂", "QQ Music", "QQ Music", "QQ 뮤직"]),
         ("酷狗音乐", ["酷狗音樂", "KuGou Music", "KuGou Music", "쿠거우 뮤직"]),
         ("酷狗电台", ["酷狗電台", "KuGou Radio", "KuGou ラジオ", "쿠거우 라디오"]),
@@ -346,37 +346,37 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ("数字专辑", ["數位專輯", "Digital Album", "デジタル", "디지털 앨범"]),
         ("网易云音源 · 暂无版权 / 不可播放 / 不可下载", [
             "網易雲音源 · 暫無版權 / 不可播放 / 不可下載",
-            "NetEase · Unavailable · Cannot Play or Download",
+            "NetEase · Unavailable · Can't Play or Download",
             "NetEase · 権利制限 · 再生/DL不可",
             "넷이즈 · 저작권 제한 · 재생/다운로드 불가"
         ]),
         ("网易云 VIP · 仅可试听片段 · 不可下载", [
             "網易雲 VIP · 僅可試聽片段 · 不可下載",
-            "NetEase VIP · Preview Only · Cannot Download",
+            "NetEase VIP · Preview Only · Can't Download",
             "NetEase VIP · 試聴のみ · DL不可",
             "넷이즈 VIP · 미리듣기만 가능 · 다운로드 불가"
         ]),
         ("网易云数字专辑 · 仅可试听片段 · 不可下载", [
             "網易雲數位專輯 · 僅可試聽片段 · 不可下載",
-            "NetEase Paid Album · Preview Only · Cannot Download",
+            "NetEase Paid Album · Preview Only · Can't Download",
             "NetEase 有料アルバム · 試聴のみ · DL不可",
             "넷이즈 유료 앨범 · 미리듣기만 가능 · 다운로드 불가"
         ]),
         ("网易云 VIP · 可完整播放 · 不可下载", [
             "網易雲 VIP · 可完整播放 · 不可下載",
-            "NetEase VIP · Full Playback · Cannot Download",
+            "NetEase VIP · Full Playback · Can't Download",
             "NetEase VIP · フル再生可 · DL不可",
             "넷이즈 VIP · 전체 재생 가능 · 다운로드 불가"
         ]),
         ("网易云数字专辑 · 可完整播放 · 不可下载", [
             "網易雲數位專輯 · 可完整播放 · 不可下載",
-            "NetEase Paid Album · Full Playback · Cannot Download",
+            "NetEase Paid Album · Full Playback · Can't Download",
             "NetEase 有料アルバム · フル再生可 · DL不可",
             "넷이즈 유료 앨범 · 전체 재생 가능 · 다운로드 불가"
         ]),
         ("网易云音源 · 可完整播放 · 不可下载", [
             "網易雲音源 · 可完整播放 · 不可下載",
-            "NetEase · Full Playback · Cannot Download",
+            "NetEase · Full Playback · Can't Download",
             "NetEase · フル再生可 · DL不可",
             "넷이즈 · 전체 재생 가능 · 다운로드 불가"
         ]),
@@ -524,9 +524,9 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ("默认输出设备", ["預設輸出裝置", "Default Output", "既定デバイス", "기본 출력 장치"]),
         ("切换设备", ["切換裝置", "Switch", "切替", "전환"]),
         ("音量平衡", ["音量平衡", "Sound Check", "サウンドチェック", "음량 자동 조절"]),
-        ("输出设备已断开，已暂停播放", ["輸出裝置已中斷連線，已暫停播放", "Output device disconnected. Playback paused.", "出力デバイスが切断されたため、再生を一時停止しました", "출력 기기 연결이 끊겨 재생을 일시 정지했습니다"]),
-        ("所选输出设备未连接，已改用系统默认设备", ["所選輸出裝置未連接，已改用系統預設裝置", "Selected output device is not connected. Using the system default.", "選択した出力デバイスが未接続のため、システムの既定デバイスを使用します", "선택한 출력 기기가 연결되어 있지 않아 시스템 기본 기기를 사용합니다"]),
-        ("仅更改本应用的输出设备", ["僅更改本應用程式的輸出裝置", "Changes the output of this app only", "このアプリの出力先のみ変更します", "이 앱의 출력 기기만 변경합니다"]),
+        ("输出设备已断开，已暂停播放", ["輸出裝置已中斷連線，已暫停播放", "Output device disconnected. Playback paused.", "出力デバイスが切断されたため、再生を一時停止しました", "출력 장치 연결이 끊겨 재생을 일시 정지했습니다"]),
+        ("所选输出设备未连接，已改用系统默认设备", ["所選輸出裝置未連接，已改用系統預設裝置", "Selected output device is not connected. Using the system default.", "選択した出力デバイスが未接続のため、システムの既定デバイスを使用します", "선택한 출력 장치가 연결되어 있지 않아 시스템 기본 장치를 사용합니다"]),
+        ("仅更改本应用的输出设备", ["僅更改本應用程式的輸出裝置", "Changes the output of this app only", "このアプリの出力先のみ変更します", "이 앱의 출력 장치만 변경합니다"]),
         ("连续多首歌曲无法播放，已停止", ["連續多首歌曲無法播放，已停止", "Several songs in a row could not be played. Playback stopped.", "連続して複数の曲を再生できなかったため、停止しました", "여러 곡을 연속으로 재생할 수 없어 중지했습니다"]),
         ("歌曲交叉渐入渐出", ["歌曲交叉漸入漸出", "Crossfade Songs", "クロスフェード", "크로스페이드"]),
 
@@ -689,7 +689,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ("赞助者", ["贊助者", "Supporter", "サポーター", "후원자"]),
         ("捐献者", ["捐獻者", "Donator", "寄付者", "기부자"]),
         ("通过爱发电支持项目", ["透過愛發電支持專案", "Support on Afdian", "Afdian で支援する", "Afdian에서 후원하기"]),
-        ("检查更新", ["檢查更新", "Check Updates", "更新確認", "업데이트 확인"]),
+        ("检查更新", ["檢查更新", "Check for Updates", "更新確認", "업데이트 확인"]),
         ("正在检查…", ["正在檢查…", "Checking…", "確認中…", "확인 중…"]),
         ("GitHub 仓库", ["GitHub 儲存庫", "GitHub Repo", "GitHub リポジトリ", "GitHub 저장소"]),
         ("切换平台", ["切換平台", "Switch Platform", "プラットフォーム切替", "플랫폼 전환"]),
@@ -713,7 +713,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ]),
 
         // --- Visualizer Modes, Audio Inspector & Badges ---
-        ("音质分析", ["音質分析", "Audio Quality", "音質分析", "음질 분석"]),
+        ("音质分析", ["音質分析", "Audio Analysis", "音質分析", "음질 분석"]),
         ("声场", ["聲場", "Soundstage", "音場", "음장"]),
         ("AudioLink", ["AudioLink", "AudioLink", "AudioLink", "AudioLink"]),
         ("声链脉冲", ["聲鏈脈衝", "AudioLink", "AudioLink", "오디오링크"]),
@@ -769,9 +769,9 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ("漩涡流丝", ["漩渦流絲", "Swirl Silk", "渦巻きシルク", "소용돌이 실크"]),
         ("万花镜影", ["萬花鏡影", "Kaleidoscope", "万華鏡", "만화경"]),
         ("织带星芒", ["織帶星芒", "Comb Ribbon", "リボン星芒", "리본 성망"]),
-        ("丝绸流光", ["絲綢流光", "Silk Sheen", "シルク流光", "실크 광택"]),
+        ("丝绸流光", ["絲綢流光", "Silk Sheen", "シルクシェーン", "실크 쉰"]),
         ("夏日波纹", ["夏日波紋", "Summer Pool", "サマープール", "여름 물결"]),
-        ("隐现像素", ["隱現像素", "Latent Dither", "レイテント粒子", "레이턴트 픽셀"]),
+        ("隐现像素", ["隱現像素", "Latent Pixels", "レイテントピクセル", "레이턴트 픽셀"]),
         ("立体声频谱", ["立體聲頻譜", "Stereo Spectrum", "ステレオスペクトラム", "스테레오 스펙트럼"]),
         ("频谱瀑布", ["頻譜瀑布", "Spectrogram", "スペクトログラム", "스펙트로그램"]),
         ("响度曲线", ["響度曲線", "Loudness Curve", "ラウドネス曲線", "라우드니스 곡선"]),
@@ -792,9 +792,9 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ("保持", ["保持", "Hold", "保持", "유지"]),
         ("单色", ["單色", "Mono", "単色", "단색"]),
         ("低", ["低", "Low", "低", "낮음"]),
-        ("中低", ["中低", "Low", "中低", "중저"]),
+        ("中低", ["中低", "Low-Mid", "中低", "중저"]),
         ("中", ["中", "Medium", "中", "중간"]),
-        ("中高", ["中高", "High", "中高", "중고"]),
+        ("中高", ["中高", "High-Mid", "中高", "중고"]),
         ("高", ["高", "High", "高", "높음"]),
         ("慢速", ["慢速", "Slow", "低速", "느림"]),
         ("加快", ["加快", "Fast", "高速", "빠름"]),
@@ -862,13 +862,13 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
             "若原版 Apple Music 仍遇到點歌秒切、0:00 無聲，可點擊「一鍵修復」重設裝置身分（自動備份）",
             "If official Apple Music still skips or stalls at 0:00, click 1-Click Repair to reset device identity (auto-backed up)",
             "公式 Apple Music でスキップや 0:00 停止が続く場合、「ワンクリック修復」でデバイスIDをリセット（自動バックアップ）",
-            "공식 Apple Music에서 계속 건너뛰거나 0:00에 멈추면 '원클릭 복구'로 기기 ID를 재설정하세요 (자동 백업)"
+            "공식 Apple Music에서 계속 건너뛰거나 0:00에 멈추면 ‘원클릭 복구’로 기기 ID를 재설정하세요 (자동 백업)"
         ]),
         ("若原版 Apple Music 出现无法播放或秒切，可点击「一键修复」备份并清理重定向", [
             "若原版 Apple Music 出現無法播放或秒切，可點擊「一鍵修復」備份並清理重新導向",
             "If official Apple Music cannot play or skips tracks, click 1-Click Repair to back up and clear redirections",
             "公式 Apple Music が再生できない場合、「ワンクリック修復」でリダイレクトをバックアップ・解除してください",
-            "공식 Apple Music이 재생되지 않거나 건너뛰면 '원클릭 복구'로 리디렉션을 백업 후 정리하세요"
+            "공식 Apple Music이 재생되지 않거나 건너뛰면 ‘원클릭 복구’로 리디렉션을 백업 후 정리하세요"
         ]),
         ("已读取登录", ["已讀取登入", "Signed In", "ログイン済", "로그인됨"]),
         ("跟随系统", ["跟隨系統", "Auto (System)", "システムに従う", "시스템 자동"]),
@@ -912,12 +912,12 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ("在 AM Light 任意播放一首网易云歌曲，将自动同步到一起听房间队列。", [
             "在 AM Light 任意播放一首網易雲歌曲，將自動同步到一起聽房間佇列。",
             "Play any NetEase song in AM Light to sync it automatically with the room.",
-            "AM Light で任意の NetEase 楽曲を再生するとルームに自動同期されます。",
+            "AM Light で NetEase の曲を再生すると、ルームに自動で同期されます。",
             "AM Light에서 넷이즈 곡을 재생하면 방 대기열에 자동 동기화됩니다."
         ]),
         ("已复制一起听邀请链接，发给好友用网易云打开即可加入", [
             "已複製一起聽邀請連結，發給好友用網易雲開啟即可加入",
-            "Invite link copied — send it to friends to join from the NetEase app",
+            "Invite link copied. Friends open it in the NetEase app to join",
             "招待リンクをコピーしました。友達に送って参加してもらいましょう",
             "초대 링크를 복사했습니다. 친구에게 보내 함께 들어보세요"
         ]),
@@ -946,16 +946,16 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ("互关 · VIP", ["互關 · VIP", "Mutual · VIP", "相互 · VIP", "맞팔 · VIP"]),
         ("关注 · VIP", ["關注 · VIP", "Following · VIP", "フォロー · VIP", "팔로잉 · VIP"]),
         ("关注好友", ["關注好友", "Following", "フォロー中", "팔로잉"]),
-        ("黑胶 VIP", ["黑膠 VIP", "Vinyl VIP", "ブラックVIP", "바이닐 VIP"]),
-        ("黑胶 SVIP", ["黑膠 SVIP", "Vinyl SVIP", "ブラックSVIP", "바이닐 SVIP"]),
+        ("黑胶 VIP", ["黑膠 VIP", "NetEase VIP", "NetEase VIP", "넷이즈 VIP"]),
+        ("黑胶 SVIP", ["黑膠 SVIP", "NetEase SVIP", "NetEase SVIP", "넷이즈 SVIP"]),
         ("音乐包", ["音樂包", "Music Pack", "ミュージックパック", "뮤직 팩"]),
         ("普通用户", ["普通使用者", "Free User", "一般ユーザー", "일반 사용자"]),
         ("非 VIP", ["非 VIP", "Non-VIP", "非 VIP", "비 VIP"]),
         ("播放进度已与对方同步", ["播放進度已與對方同步", "Playback is synced with partner", "再生位置を相手と同期しました", "재생 위치가 상대방과 동기화되었습니다"]),
         ("已将进度校准至对方当前位置", ["已將進度校準至對方目前位置", "Synced playhead to partner", "相手の再生位置に合わせました", "상대방 재생 위치로 동기화했습니다"]),
-        ("正在解析网易云一起听短链...", ["正在解析網易雲一起聽短鏈…", "Resolving NetEase short link…", "短縮リンクを解析中…", "단축 링크 확인 중…"]),
+        ("正在解析网易云一起听短链...", ["正在解析網易雲一起聽短網址…", "Resolving NetEase short link…", "短縮リンクを解析中…", "단축 링크 확인 중…"]),
         ("支持网易云手机口令短链（如 https://163cn.tv/...）、完整分享链接或房间号，可直接按 Ctrl+V 加入。", [
-            "支援網易雲手機口令短鏈（如 https://163cn.tv/…）、完整分享連結或房間號，可直接按 Ctrl+V 加入。",
+            "支援網易雲手機口令短網址（如 https://163cn.tv/…）、完整分享連結或房間號，可直接按 Ctrl+V 加入。",
             "Supports NetEase mobile short links (https://163cn.tv/…), full invite URLs, or room IDs. Press Ctrl+V to join.",
             "スマホの短縮リンク (https://163cn.tv/…) や招待URL、ルームIDに対応。Ctrl+V ですぐ参加できます。",
             "모바일 단축 링크(https://163cn.tv/…), 초대 URL, 방 ID를 지원합니다. Ctrl+V로 바로 참가하세요."
@@ -963,7 +963,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
 
         // --- Lyrics Menu, Queue, Liquid Glass v2 & Page Cache ---
         ("待播清单", ["待播清單", "Up Next", "再生キュー", "재생 대기열"]),
-        ("左侧放大显示", ["左側放大顯示", "Enlarged Left Player", "左側プレイヤー拡大", "왼쪽 플레이어 확대"]),
+        ("左侧放大显示", ["左側放大顯示", "Large Player on the Left", "左側のプレーヤーを拡大", "왼쪽 플레이어 확대"]),
         ("进入全屏", ["進入全螢幕", "Enter Full Screen", "フルスクリーンにする", "전체 화면으로 보기"]),
         ("退出全屏", ["退出全螢幕", "Exit Full Screen", "フルスクリーンを解除", "전체 화면 종료"]),
         ("全屏显示", ["全螢幕顯示", "Full Screen", "フルスクリーン", "전체 화면"]),
@@ -981,7 +981,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ]),
         ("歌词偏移", ["歌詞偏移", "Lyrics Offset", "歌詞オフセット", "가사 오프셋"]),
         ("背景风格", ["背景風格", "Backdrop Style", "背景スタイル", "배경 스타일"]),
-        ("歌词背景渲染管线", ["歌詞背景算繪管線", "Backdrop Render Pipeline", "背景描画パイプライン", "배경 렌더링 파이프라인"]),
+        ("歌词背景渲染管线", ["歌詞背景渲染管線", "Background Rendering", "背景の描画方式", "배경 렌더링 방식"]),
         ("新版高精度", ["新版高精準", "High Precision", "高精度 (新版)", "고정밀 (신형)"]),
         ("经典轻量", ["經典輕量", "Classic Light", "軽量 (クラシック)", "클래식 경량"]),
 
@@ -995,11 +995,11 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ("按语种设置字体", ["依語言設定字體", "Fonts by Language", "言語別フォント", "언어별 글꼴"]),
         ("更多语种", ["更多語言", "More", "その他", "더 보기"]),
         ("搜索语种", ["搜尋語言", "Search languages", "言語を検索", "언어 검색"]),
-        ("全部语种", ["全部語言", "All languages", "すべての言語", "모든 언어"]),
+        ("全部语种", ["全部語言", "All Languages", "すべての言語", "모든 언어"]),
         ("常用语种", ["常用語言", "Common", "よく使う言語", "주요 언어"]),
         ("没有匹配的语种", ["找不到相符的語言", "No matching languages", "一致する言語がありません", "일치하는 언어 없음"]),
-        ("自定义字体", ["自訂字型", "Custom Font", "カスタムフォント", "사용자 지정 글꼴"]),
-        ("导入字体…", ["匯入字型…", "Import Font…", "フォントを読み込む…", "글꼴 가져오기…"]),
+        ("自定义字体", ["自訂字體", "Custom Font", "カスタムフォント", "사용자 지정 글꼴"]),
+        ("导入字体…", ["匯入字體…", "Import Font…", "フォントを読み込む…", "글꼴 가져오기…"]),
         ("恢复默认", ["還原預設", "Restore Defaults", "デフォルトに戻す", "기본값 복원"]),
         ("细体", ["細體", "Light", "細字", "가늘게"]),
         ("常规", ["一般", "General", "一般", "일반"]),
@@ -1038,7 +1038,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ("我的音乐", ["我的音樂", "My Music", "ミュージック", "내 음악"]),
         ("下载", ["下載", "Downloads", "ダウンロード", "다운로드"]),
         ("正在扫描...", ["正在掃描…", "Scanning…", "スキャン中…", "스캔 중…"]),
-        ("正在准备可视化…", ["正在準備視覺化…", "Preparing visualizer…", "ビジュアライザーを準備中…", "비주얼라이저 준비 중…"]),
+        ("正在准备可视化…", ["正在準備視覺化…", "Preparing visualizer…", "ビジュアライザを準備中…", "비주얼라이저 준비 중…"]),
         ("全局媒体快捷键", ["全域媒體快速鍵", "Global Media Shortcuts", "グローバルメディアショートカット", "전역 미디어 단축키"]),
         ("独立于 Windows 媒体键，后台或托盘时直接控制播放", [
             "獨立於 Windows 媒體鍵，於背景或系統匣直接控制播放",
@@ -1087,7 +1087,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ("可从 Windows 回收站还原。", ["可從 Windows 資源回收筒還原。", "You can restore it from the Windows Recycle Bin.", "Windows のごみ箱から元に戻せます。", "Windows 휴지통에서 복원할 수 있습니다."]),
         ("移到回收站", ["移到資源回收筒", "Move to Recycle Bin", "ごみ箱に移動", "휴지통으로 이동"]),
         ("无法移到回收站，文件未删除", ["無法移到資源回收筒，檔案未刪除", "Couldn’t move to the Recycle Bin. The file was not deleted.", "ごみ箱に移動できませんでした。ファイルは削除されていません。", "휴지통으로 이동할 수 없습니다. 파일은 삭제되지 않았습니다."]),
-        ("添加到本地音乐？", ["加入本地音樂？", "Add to Local Music?", "ローカルミュージックに追加しますか？", "로컬 음악에 추가하시겠습니까?"]),
+        ("添加到本地音乐？", ["加入本機音樂？", "Add to Local Music?", "ローカルミュージックに追加しますか？", "로컬 음악에 추가하시겠습니까?"]),
         ("添加后将扫描文件夹中的歌曲。", ["加入後將掃描資料夾中的歌曲。", "The folder will be scanned for songs.", "追加すると、フォルダ内の曲がスキャンされます。", "추가하면 폴더의 노래를 스캔합니다."]),
         ("粘贴的内容不是有效的 Media-User-Token，未保存", ["貼上的內容不是有效的 Media-User-Token，未儲存", "The pasted text is not a valid Media-User-Token and was not saved", "貼り付けた内容は有効な Media-User-Token ではないため、保存されませんでした", "붙여넣은 내용이 유효한 Media-User-Token이 아니므로 저장하지 않았습니다"]),
 
@@ -1167,7 +1167,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
             "精選 B 站音樂區 Hi-Res / FLAC 無損音訊內容；音質設為「無損 FLAC · 杜比」時大會員將優先解析 30251 無損串流，非大會員自動回落至高碼率純音訊。",
             "Curated Bilibili Hi-Res / FLAC lossless audio; with quality set to Lossless FLAC / Dolby, VIP accounts prioritize 30251 FLAC streams while non-VIP falls back to high-bitrate audio.",
             "Bilibili 音楽区の Hi-Res / FLAC 厳選音声。音質を「ロスレス FLAC・Dolby」にすると大会員は 30251 無劣化ストリームを優先し、非会員は高ビットレート音声に自動切替します。",
-            "Bilibili 음악 구역 Hi-Res / FLAC 무손실 오디오 엄선. 음질을 '무손실 FLAC · Dolby'로 설정하면 VIP는 30251 무손실 스트림을 우선 재생하고 비회원은 고비트레이트 오디오로 자동 전환됩니다."
+            "Bilibili 음악 구역 Hi-Res / FLAC 무손실 오디오 엄선. 음질을 ‘무손실 FLAC · Dolby’로 설정하면 VIP는 30251 무손실 스트림을 우선 재생하고 비회원은 고비트레이트 오디오로 자동 전환됩니다."
         ]),
         ("精选 B 站音乐区 Hi-Res / FLAC 无损音频内容；免登录即可收听纯音频流，登录 B 站大会员可进一步解锁 30251 无损 FLAC。", [
             "精選 B 站音樂區 Hi-Res / FLAC 無損音訊內容；免登入即可收聽純音訊串流，登入 B 站大會員可進一步解鎖 30251 無損 FLAC。",
@@ -1186,7 +1186,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ("无效的 B 站 Hi-Res 专区分类 ID", ["無效的 B 站 Hi-Res 專區分類 ID", "Invalid Bilibili Hi-Res category ID", "無効な Bilibili Hi-Res カテゴリ ID", "유효하지 않은 Bilibili Hi-Res 카테고리 ID"]),
         ("暂时无法加载 B 站 Hi-Res 无损专区，请检查网络后重试", [
             "暫時無法載入 B 站 Hi-Res 無損專區，請檢查網路後重試",
-            "Unable to load Bilibili Hi-Res Zone right now. Check your network and try again.",
+            "Couldn't load the Bilibili Hi-Res section. Check your connection and try again.",
             "Bilibili Hi-Res 特集を読み込めません。ネットワークを確認して再試行してください",
             "지금은 Bilibili Hi-Res 존을 불러올 수 없습니다. 네트워크를 확인한 뒤 다시 시도해 주세요"
         ]),
@@ -1229,7 +1229,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
             "WASAPI 獨佔輸出 (繞過 SRC)",
             "WASAPI Exclusive (Bypass SRC)",
             "WASAPI 排他出力 (SRC バイパス)",
-            "WASAPI 단독 출력 (SRC 우회)"
+            "WASAPI 독점 출력 (SRC 우회)"
         ]),
         ("绕过 Windows 混音器直出音频硬件", [
             "繞過 Windows 混音器直出音訊硬體",
@@ -1266,7 +1266,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
             "獨佔硬體緩衝區",
             "Exclusive Hardware Buffer",
             "排他ハードウェアバッファ",
-            "단독 하드웨어 버퍼"
+            "독점 하드웨어 버퍼"
         ]),
         ("开源致谢 · AMExclusive", [
             "開源致謝 · AMExclusive",
@@ -1310,7 +1310,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
             "사용자 지정 배경 파일이 적용되었습니다"
         ]),
         ("已恢复默认背景", [
-            "已恢復預設背景",
+            "已還原預設背景",
             "Restored default background",
             "既定の背景に戻しました",
             "기본 배경으로 복원했습니다"
@@ -1329,16 +1329,16 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
             "起動時に自動でアップデート確認",
             "시작 시 자동으로 업데이트 확인"
         ]),
-        ("界面槽位布局", ["介面槽位佈局", "Interface layout", "インターフェイスの配置", "화면 레이아웃"]),
+        ("界面槽位布局", ["介面版面", "Interface Layout", "インターフェイスの配置", "화면 레이아웃"]),
         ("关闭主窗口", ["關閉主視窗", "When Closing the Window", "ウィンドウを閉じるとき", "창을 닫을 때"]),
         ("音源与账号", ["音源與帳號", "Sources & Accounts", "音源とアカウント", "음원 및 계정"]),
         ("播放与音频", ["播放與音訊", "Playback & Audio", "再生とオーディオ", "재생 및 오디오"]),
-        ("外观与主题", ["外觀與主題", "Appearance & Themes", "外観とテーマ", "모양 및 테마"]),
+        ("外观与主题", ["外觀與主題", "Appearance & Themes", "外観とテーマ", "외관 및 테마"]),
         ("搜索设置", ["搜尋設定", "Search settings", "設定を検索", "설정 검색"]),
         ("搜索结果", ["搜尋結果", "Search results", "検索結果", "검색 결과"]),
-        ("快捷键", ["快速鍵", "Keyboard shortcuts", "キーボードショートカット", "단축키"]),
+        ("快捷键", ["快速鍵", "Keyboard Shortcuts", "キーボードショートカット", "단축키"]),
         ("网络代理", ["網路代理", "Network Proxy", "ネットワークプロキシ", "네트워크 프록시"]),
-        ("毛玻璃边框", ["磨砂玻璃邊框", "Frosted glass borders", "すりガラスの境界線", "반투명 유리 테두리"]),
+        ("毛玻璃边框", ["磨砂玻璃邊框", "Frosted Glass Borders", "すりガラスの境界線", "반투명 유리 테두리"]),
         ("播放代理服务器", [
             "播放代理伺服器",
             "Playback Proxy",
@@ -1397,16 +1397,16 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
             "업데이트 설치 파일 다운로드 중…"
         ]),
         ("正在准备静默更新并重启...", [
-            "正在準備靜默更新並重新啟動…",
-            "Launching silent update & restarting…",
-            "サイレント更新を準備して再起動中…",
-            "자동 업데이트 실행 및 재시작 준비 중…"
+            "正在安裝更新並重新啟動…",
+            "Installing the update and restarting…",
+            "アップデートをインストールして再起動します…",
+            "업데이트를 설치하고 다시 시작하는 중…"
         ]),
         ("已下载就绪，点击「自动更新」立即静默安装", [
-            "已下載就緒，點擊「自動更新」立即靜默安裝",
-            "Ready to install — click Auto Update to apply now",
+            "已下載完成，點擊「自動更新」即可安裝",
+            "Ready to install. Click Auto Update to install it now",
             "準備完了。「自動アップデート」ですぐに更新できます",
-            "설치 준비 완료 — '자동 업데이트'를 눌러 즉시 설치하세요"
+            "설치 준비 완료. ‘자동 업데이트’를 누르면 바로 설치합니다"
         ]),
         ("更新概要", ["更新概要", "What's New", "アップデート概要", "업데이트 요약"]),
         ("已更新至最新版本", ["已更新至最新版本", "Updated to the Latest Version", "最新バージョンに更新されました", "최신 버전으로 업데이트되었습니다"]),
@@ -1414,10 +1414,10 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ("下载中...", ["下載中…", "Downloading…", "ダウンロード中…", "다운로드 중…"]),
         ("停止并关闭", ["停止並關閉", "Stop & Close", "中止して閉じる", "중지 및 닫기"]),
         ("点击「自动更新」下载并静默安装最新安装包，更新完成后自动重启。", [
-            "點擊「自動更新」下載並靜默安裝最新安裝包，更新完成後自動重新啟動。",
-            "Click Auto Update to download and silently install the update, then relaunch automatically.",
+            "點擊「自動更新」下載並安裝最新版本，完成後會自動重新啟動。",
+            "Click Auto Update to download and install the update. AM Light restarts when it is done.",
             "「自動アップデート」をクリックすると、最新版をダウンロードしてインストールし、自動で再起動します。",
-            "'자동 업데이트'를 눌러 최신 설치 파일을 다운로드·자동 설치 후 자동으로 재시작합니다."
+            "‘자동 업데이트’를 누르면 최신 버전을 다운로드해 설치하고 자동으로 다시 시작합니다."
         ]),
         ("• 体验优化与问题修复", [
             "• 體驗最佳化與問題修復",
@@ -1622,11 +1622,11 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ]),
 
         // --- Local / NAS & Bilibili Audio Backends ---
-        ("本地与 NAS", ["本地與 NAS", "Local & NAS", "ローカル & NAS", "로컬 및 NAS"]),
+        ("本地与 NAS", ["本機與 NAS", "Local & NAS", "ローカル & NAS", "로컬 및 NAS"]),
         ("B 站音频", ["B 站音訊", "Bilibili Audio", "Bilibili 音声", "Bilibili 오디오"]),
-        ("本地与 NAS 音乐库", ["本地與 NAS 音樂庫", "Local & NAS Library", "ローカル & NAS ライブラリ", "로컬 및 NAS 보관함"]),
+        ("本地与 NAS 音乐库", ["本機與 NAS 音樂庫", "Local & NAS Library", "ローカル & NAS ライブラリ", "로컬 및 NAS 보관함"]),
         ("目录与网络源", ["目錄與網路來源", "Folders & Network Sources", "フォルダとネットワーク音源", "폴더 및 네트워크 소스"]),
-        ("本地随机漫游", ["本地隨機漫遊", "Local Shuffle Radio", "ローカルシャッフル", "로컬 셔플 라디오"]),
+        ("本地随机漫游", ["本機隨機漫遊", "Local Shuffle Radio", "ローカルシャッフル", "로컬 셔플 라디오"]),
         ("B 站音频 · 助眠与电台", ["B 站音訊 · 助眠與電台", "Bilibili Audio · Sleep & Radio", "Bilibili 音声・ASMR＆ラジオ", "Bilibili 오디오 · ASMR 및 라디오"]),
         ("ASMR · 白噪音 · 故事电台", ["ASMR · 白噪音 · 故事電台", "ASMR · White Noise · Story Radio", "ASMR・環境音・朗読ラジオ", "ASMR · 백색소음 · 스토리 라디오"]),
         ("B 站声音电台", ["B 站聲音電台", "Bilibili Audio Radio", "Bilibili 音声ラジオ", "Bilibili 사운드 라디오"]),
@@ -1636,7 +1636,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ("助眠精选", ["助眠精選", "Sleep Picks", "睡眠向けおすすめ", "수면 추천"]),
         ("历史记录", ["歷史記錄", "History", "履歴", "시청 기록"]),
         ("我的关注", ["我的關注", "Following", "フォロー中", "팔로잉"]),
-        ("动态", ["動態", "Feed", "ダイナミック", "피드"]),
+        ("动态", ["動態", "Feed", "フィード", "피드"]),
         ("收藏夹", ["收藏夾", "Favorites", "お気に入り", "즐겨찾기"]),
         ("所有收藏夹", ["所有收藏夾", "All Favorites", "すべてのお気に入り", "모든 즐겨찾기"]),
         ("暂无收藏夹", ["暫無收藏夾", "No Favorites", "お気に入りはありません", "즐겨찾기 없음"]),
@@ -1650,12 +1650,12 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ("听书", ["聽書", "Audiobooks", "オーディオブック", "오디오북"]),
         ("深色模式描边", ["深色模式描邊", "Dark Mode Border", "ダークモード枠線", "다크 모드 테두리"]),
         ("浅色模式描边", ["淺色模式描邊", "Light Mode Border", "ライトモード枠線", "라이트 모드 테두리"]),
-        ("本地与 NAS 歌曲", ["本地與 NAS 歌曲", "Local & NAS Songs", "ローカル & NAS の曲", "로컬 및 NAS 노래"]),
+        ("本地与 NAS 歌曲", ["本機與 NAS 歌曲", "Local & NAS Songs", "ローカル & NAS の曲", "로컬 및 NAS 노래"]),
         ("B 站音频列表", ["B 站音訊清單", "Bilibili Audio Tracks", "Bilibili 音声トラック", "Bilibili 오디오 트랙"]),
         ("本地与 NAS · 添加目录", ["本地與 NAS · 新增目錄", "Local & NAS · Add Folder", "ローカル & NAS・フォルダ追加", "로컬 및 NAS · 폴더 추가"]),
         ("B 站音频 · 设置", ["B 站音訊 · 設定", "Bilibili Audio · Settings", "Bilibili 音声・設定", "Bilibili 오디오 · 설정"]),
         ("搜索本地与 NAS 歌曲、专辑、艺人、目录", [
-            "搜尋本地與 NAS 歌曲、專輯、藝人、目錄",
+            "搜尋本機與 NAS 歌曲、專輯、藝人、目錄",
             "Search local & NAS songs, albums, artists, or folders",
             "ローカル＆NASの曲・アルバム・アーティスト・フォルダを検索",
             "로컬 및 NAS 노래, 앨범, 아티스트, 폴더 검색"
@@ -1682,11 +1682,11 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
             "音源が未登録です（下のボタンからローカルフォルダまたはNASを追加）",
             "추가된 음악 소스가 없습니다 (아래에서 로컬 폴더 또는 NAS를 추가하세요)"
         ]),
-        ("添加本地文件夹", ["新增本地資料夾", "Add Local Folder", "ローカルフォルダを追加", "로컬 폴더 추가"]),
+        ("添加本地文件夹", ["新增本機資料夾", "Add Local Folder", "ローカルフォルダを追加", "로컬 폴더 추가"]),
         ("打开音频文件", ["開啟音訊檔案", "Open Audio Files", "オーディオファイルを開く", "오디오 파일 열기"]),
         ("添加网络源", ["新增網路來源", "Add Network Source", "ネットワーク音源を追加", "네트워크 소스 추가"]),
         ("重新扫描曲库", ["重新掃描曲庫", "Rescan Library", "ライブラリを再スキャン", "보관함 다시 스캔"]),
-        ("本地文件夹", ["本地資料夾", "Local Folder", "ローカルフォルダ", "로컬 폴더"]),
+        ("本地文件夹", ["本機資料夾", "Local Folder", "ローカルフォルダ", "로컬 폴더"]),
         ("SMB / 共享", ["SMB / 共享", "SMB / Share", "SMB / 共有", "SMB / 공유"]),
         ("SMB 共享", ["SMB 共享", "SMB Share", "SMB 共有", "SMB 공유"]),
         ("路径或共享地址，例如 \\\\192.168.1.10\\music 或 Z:\\Music", [
@@ -1724,7 +1724,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
             "ローカル音楽フォルダを追加、音声ファイルを直接開く、または自宅のSMB/WebDAV/Subsonic NASに接続できます。",
             "로컬 음악 폴더를 추가하거나 오디오 파일을 직접 열고 SMB / WebDAV / Subsonic NAS 보관함에 연결하세요."
         ]),
-        ("本地音频", ["本地音訊", "Local Audio", "ローカル音声", "로컬 오디오"]),
+        ("本地音频", ["本機音訊", "Local Audio", "ローカル音声", "로컬 오디오"]),
 
         // --- Bilibili Audio Settings & Views ---
         ("B 站音频账号与音质", ["B 站音訊帳號與音質", "Bilibili Audio Account & Quality", "Bilibili 音声アカウントと音質", "Bilibili 오디오 계정 및 음질"]),
@@ -1933,9 +1933,9 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ("系统默认", ["系統預設", "Default", "デフォルト", "기본값"]),
         ("音频输出设备切换失败，请检查输出设备设置", [
             "音訊輸出裝置切換失敗，請檢查輸出裝置設定",
-            "Failed to switch audio output device. Please check your output device settings.",
-            "オーディオ出力デバイスの切替に失敗しました。出力デバイス設定を確認してください",
-            "오디오 출력 장치 전환에 실패했습니다. 출력 장치 설정을 확인해 주세요"
+            "Couldn't switch the output device. Check it in Settings.",
+            "出力デバイスを切り替えられませんでした。出力デバイスの設定を確認してください",
+            "출력 장치를 전환하지 못했습니다. 출력 장치 설정을 확인하세요"
         ]),
         ("当前系统未安装 OGG/Vorbis 解码器（可在 Microsoft Store 安装「Web 媒体扩展」），无法播放此 .ogg 文件", [
             "目前系統未安裝 OGG/Vorbis 解碼器（可在 Microsoft Store 安裝「Web 媒體延伸模組」），無法播放此 .ogg 檔案",
@@ -2061,7 +2061,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ("多源上传资料库 (实验性)", [
             "多源上傳資料庫 (實驗性)",
             "Multi-Source Library Upload (Beta)",
-            "マルチソースライブラリ追加 (実験的)",
+            "マルチソースライブラリ追加 (試験的)",
             "멀티소스 보관함 업로드 (실험적)"
         ]),
         ("未命中自动下载 · NCM解密 · FLAC转ALAC · 写入资料库目录（测试阶段）", [
@@ -2091,9 +2091,9 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ]),
         ("无法解析一起听房间曲目信息，请稍后重试", [
             "無法解析一起聽房間曲目資訊，請稍後重試",
-            "Unable to resolve Listen Together room track info. Please try again later.",
+            "Couldn't load the songs of this room. Try again later.",
             "一緒に聴くルームの曲情報を取得できませんでした。しばらくしてから再試行してください",
-            "함께 듣기 방의 곡 정보를 불러올 수 없습니다. 잠시 후 다시 시도해 주세요."
+            "함께 듣기 방의 곡 정보를 불러오지 못했습니다. 잠시 후 다시 시도하세요"
         ]),
         ("音频流解码出错（MF_SOURCE_READERF_ERROR）", [
             "音訊串流解碼出錯（MF_SOURCE_READERF_ERROR）",
@@ -2310,26 +2310,26 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ("网易云 · 我喜欢的音乐", [
             "網易雲 · 我喜歡的音樂",
             "NetEase · Liked Songs",
-            "NetEase・お気に入りの曲",
-            "NetEase · 좋아요 표시한 곡"
+            "NetEase · お気に入りの曲",
+            "넷이즈 · 좋아요 표시한 곡"
         ]),
         ("QQ 音乐 · 我喜欢的音乐", [
             "QQ 音樂 · 我喜歡的音樂",
             "QQ Music · Liked Songs",
-            "QQ 音楽・お気に入りの曲",
+            "QQ Music · お気に入りの曲",
             "QQ 뮤직 · 좋아요 표시한 곡"
         ]),
         ("稍后再看", [
             "稍後再看",
             "Watch Later",
-            "後で見る",
+            "あとで見る",
             "나중에 볼 동영상"
         ]),
         ("B 站稍后再看列表", [
             "B 站稍後再看清單",
-            "Bilibili Watch Later queue",
-            "Bilibili 後で見るリスト",
-            "Bilibili 나중에 볼 목록"
+            "Bilibili Watch Later",
+            "Bilibili「あとで見る」",
+            "Bilibili 나중에 볼 동영상"
         ]),
         ("观看历史", [
             "觀看歷史",
@@ -2454,7 +2454,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ]),
         ("提示：尚未登录 Spotify 账号，将先在 Spotify 曲库逐首匹配（登录后可自动写入云端歌单）。", [
             "提示：尚未登入 Spotify 帳號，將先在 Spotify 曲庫逐首配對（登入後可自動寫入雲端歌單）。",
-            "Note: Not signed in to Spotify — tracks will be matched across the Spotify catalog first (sign in to save as a cloud playlist automatically).",
+            "Not signed in to Spotify. Songs are matched in the Spotify catalog first; sign in to save them as a playlist.",
             "ヒント：Spotify 未ログインのため先に曲目のみ照合します（ログインするとクラウドプレイリストへ自動作成できます）。",
             "안내: Spotify에 로그인되어 있지 않아 먼저 카탈로그에서 곡을 매칭합니다 (로그인 시 클라우드 플레이리스트에 자동 저장됩니다)."
         ]),
@@ -2478,7 +2478,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
             "WeChat QR 로그인"
         ]),
         ("本地音乐", [
-            "本地音樂",
+            "本機音樂",
             "Local Music",
             "ローカル音楽",
             "로컬 음악"
@@ -2520,13 +2520,13 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
             "로컬 노래, 아티스트 또는 앨범 필터링…"
         ]),
         ("暂无本地音乐", [
-            "暫無本地音樂",
+            "暫無本機音樂",
             "No Local Music",
             "ローカル音楽がありません",
             "로컬 음악이 없습니다"
         ]),
         ("正在扫描本地音乐...", [
-            "正在掃描本地音樂…",
+            "正在掃描本機音樂…",
             "Scanning local music…",
             "ローカル音楽をスキャン中…",
             "로컬 음악 스캔 중…"
@@ -2539,12 +2539,12 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ]),
         ("在资源管理器中显示", [
             "在檔案總管中顯示",
-            "Reveal in Explorer",
+            "Show in File Explorer",
             "エクスプローラーで表示",
             "탐색기에서 표시"
         ]),
         ("本地曲库与歌词目录", [
-            "本地曲庫與歌詞目錄",
+            "本機曲庫與歌詞目錄",
             "Local Library & Lyrics Folders",
             "ローカル曲庫と歌詞フォルダ",
             "로컬 보관함 및 가사 폴더"
@@ -2623,23 +2623,23 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ]),
         // Surface style (3-way), 4-slot custom theme & solid/gradient background
         ("表面材质", ["表面材質", "Surface Style", "サーフェスの質感", "표면 스타일"]),
-        ("毛玻璃", ["毛玻璃", "Frosted Glass", "すりガラス", "프로스트 글래스"]),
+        ("毛玻璃", ["毛玻璃", "Frosted Glass", "すりガラス", "반투명 유리"]),
         ("毛玻璃不透明度", [
             "毛玻璃不透明度",
             "Frosted Glass Opacity",
             "すりガラスの不透明度",
-            "프로스트 글래스 불투명도"
+            "반투명 유리 불투명도"
         ]),
         ("毛玻璃分辨率", [
             "毛玻璃解析度",
             "Frosted Glass Resolution",
             "すりガラスの解像度",
-            "프로스트 글래스 해상도"
+            "반투명 유리 해상도"
         ]),
         ("主题预设", ["主題預設", "Theme Presets", "テーマプリセット", "테마 프리셋"]),
         ("默认主题包", ["預設主題包", "Default Theme Pack", "デフォルトテーマパック", "기본 테마 팩"]),
         ("可用", ["可用", "Available", "利用可能", "사용 가능"]),
-        ("已恢复默认主题包", ["已恢復預設主題包", "Restored default theme pack", "デフォルトテーマパックを復元しました", "기본 테마 팩을 복원했습니다"]),
+        ("已恢复默认主题包", ["已還原預設主題包", "Restored default theme pack", "デフォルトテーマパックを復元しました", "기본 테마 팩을 복원했습니다"]),
         ("重置主题", ["重設主題", "Reset Theme", "テーマをリセット", "테마 초기화"]),
         ("深海蓝", ["深海藍", "Ocean", "深海", "오션 블루"]),
         ("墨森绿", ["墨森綠", "Forest", "森", "포레스트"]),
@@ -2941,11 +2941,11 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ("插件", ["外掛", "Plugins", "プラグイン", "플러그인"]),
         ("安全模式已旁路", ["安全模式已略過", "Bypassed in Safe Mode", "セーフモードでバイパス", "안전 모드에서 우회됨"]),
         ("安全模式已启用", ["安全模式已啟用", "Safe Mode Active", "セーフモード有効", "안전 모드 활성화됨"]),
-        ("第三方插件", ["第三方外掛", "Third-party plugins", "サードパーティ製プラグイン", "서드파티 플러그인"]),
-        ("自定义着色器", ["自訂著色器", "Custom shaders", "カスタムシェーダー", "사용자 지정 셰이더"]),
-        ("自定义歌词页", ["自訂歌詞頁", "Custom lyrics pages", "カスタム歌詞ページ", "사용자 지정 가사 페이지"]),
+        ("第三方插件", ["第三方外掛", "Third-Party Plugins", "サードパーティ製プラグイン", "서드파티 플러그인"]),
+        ("自定义着色器", ["自訂著色器", "Custom Shaders", "カスタムシェーダー", "사용자 지정 셰이더"]),
+        ("自定义歌词页", ["自訂歌詞頁", "Custom Lyrics Pages", "カスタム歌詞ページ", "사용자 지정 가사 페이지"]),
         ("原生 DSP", ["原生 DSP", "Native DSP", "ネイティブ DSP", "네이티브 DSP"]),
-        ("第三方扩展", ["第三方擴充功能", "Third-party extensions", "サードパーティ拡張機能", "서드파티 확장"]),
+        ("第三方扩展", ["第三方擴充功能", "Third-Party Extensions", "サードパーティ拡張機能", "서드파티 확장"]),
         ("导入与管理", ["匯入與管理", "Import & Manage", "インポートと管理", "가져오기 및 관리"]),
         ("在线导入", ["線上匯入", "Import URL", "URL から追加", "URL 가져오기"]),
         ("导入文件", ["匯入檔案", "Import File", "ファイルを選択", "파일 가져오기"]),
@@ -3009,6 +3009,17 @@ pub fn dialog_text_utf16(text: &str) -> Vec<u16> {
 pub(crate) fn dialog_part_for(part: &str, lang: ResolvedLang) -> String {
     let (name, pattern) = part.split_at(part.find(" (*").unwrap_or(part.len()));
     format!("{}{pattern}", ui_label_for(name, lang))
+}
+
+/// Text of an error message. One that has no translation is a technical detail: other languages
+/// than Chinese say where to find it instead.
+pub(crate) fn error_text_for(input: &str, lang: ResolvedLang) -> Cow<'_, str> {
+    let text = translate_ui_text_for(input, lang);
+    let chinese = matches!(lang, ResolvedLang::ZhCn | ResolvedLang::ZhTw);
+    if chinese || text != input || !contains_cjk(input) {
+        return text;
+    }
+    translate_ui_text_for("出现问题，请查看日志", lang)
 }
 
 /// Translates known AM Light UI strings and parameterized UI templates into the active language.
@@ -3085,15 +3096,20 @@ fn singular_after_one(text: String) -> String {
 }
 
 fn translate_ui_text_inner<'a>(input: &'a str, lang: ResolvedLang) -> Cow<'a, str> {
-    if lang == ResolvedLang::ZhCn || input.is_empty() || !contains_cjk(input) {
+    let zh_cn = lang == ResolvedLang::ZhCn;
+    // In Simplified Chinese only the punctuation of known texts can differ.
+    if (zh_cn && !crate::i18n_extra::needs_tidy(input)) || !contains_cjk(input) {
         return Cow::Borrowed(input);
     }
 
-    if let Some(&vals) = EXACT_TABLE.get(input) {
-        return Cow::Borrowed(pick(lang, vals));
+    if let Some((&key, vals)) = EXACT_TABLE.get_key_value(input) {
+        return crate::i18n_extra::tidy(lang.idx().map_or(key, |i| vals[i]));
     }
     if let Some(hit) = crate::i18n_extra::lookup(input, lang) {
         return hit;
+    }
+    if zh_cn {
+        return Cow::Borrowed(input);
     }
 
     // Shelf headings with trailing ` ›`
@@ -4160,6 +4176,11 @@ fn translate_pe_static_segment(seg: &str, lang: ResolvedLang) -> Option<String> 
 mod tests {
     use super::*;
 
+    /// Known texts in Simplified Chinese are shown as written, apart from "..." and "失败: ".
+    fn zh_text(key: &str) -> String {
+        key.replace("...", "…").replace(": ", "：")
+    }
+
     #[test]
     fn compat_and_mismatch_ui_strings_translate_in_all_five_locales() {
         let exact_keys = [
@@ -4177,7 +4198,7 @@ mod tests {
         ];
 
         for key in exact_keys {
-            assert_eq!(translate_ui_text_for(key, ResolvedLang::ZhCn), key);
+            assert_eq!(translate_ui_text_for(key, ResolvedLang::ZhCn), zh_text(key));
             for lang in [
                 ResolvedLang::ZhTw,
                 ResolvedLang::En,
@@ -4251,7 +4272,7 @@ mod tests {
         ];
 
         for &(zh_cn, zh_tw, en, ja, ko) in exact_cases {
-            assert_eq!(translate_ui_text_for(zh_cn, ResolvedLang::ZhCn), zh_cn);
+            assert_eq!(translate_ui_text_for(zh_cn, ResolvedLang::ZhCn), zh_text(zh_cn));
             assert_eq!(translate_ui_text_for(zh_cn, ResolvedLang::ZhTw), zh_tw);
             assert_eq!(translate_ui_text_for(zh_cn, ResolvedLang::En), en);
             assert_eq!(translate_ui_text_for(zh_cn, ResolvedLang::Ja), ja);
@@ -4273,7 +4294,7 @@ mod tests {
         ];
 
         for &(zh_cn, zh_tw, en, ja, ko) in dynamic_cases {
-            assert_eq!(translate_ui_text_for(zh_cn, ResolvedLang::ZhCn), zh_cn);
+            assert_eq!(translate_ui_text_for(zh_cn, ResolvedLang::ZhCn), zh_text(zh_cn));
             assert_eq!(translate_ui_text_for(zh_cn, ResolvedLang::ZhTw), zh_tw);
             assert_eq!(translate_ui_text_for(zh_cn, ResolvedLang::En), en);
             assert_eq!(translate_ui_text_for(zh_cn, ResolvedLang::Ja), ja);
@@ -4319,7 +4340,7 @@ mod tests {
             "播完后",
         ];
         for key in exact_keys {
-            assert_eq!(translate_ui_text_for(key, ResolvedLang::ZhCn), key);
+            assert_eq!(translate_ui_text_for(key, ResolvedLang::ZhCn), zh_text(key));
             for lang in [ResolvedLang::En, ResolvedLang::Ja, ResolvedLang::Ko] {
                 let tr = translate_ui_text_for(key, lang);
                 assert_ne!(tr.as_ref(), key, "missing translation for '{key}' in {lang:?}");
@@ -4380,7 +4401,7 @@ mod tests {
             "未验证 · 重试",
         ];
         for key in exact_keys {
-            assert_eq!(translate_ui_text_for(key, ResolvedLang::ZhCn), key);
+            assert_eq!(translate_ui_text_for(key, ResolvedLang::ZhCn), zh_text(key));
             for lang in [ResolvedLang::En, ResolvedLang::Ja, ResolvedLang::Ko] {
                 let tr = translate_ui_text_for(key, lang);
                 assert_ne!(tr.as_ref(), key, "missing translation for '{key}' in {lang:?}");
@@ -4439,7 +4460,7 @@ mod tests {
             "私人 FM 已自动补充新曲",
         ];
         for key in exact_keys {
-            assert_eq!(translate_ui_text_for(key, ResolvedLang::ZhCn), key);
+            assert_eq!(translate_ui_text_for(key, ResolvedLang::ZhCn), zh_text(key));
             for lang in [ResolvedLang::En, ResolvedLang::Ja, ResolvedLang::Ko] {
                 let tr = translate_ui_text_for(key, lang);
                 assert_ne!(tr.as_ref(), key, "missing translation for '{key}' in {lang:?}");
@@ -4492,7 +4513,7 @@ mod tests {
             "若出现无声或秒切，点击「重新检测」或下方「一键修复」处理 Anisette / DRM 权限。",
         ];
         for key in keys {
-            assert_eq!(translate_ui_text_for(key, ResolvedLang::ZhCn), key);
+            assert_eq!(translate_ui_text_for(key, ResolvedLang::ZhCn), zh_text(key));
             for lang in [
                 ResolvedLang::ZhTw,
                 ResolvedLang::En,
@@ -4530,7 +4551,7 @@ mod tests {
             ("放大", "放大", "Scale", "拡大", "확대"),
             ("飘动", "飄動", "Float", "浮遊", "부유"),
         ] {
-            assert_eq!(translate_ui_text_for(zh_cn, ResolvedLang::ZhCn), zh_cn);
+            assert_eq!(translate_ui_text_for(zh_cn, ResolvedLang::ZhCn), zh_text(zh_cn));
             assert_eq!(translate_ui_text_for(zh_cn, ResolvedLang::ZhTw), zh_tw);
             assert_eq!(translate_ui_text_for(zh_cn, ResolvedLang::En), en);
             assert_eq!(translate_ui_text_for(zh_cn, ResolvedLang::Ja), ja);
@@ -4562,7 +4583,7 @@ mod tests {
             "本地播放列表 · 未同步",
         ];
         for key in exact_keys {
-            assert_eq!(translate_ui_text_for(key, ResolvedLang::ZhCn), key);
+            assert_eq!(translate_ui_text_for(key, ResolvedLang::ZhCn), zh_text(key));
             for lang in [
                 ResolvedLang::ZhTw,
                 ResolvedLang::En,
@@ -4613,7 +4634,7 @@ mod tests {
         ];
 
         for &(zh_cn, zh_tw, en, ja, ko) in exact_cases {
-            assert_eq!(translate_ui_text_for(zh_cn, ResolvedLang::ZhCn), zh_cn);
+            assert_eq!(translate_ui_text_for(zh_cn, ResolvedLang::ZhCn), zh_text(zh_cn));
             assert_eq!(translate_ui_text_for(zh_cn, ResolvedLang::ZhTw), zh_tw);
             assert_eq!(translate_ui_text_for(zh_cn, ResolvedLang::En), en);
             assert_eq!(translate_ui_text_for(zh_cn, ResolvedLang::Ja), ja);
@@ -4635,7 +4656,7 @@ mod tests {
             "아티스트 선택",
         )];
         for &(zh_cn, zh_tw, en, ja, ko) in exact_cases {
-            assert_eq!(translate_ui_text_for(zh_cn, ResolvedLang::ZhCn), zh_cn);
+            assert_eq!(translate_ui_text_for(zh_cn, ResolvedLang::ZhCn), zh_text(zh_cn));
             assert_eq!(translate_ui_text_for(zh_cn, ResolvedLang::ZhTw), zh_tw);
             assert_eq!(translate_ui_text_for(zh_cn, ResolvedLang::En), en);
             assert_eq!(translate_ui_text_for(zh_cn, ResolvedLang::Ja), ja);
@@ -4667,7 +4688,7 @@ mod tests {
             ),
             (
                 "未找到艺人“SZA”",
-                "未找到藝人「SZA」",
+                "找不到藝人「SZA」",
                 "Artist “SZA” not found",
                 "アーティスト「SZA」が見つかりません",
                 "아티스트 ‘SZA’을(를) 찾을 수 없습니다",
@@ -4681,7 +4702,7 @@ mod tests {
             ),
         ];
         for &(zh_cn, zh_tw, en, ja, ko) in templates {
-            assert_eq!(translate_ui_text_for(zh_cn, ResolvedLang::ZhCn), zh_cn);
+            assert_eq!(translate_ui_text_for(zh_cn, ResolvedLang::ZhCn), zh_text(zh_cn));
             assert_eq!(translate_ui_text_for(zh_cn, ResolvedLang::ZhTw), zh_tw);
             assert_eq!(translate_ui_text_for(zh_cn, ResolvedLang::En), en);
             assert_eq!(translate_ui_text_for(zh_cn, ResolvedLang::Ja), ja);
@@ -4696,9 +4717,9 @@ mod tests {
             (
                 "音频输出设备切换失败，请检查输出设备设置",
                 "音訊輸出裝置切換失敗，請檢查輸出裝置設定",
-                "Failed to switch audio output device. Please check your output device settings.",
-                "オーディオ出力デバイスの切替に失敗しました。出力デバイス設定を確認してください",
-                "오디오 출력 장치 전환에 실패했습니다. 출력 장치 설정을 확인해 주세요",
+                "Couldn't switch the output device. Check it in Settings.",
+                "出力デバイスを切り替えられませんでした。出力デバイスの設定を確認してください",
+                "출력 장치를 전환하지 못했습니다. 출력 장치 설정을 확인하세요",
             ),
             (
                 "当前系统未安装 OGG/Vorbis 解码器（可在 Microsoft Store 安装「Web 媒体扩展」），无法播放此 .ogg 文件",
@@ -4710,7 +4731,7 @@ mod tests {
         ];
 
         for &(zh_cn, zh_tw, en, ja, ko) in exact_cases {
-            assert_eq!(translate_ui_text_for(zh_cn, ResolvedLang::ZhCn), zh_cn);
+            assert_eq!(translate_ui_text_for(zh_cn, ResolvedLang::ZhCn), zh_text(zh_cn));
             assert_eq!(translate_ui_text_for(zh_cn, ResolvedLang::ZhTw), zh_tw);
             assert_eq!(translate_ui_text_for(zh_cn, ResolvedLang::En), en);
             assert_eq!(translate_ui_text_for(zh_cn, ResolvedLang::Ja), ja);
@@ -4739,7 +4760,7 @@ mod tests {
             "网页 Apple Music 引擎已关闭",
         ];
         for key in exact_keys {
-            assert_eq!(translate_ui_text_for(key, ResolvedLang::ZhCn), key);
+            assert_eq!(translate_ui_text_for(key, ResolvedLang::ZhCn), zh_text(key));
             for lang in [
                 ResolvedLang::ZhTw,
                 ResolvedLang::En,
@@ -4794,7 +4815,7 @@ mod tests {
             "无效的数值参数",
         ];
         for key in exact_keys {
-            assert_eq!(translate_ui_text_for(key, ResolvedLang::ZhCn), key);
+            assert_eq!(translate_ui_text_for(key, ResolvedLang::ZhCn), zh_text(key));
             for lang in [
                 ResolvedLang::ZhTw,
                 ResolvedLang::En,
@@ -4874,7 +4895,7 @@ mod tests {
             "刚刚",
         ];
         for key in exact_keys {
-            assert_eq!(translate_ui_text_for(key, ResolvedLang::ZhCn), key);
+            assert_eq!(translate_ui_text_for(key, ResolvedLang::ZhCn), zh_text(key));
             for lang in [
                 ResolvedLang::En,
                 ResolvedLang::Ja,
@@ -4939,7 +4960,7 @@ mod tests {
             "已连接 Spotify 账号：将自动逐首匹配 Spotify 曲库并新建云端歌单。",
         ];
         for key in exact_keys {
-            assert_eq!(translate_ui_text_for(key, ResolvedLang::ZhCn), key);
+            assert_eq!(translate_ui_text_for(key, ResolvedLang::ZhCn), zh_text(key));
             for lang in [
                 ResolvedLang::ZhTw,
                 ResolvedLang::En,
@@ -5046,7 +5067,7 @@ mod tests {
             "已恢复默认背景",
         ];
         for key in exact_keys {
-            assert_eq!(translate_ui_text_for(key, ResolvedLang::ZhCn), key);
+            assert_eq!(translate_ui_text_for(key, ResolvedLang::ZhCn), zh_text(key));
             for lang in [
                 ResolvedLang::ZhTw,
                 ResolvedLang::En,
@@ -5183,7 +5204,7 @@ mod tests {
             "暂时无法加载 B 站 Hi-Res 无损专区，请检查网络后重试",
         ];
         for key in strict_five_locale_keys {
-            assert_eq!(translate_ui_text_for(key, ResolvedLang::ZhCn), key);
+            assert_eq!(translate_ui_text_for(key, ResolvedLang::ZhCn), zh_text(key));
             for lang in [
                 ResolvedLang::ZhTw,
                 ResolvedLang::En,
@@ -5203,7 +5224,7 @@ mod tests {
 
         // Shared ZhCn/ZhTw glyph keys (e.g. 中等/半粗/特粗/杜比) verified across En/Ja/Ko
         for key in ["中等", "半粗", "特粗", "杜比"] {
-            assert_eq!(translate_ui_text_for(key, ResolvedLang::ZhCn), key);
+            assert_eq!(translate_ui_text_for(key, ResolvedLang::ZhCn), zh_text(key));
             assert_eq!(translate_ui_text_for(key, ResolvedLang::ZhTw), key);
             for lang in [ResolvedLang::En, ResolvedLang::Ja, ResolvedLang::Ko] {
                 let tr = translate_ui_text_for(key, lang);
@@ -5277,7 +5298,7 @@ mod tests {
             "低透明",
         ];
         for key in keys {
-            assert_eq!(translate_ui_text_for(key, ResolvedLang::ZhCn), key);
+            assert_eq!(translate_ui_text_for(key, ResolvedLang::ZhCn), zh_text(key));
             for lang in [ResolvedLang::En, ResolvedLang::Ja, ResolvedLang::Ko] {
                 let tr = translate_ui_text_for(key, lang);
                 if key == "外观" && lang == ResolvedLang::Ja {
@@ -5337,7 +5358,7 @@ mod tests {
             "未唱歌词颜色",
         ];
         for key in keys {
-            assert_eq!(translate_ui_text_for(key, ResolvedLang::ZhCn), key);
+            assert_eq!(translate_ui_text_for(key, ResolvedLang::ZhCn), zh_text(key));
             for lang in [ResolvedLang::ZhTw, ResolvedLang::En, ResolvedLang::Ja, ResolvedLang::Ko] {
                 let tr = translate_ui_text_for(key, lang);
                 assert!(!tr.is_empty(), "empty translation for '{key}' in {lang:?}");
@@ -5380,7 +5401,7 @@ mod tests {
             "登录 B 站",
         ];
         for key in keys {
-            assert_eq!(translate_ui_text_for(key, ResolvedLang::ZhCn), key);
+            assert_eq!(translate_ui_text_for(key, ResolvedLang::ZhCn), zh_text(key));
             for lang in [
                 ResolvedLang::ZhTw,
                 ResolvedLang::En,
@@ -5422,7 +5443,7 @@ mod tests {
             "获取投币状态失败，未投币：HTTP 503",
             "全部移除",
         ] {
-            assert_eq!(translate_ui_text_for(key, ResolvedLang::ZhCn), key);
+            assert_eq!(translate_ui_text_for(key, ResolvedLang::ZhCn), zh_text(key));
             let en = translate_ui_text_for(key, ResolvedLang::En);
             assert!(!contains_cjk(&en), "English translation contains CJK: {en}");
             for lang in [ResolvedLang::Ja, ResolvedLang::Ko] {
@@ -5456,7 +5477,7 @@ mod tests {
             "无法刷新歌单：HTTP 503",
         ];
         for key in keys {
-            assert_eq!(translate_ui_text_for(key, ResolvedLang::ZhCn), key);
+            assert_eq!(translate_ui_text_for(key, ResolvedLang::ZhCn), zh_text(key));
             for lang in [
                 ResolvedLang::ZhTw,
                 ResolvedLang::En,
