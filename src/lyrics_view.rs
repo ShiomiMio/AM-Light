@@ -5061,6 +5061,8 @@ impl LyricsViewState {
         let old_key = &self.cached_layout_key;
         let geometry_prefs_changed = !same_lines
             && (old_key.lyrics_font_rev != lyrics_font_rev
+                || old_key.max_w_q != max_w_q
+                || old_key.font_sz_tenths != key.font_sz_tenths
                 || old_key.show_trans != show_trans
                 || old_key.show_romaji != show_romaji
                 || old_key.show_furigana != key.show_furigana

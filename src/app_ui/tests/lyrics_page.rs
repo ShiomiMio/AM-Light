@@ -339,6 +339,16 @@ fn lyrics_page_scenes_draw_cleanly_and_come_to_rest() {
     p.ui.settings.reduce_motion = false;
     p.set_playing(true);
 
+    // Dragging the edge of the window: rows that wrap anew never run into each other
+    p.hold(15.0, 90);
+    for width in [1180, 1040, 940, 1100, 1280] {
+        p.r.resize(width, 820, 1.0);
+        p.hold(15.0, 1);
+        for pair in p.ui.lyrics_view.line_places_for_test().windows(2) {
+            assert!(pair[0].0 + pair[0].1 <= pair[1].0 + 0.5, "lines overlap at {width}: {pair:?}");
+        }
+    }
+
     // 200 % scale, wide column
     p.r.resize(2560, 1640, 2.0);
     p.ui.lyrics_view.on_viewport_changed();
