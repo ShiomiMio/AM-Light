@@ -7,6 +7,9 @@
 #[path = "regression/common.rs"]
 mod common;
 
+#[cfg(target_os = "windows")]
+#[path = "regression/app_lifecycle.rs"]
+mod app_lifecycle;
 #[path = "regression/audio_dsp_and_viz.rs"]
 mod audio_dsp_and_viz;
 #[path = "regression/auth_and_api.rs"]

@@ -4164,6 +4164,7 @@ mod win_app {
                 let Some(files) = instance::received_files(lparam) else {
                     return DefWindowProcW(hwnd, msg, wparam, lparam);
                 };
+                crate::logger::info("boot", &format!("Opening {} file(s) from a second start", files.len()));
                 RECEIVED_FILES.with_borrow_mut(|all| all.extend(files));
                 let _ = PostMessageW(Some(hwnd), WM_APP_OPEN_FILES, WPARAM(0), LPARAM(0));
                 LRESULT(1)
