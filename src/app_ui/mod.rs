@@ -86,6 +86,8 @@ pub const WM_APP_TRAY_POPUP_ACTION: u32 = 0x8038;
 pub const WM_APP_TRAY_POPUP_CLOSED: u32 = 0x8039;
 /// Notify main window of commands from the standalone performance monitor window (e.g. Close).
 pub const WM_APP_PERF_MONITOR_CMD: u32 = 0x803A;
+/// Open the files that a second start of the program has handed over.
+pub const WM_APP_OPEN_FILES: u32 = 0x803B;
 
 static SMTC_POLL_RESET_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static WIC_DECODE_SEM: once_cell::sync::Lazy<tokio::sync::Semaphore> =

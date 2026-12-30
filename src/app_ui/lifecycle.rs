@@ -1026,16 +1026,6 @@ impl AppUi {
                 },
             ));
             ui.fetch_initial_data();
-            if let Some(arg_os) = std::env::args_os().nth(1) {
-                let p = PathBuf::from(arg_os);
-                let is_lyr = p
-                    .extension()
-                    .and_then(|e| e.to_str())
-                    .is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "ttml" | "lrc" | "yrc"));
-                if is_lyr && p.is_file() {
-                    let _ = ui.import_lyrics_from_path(&p);
-                }
-            }
         }
         ui
     }

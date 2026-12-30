@@ -880,12 +880,13 @@ pub fn compute_fullscreen_restore_plan(
 
 #[cfg(all(feature = "full-app", target_os = "windows"))]
 mod win_app {
+    mod instance;
     mod settings;
     mod touch;
     use crate::am_agent;
     use crate::app_ui::{
         AppThemeMode, AppUi, CloseWindowAction, GlobalHotkeyBinding, GlobalHotkeySlot, PageRoute,
-        UiAction, WM_APP_GLOBAL_HOTKEY_FALLBACK, WM_APP_SYNC_FULLSCREEN_WINDOW,
+        UiAction, WM_APP_GLOBAL_HOTKEY_FALLBACK, WM_APP_OPEN_FILES, WM_APP_SYNC_FULLSCREEN_WINDOW,
         WM_APP_SYNC_GLOBAL_HOTKEYS, WM_APP_SYNC_MINIMAL_WINDOW, WM_APP_SYNC_WINDOW_THEME,
         WM_APP_TRAY_FORCE_EXIT, WM_APP_TRAY_HIDE_WINDOW, WM_APP_TRAY_POPUP_ACTION,
         WM_APP_TRAY_POPUP_CLOSED, WM_APP_TRAY_RESTORE_WINDOW, WM_APP_TRAY_TOGGLE_WINDOW,
@@ -947,7 +948,7 @@ mod win_app {
         SW_HIDE, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SW_SHOW, SW_SHOWNORMAL, TPM_BOTTOMALIGN,
         TPM_LEFTALIGN, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, WINDOWPLACEMENT,
         WINDOW_EX_STYLE, WM_ACTIVATE, WM_APP, WM_CANCELMODE, WM_CAPTURECHANGED, WM_CHAR, WM_CLOSE,
-        WM_COMMAND, WM_DESTROY, WM_ENDSESSION,
+        WM_COMMAND, WM_COPYDATA, WM_DESTROY, WM_ENDSESSION,
         WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENTERMENULOOP, WM_ENTERSIZEMOVE, WM_ERASEBKGND,
         WM_EXITMENULOOP, WM_EXITSIZEMOVE, WM_GETMINMAXINFO, WM_HOTKEY, WM_IME_STARTCOMPOSITION,
         WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEMOVE,
@@ -1035,6 +1036,7 @@ mod win_app {
         /// Kept apart from `WIN_CTX`, which may be in use when one of these messages comes in.
         static SCREEN: std::cell::Cell<crate::SessionScreen> =
             const { std::cell::Cell::new(crate::SessionScreen::IN_SIGHT) };
+        static RECEIVED_FILES: RefCell<Vec<std::path::PathBuf>> = const { RefCell::new(Vec::new()) };
     }
 
     fn is_ctx_fullscreen() -> bool {
@@ -4161,6 +4163,28 @@ mod win_app {
             }
 
             WM_APP_TRAY_POPUP_CLOSED => {
+            // The sender waits, so the files are only noted here.
+            WM_COPYDATA => {
+                let Some(files) = instance::received_files(lparam) else {
+                    return DefWindowProcW(hwnd, msg, wparam, lparam);
+                };
+                RECEIVED_FILES.with_borrow_mut(|all| all.extend(files));
+                let _ = PostMessageW(Some(hwnd), WM_APP_OPEN_FILES, WPARAM(0), LPARAM(0));
+                LRESULT(1)
+            }
+
+            WM_APP_OPEN_FILES => {
+                WIN_CTX.with(|cell| {
+                    if let Ok(mut borrow) = cell.try_borrow_mut() {
+                        if let Some(ctx) = borrow.as_mut() {
+                            ctx.ui.open_files(RECEIVED_FILES.take());
+                            ctx.dirty = true;
+                        }
+                    }
+                });
+                LRESULT(0)
+            }
+
                 // It may be open again by the time this arrives.
                 let open_again = WIN_CTX.with(|cell| {
                     cell.try_borrow().is_ok_and(|b| {
@@ -4381,6 +4405,7 @@ mod win_app {
                             ctx.tray_tooltip_gate.reset();
                             ctx.tray_retry.reset();
                             ctx.tray_icon.destroy_if_owned();
+                instance::mark_closing(hwnd);
                             ctx.tray_menu = None;
                             ll_to_stop = Some(std::mem::take(&mut ctx.hotkey_ll_fallback));
                             ctx.ui.abort_background_tasks_on_exit();
@@ -4596,7 +4621,11 @@ mod win_app {
     pub fn run_native_app() {
         let started_at = Instant::now();
         crate::logger::init();
-        if !am_agent::ensure_single_ui_instance_or_focus() {
+        let files = instance::files_from_args(
+            std::env::args_os().skip(1),
+            &std::env::current_dir().unwrap_or_default(),
+        );
+        if !instance::is_only_one(&files) {
             crate::logger::info("boot", "Another AM-Light instance is active; focused existing window");
             return;
         }
@@ -4626,7 +4655,7 @@ mod win_app {
             win_compat::set_process_dpi_awareness_compat();
             binaural_dsp::restore_stale_routing_on_startup();
             let hinstance = GetModuleHandleW(None).unwrap_or_default();
-            let class_name = w!("AMLightNativeWindowClass");
+            let class_name = instance::WINDOW_CLASS;
 
             let tray_icon = win_compat::load_reliable_tray_icon(hinstance.into());
             let large_icon = LoadIconW(Some(hinstance.into()), PCWSTR(1 as *const u16))
@@ -4820,6 +4849,7 @@ mod win_app {
                     last_cloak_check: Instant::now(),
                     concealed: false,
                     in_sizemove: false,
+            ui.open_files(files);
                     last_modal_render: Instant::now(),
                     high_surrogate: None,
                     ime_attached: true,
@@ -4829,6 +4859,8 @@ mod win_app {
                     monitor_phys_size: init_mon_phys,
                     force_mon_refresh: false,
                     mouse_leave_tracked: false,
+            let _ = win_compat::allow_window_message_uipi(hwnd, WM_COPYDATA);
+            crate::taskbar_buttons::allow_messages(hwnd);
                     nc_mouse_leave_tracked: false,
                     cursor_arrow: cursor,
                     cursor_hand,
@@ -5416,6 +5448,7 @@ mod tray_tests {
         assert_eq!(WM_APP_SYNC_FULLSCREEN_WINDOW, 0x8020);
     }
 
+            crate::app_ui::WM_APP_OPEN_FILES,
     #[test]
     fn physical_size_from_monitor_rect_handles_standard_multi_monitor_and_fallbacks() {
         use crate::physical_size_from_monitor_rect;

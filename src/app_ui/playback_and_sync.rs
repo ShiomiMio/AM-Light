@@ -1911,6 +1911,20 @@ impl AppUi {
         });
     }
 
+    /// Opens files given on the command line. Unlike dropped ones, songs are only played and never
+    /// added to the Apple Music library.
+    pub fn open_files(&mut self, files: Vec<PathBuf>) {
+        let (songs, lyrics) = crate::classify_dropped_paths(files);
+        let (dirs, songs): (Vec<PathBuf>, Vec<PathBuf>) = songs.into_iter().partition(|p| p.is_dir());
+        self.handle_dropped_audio_files(dirs);
+        if !songs.is_empty() {
+            let _ = self.tx.send(AsyncMsg::LocalAudioFilesPicked(songs));
+            Self::post_ui_wake(self.wake_hwnd);
+        } else if let Some(lyrics) = lyrics {
+            let _ = self.import_lyrics_from_path(&lyrics);
+        }
+    }
+
     pub fn find_pending_entry_key_for_track(&self, track: &AgentTrackInput) -> Option<String> {
         if let Some(key) = am_import::pending_entry_key_from_track(track) {
             if self.am_pending_sync.iter().any(|e| e.id == key) {
