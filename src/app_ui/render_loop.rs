@@ -1311,7 +1311,7 @@ impl AppUi {
         self.motion_art
             .set_global_enabled(home_motion_on || lyrics_motion_on);
         let allow_track_motion = lyrics_motion_on && self.can_use_track_motion_artwork();
-        let meta_motion_key = if !self.smtc.title.trim().is_empty() {
+        let meta_motion_key = if allow_track_motion && lyr_open_t > 0.01 && !self.smtc.title.trim().is_empty() {
             meta_motion_cache_key(&self.smtc.title, &self.smtc.artist, &self.smtc.album)
         } else {
             String::new()
