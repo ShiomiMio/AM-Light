@@ -232,7 +232,7 @@ impl AppUi {
                     &mut self.cover_flow_index,
                     &mut self.cover_flow_vel,
                     tgt,
-                    dt,
+                    anim_dt,
                     pace::PANEL,
                     0.003,
                 );
@@ -248,7 +248,7 @@ impl AppUi {
                     &mut self.playlists_cover_flow_index,
                     &mut self.playlists_cover_flow_vel,
                     tgt,
-                    dt,
+                    anim_dt,
                     pace::PANEL,
                     0.003,
                 );
@@ -832,7 +832,7 @@ impl AppUi {
             self.banner_text.is_some(),
             pace::DIALOG_IN,
             pace::DIALOG_OUT,
-            dt,
+            anim_dt,
             rm,
         );
         if !banner_visible {
@@ -858,7 +858,7 @@ impl AppUi {
                 want_expand,
                 pace::PANEL,
                 pace::PANEL,
-                dt,
+                anim_dt,
                 rm,
             );
         }
@@ -871,7 +871,7 @@ impl AppUi {
                 want_ab,
                 pace::PANEL,
                 pace::PANEL,
-                dt,
+                anim_dt,
                 rm,
             );
             if !keep {
@@ -1476,7 +1476,7 @@ impl AppUi {
         }
         let content_area = RectF::new(sb_layout_w, 0.0, (win_w - sb_layout_w).max(200.0), win_h);
         if self.route == PageRoute::Settings {
-            self.settings_nav.step(dt, self.settings.reduce_motion);
+            self.settings_nav.step(anim_dt, self.settings.reduce_motion);
         }
         let pill_w = (content_area.w - 48.0).clamp(380.0, Theme::MINI_PLAYER_MAX_WIDTH);
         let pill_h = Theme::MINI_PLAYER_HEIGHT;
