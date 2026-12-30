@@ -436,7 +436,15 @@ impl AppUi {
             && r.push_scroll_box_fade_layer(area, self.scroll_y.clamp(0.0, SCROLL_EDGE_H).round(), 0.0);
         let start_y = MAIN_CONTENT_TOP_Y - self.scroll_y + trans_dy;
         let avail_w = (area.w - pad_x * 2.0 - extra_right_pad).max(200.0);
-        let inner_w = avail_w.min(1440.0);
+        // Shelves use the whole width and run on past the right margin. Everything else is easier
+        // to read in the middle of a wide window.
+        let shelves = matches!(self.route, PageRoute::Home | PageRoute::Browse | PageRoute::Radio)
+            && !self.is_bili_video_mode()
+            && !matches!(
+                self.settings.playback_backend,
+                PlaybackBackend::CustomSource | PlaybackBackend::NetEase
+            );
+        let inner_w = if shelves { avail_w } else { avail_w.min(1440.0) };
         let x0 = area.x + pad_x + ((avail_w - inner_w) * 0.5).max(0.0);
 
         let end_y = match self.route.clone() {

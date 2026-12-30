@@ -1319,13 +1319,13 @@ impl AppUi {
             }
             let ranked = sec.layout == HomeSectionLayout::RankedTracks;
             let closed_h = if ranked {
-                total.min(RANKED_PREVIEW) as f32 * grid.card_h
+                total.min(RANKED_PREVIEW).div_ceil(grid.cols) as f32 * grid.card_h
             } else {
                 ShelfGrid::new(sec.layout, w, total, rows, false).height()
             };
             let clip_h = self.begin_shelf_fold(r, &page, id, y, closed_h, grid.height());
             let height = if ranked {
-                self.draw_ranked_tracks(r, &page, y, sec, index, from_browse, expanded)
+                self.draw_ranked_tracks(r, &page, y, sec, index, from_browse, expanded, &grid)
             } else {
                 let row = ShelfRow {
                     id,
@@ -1359,10 +1359,11 @@ impl AppUi {
         section_index: usize,
         from_browse: bool,
         expanded: bool,
+        grid: &ShelfGrid,
     ) -> f32 {
         const ROW_H: f32 = 54.0;
         let accent = Theme::accent();
-        let (x0, w) = (page.x0, page.w);
+        let w = grid.card_w;
         let from_tracks = !sec.tracks.is_empty();
         let count = if from_tracks {
             sec.tracks.len()
@@ -1371,7 +1372,7 @@ impl AppUi {
             sec.items.iter().filter(song).count()
         };
         let shown = if expanded { count } else { count.min(RANKED_PREVIEW) };
-        let height = shown as f32 * ROW_H;
+        let height = shown.div_ceil(grid.cols) as f32 * ROW_H;
         if y + height < -280.0 || y > page.win_h + 420.0 {
             return height;
         }
@@ -1392,7 +1393,9 @@ impl AppUi {
                 .collect()
         };
         for (i, (card, badge)) in songs.iter().take(shown).enumerate() {
-            let ry = y + i as f32 * ROW_H;
+            // Across, then down: no rank changes its place when the chart opens.
+            let x0 = page.x0 + (i % grid.cols) as f32 * grid.pitch();
+            let ry = y + (i / grid.cols) as f32 * ROW_H;
             let in_view = ry + ROW_H >= 0.0 && ry <= page.win_h;
             if ry + ROW_H >= -280.0 && ry <= page.win_h + 420.0 && !card.art.is_empty() {
                 self.request_artwork_with_priority(r, card.art, false, in_view);
@@ -1489,7 +1492,9 @@ impl AppUi {
                     false,
                 );
             }
-            r.draw_line(tx, row.bottom(), row.right() - 8.0, row.bottom(), Theme::separator(), 1.0);
+            if i / grid.cols + 1 < shown.div_ceil(grid.cols) {
+                r.draw_line(tx, row.bottom(), row.right(), row.bottom(), Theme::separator(), 1.0);
+            }
             let play = UiAction::PlayShelfTrack {
                 from_browse,
                 section_index,
@@ -2600,6 +2605,12 @@ impl AppUi {
         )
     }
 
+    fn media_grid_columns(w: f32, gap: f32) -> usize {
+        // More than seven only where seven would grow past their size on a page of 1440.
+        let wide = ((w + gap) / 208.0).floor();
+        ((w + gap) / 184.0).floor().clamp(2.0, 7.0).max(wide) as usize
+    }
+
     pub(in crate::app_ui) fn draw_media_card_grid(
         &mut self,
         r: &mut D2DRenderer,
@@ -2612,7 +2623,7 @@ impl AppUi {
             return self.draw_bili_media_card_grid_16x9(r, x0, y, w, items);
         }
         let gap = 18.0;
-        let cols = ((w + gap) / 184.0).floor().clamp(2.0, 7.0) as usize;
+        let cols = Self::media_grid_columns(w, gap);
         let card_w = (w - gap * ((cols - 1) as f32)) / (cols as f32);
         let card_h = card_w + 48.0;
         let win_h = r.logical_height();
@@ -2789,7 +2800,7 @@ impl AppUi {
         rows_n: usize,
     ) -> f32 {
         let gap = 18.0;
-        let cols = ((w + gap) / 184.0).floor().clamp(2.0, 7.0) as usize;
+        let cols = Self::media_grid_columns(w, gap);
         let card_w = (w - gap * ((cols - 1) as f32)) / (cols as f32);
         let card_h = card_w + 48.0;
         let win_h = r.logical_height();

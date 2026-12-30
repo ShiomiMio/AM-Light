@@ -6,6 +6,8 @@ use super::*;
 const SNAP_AFTER_SEC: f32 = 0.14;
 /// Sideways travel of one wheel notch reported in fractions (touchpads).
 const FREE_NOTCH_DIP: f32 = 110.0;
+/// Content width up to which the column counts below were chosen by hand.
+const WIDE_PAGE: f32 = 1440.0;
 /// Fade from the loading placeholders to the content.
 const REVEAL_SEC: f32 = 0.24;
 
@@ -240,6 +242,10 @@ impl ShelfGrid {
         let fit = |min_w: f32, gap: f32, lo: f32, hi: f32| {
             (((w + gap) / (min_w + gap)).floor().clamp(lo, hi) as usize, gap)
         };
+        // Windows wider than a laptop screen get more cards, not larger ones.
+        let wide = |min_w: f32, gap: f32| {
+            if w > WIDE_PAGE { ((w + gap) / (min_w + gap)).floor() as usize } else { 0 }
+        };
         let (cols, gap) = match layout {
             HomeSectionLayout::HomeTopPicks => {
                 (if w >= 1220.0 { 4 } else if w >= 720.0 { 3 } else { 2 }, 18.0)
@@ -254,12 +260,23 @@ impl ShelfGrid {
                 (if w >= 1180.0 { 4 } else if w >= 720.0 { 3 } else { 2 }, 14.0)
             }
             HomeSectionLayout::TrackGrid => fit(306.0, 14.0, 1.0, 3.0),
-            HomeSectionLayout::RankedTracks => (1, 0.0),
+            // Two columns once the length would stand far away from the name.
+            HomeSectionLayout::RankedTracks => (if w >= 1080.0 { 2 } else { 1 }, 28.0),
             HomeSectionLayout::CircularArtists => fit(150.0, 18.0, 3.0, 7.0),
             HomeSectionLayout::SquareShelf | HomeSectionLayout::RadioStationRow => {
                 fit(170.0, 18.0, 2.0, 6.0)
             }
         };
+        let cols = cols.max(match layout {
+            HomeSectionLayout::HomeTopPicks => wide(290.0, gap),
+            HomeSectionLayout::NewFeatureHero => wide(480.0, gap),
+            HomeSectionLayout::HeroFlowcase => wide(380.0, gap),
+            HomeSectionLayout::QuickActionGrid => wide(300.0, gap),
+            HomeSectionLayout::TrackGrid => wide(400.0, gap),
+            HomeSectionLayout::RankedTracks => wide(620.0, gap),
+            HomeSectionLayout::CircularArtists => wide(190.0, gap),
+            HomeSectionLayout::SquareShelf | HomeSectionLayout::RadioStationRow => wide(205.0, gap),
+        });
         let card_w = (w - gap * (cols - 1) as f32) / cols as f32;
         let (card_h, row_gap) = match layout {
             HomeSectionLayout::HomeTopPicks => ((card_w * 1.28).clamp(245.0, 415.0), 16.0),
@@ -647,6 +664,29 @@ mod tests {
                 // Every card has its own cell, and the last page is full.
                 assert!(g.total_cols * g.rows >= 40 && (g.total_cols - 1) * g.rows < 40);
                 assert_eq!(g.cell(39), (39 / g.rows, 39 % g.rows));
+            }
+        }
+    }
+
+    #[test]
+    fn a_wide_window_shows_more_cards_not_larger_ones() {
+        for (layout, laptop, ultra_wide) in [
+            (HomeSectionLayout::HomeTopPicks, 4, 6),
+            (HomeSectionLayout::NewFeatureHero, 2, 4),
+            (HomeSectionLayout::HeroFlowcase, 3, 5),
+            (HomeSectionLayout::QuickActionGrid, 4, 6),
+            (HomeSectionLayout::TrackGrid, 3, 5),
+            (HomeSectionLayout::RankedTracks, 2, 3),
+            (HomeSectionLayout::CircularArtists, 7, 10),
+            (HomeSectionLayout::SquareShelf, 6, 9),
+        ] {
+            let cols = |w: f32| ShelfGrid::new(layout, w, 40, 1, false).cols;
+            assert_eq!((cols(1432.0), cols(2090.0)), (laptop, ultra_wide), "{layout:?}");
+            let mut last = 0;
+            for w in 60..380 {
+                let n = cols(w as f32 * 10.0);
+                assert!(n >= last, "{layout:?}: fewer columns at {}", w * 10);
+                last = n;
             }
         }
     }
