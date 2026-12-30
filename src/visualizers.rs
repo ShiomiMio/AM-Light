@@ -18,7 +18,7 @@ use crate::viz_wmp::{WmpAlchemyEngine, WmpAlchemyPreset};
 use std::collections::HashMap;
 use std::f32::consts::{FRAC_1_SQRT_2, PI, TAU};
 use std::path::PathBuf;
-use std::sync::{LazyLock, OnceLock};
+use std::sync::{Arc, LazyLock, OnceLock};
 use std::time::{Duration, Instant};
 use windows::Win32::Graphics::Direct3D11::ID3D11ShaderResourceView;
 
@@ -1513,7 +1513,7 @@ pub struct VisualizerState {
     custom_viz_scanned: bool,
     custom_viz_last_scan: Option<Instant>,
     active_custom_viz_id: Option<String>,
-    custom_viz_source_cache: Option<(String, String, u64)>,
+    custom_viz_source_cache: Option<(String, Arc<str>, u64)>,
     custom_viz_param_values: HashMap<String, [f32; MAX_VIZ_USER_PARAMS]>,
     custom_viz_gpu: Option<AudioLinkGpu>,
     custom_viz_gpu_failed: bool,
@@ -3757,7 +3757,7 @@ impl VisualizerState {
                         } else {
                             0.55
                         };
-                        let kv = (1.0 - (-dt / tau).exp()).clamp(0.02, 1.0);
+                        let kv = 1.0 - (-dt / tau).exp();
                         gear.visibility += (target_vis - gear.visibility) * kv;
                         gear.engage_offset += (target_eng - gear.engage_offset) * kv;
                     }
@@ -7964,9 +7964,14 @@ impl VisualizerState {
             .as_ref()
             .is_none_or(|(pid, _, _)| pid != &desc.id);
         if need_read {
+            // Everything that makes another try worthwhile (an edited file, another plugin, the
+            // reload button) also takes the message away.
+            if self.custom_viz_banner.is_some() {
+                return true;
+            }
             match desc.read_shader_source() {
                 Ok((src, hash)) => {
-                    self.custom_viz_source_cache = Some((desc.id.clone(), src, hash));
+                    self.custom_viz_source_cache = Some((desc.id.clone(), src.into(), hash));
                 }
                 Err(err) => {
                     self.custom_viz_banner =
