@@ -1654,14 +1654,14 @@ impl AppUi {
         // Left bold title `本地音乐`
         let title_tr = i18n::translate_ui_text("本地音乐");
         let measured_title_w = r
-            .measure_single_line_text_width(title_tr.as_ref(), 24.0, 700)
+            .measure_single_line_text_width(title_tr.as_ref(), 28.0, 700)
             .ceil();
         let max_title_w = (pick_dir_r.x - x0 - 16.0).max(96.0);
         let title_w = (measured_title_w + 4.0).min(max_title_w);
         r.draw_text(
             "本地音乐",
             RectF::new(x0, header_y, title_w, header_h),
-            24.0,
+            28.0,
             700,
             Theme::text_primary(),
             TextAlign::Left,
@@ -2260,7 +2260,11 @@ impl AppUi {
         // ====================================================================
         // 3. Body Content: Empty / Scanning / Default Table / Split Secondary Views
         // ====================================================================
-        if !has_library {
+        // Playlists or folders without a single song: there is nothing a filter could have hidden.
+        let no_songs = total_songs == 0
+            && active_tab != LocalMusicTab::Folders
+            && self.local_filter_query.trim().is_empty();
+        if !has_library || no_songs {
             let body_clip = RectF::new(
                 x0 - 8.0,
                 body_top,
@@ -2853,17 +2857,14 @@ impl AppUi {
         let pill = RectF::new(pill_x, cell.y + 2.0, pill_w, cell.h - 4.0);
         let hov = allow_hov && pill.contains(self.mouse_pos.0, self.mouse_pos.1);
         let hov_t = self.eval_hover_alpha(fnv1a_hover_key("loc_hdr", "") ^ (col as u64 + 1), hov);
-        let accent = Theme::accent();
-        if active {
-            r.fill_rounded_rect(pill, 7.0, accent.with_alpha(0.10 + 0.06 * hov_t));
-        } else if hov_t > 0.005 {
+        if hov_t > 0.005 {
             let rh = Theme::row_hover();
             r.fill_rounded_rect(pill, 7.0, rh.with_alpha(rh.a * hov_t));
         }
         let color = if active {
-            accent
+            Theme::text_primary()
         } else {
-            Theme::text_muted().lerp(Theme::text_primary(), hov_t)
+            Theme::text_secondary().lerp(Theme::text_primary(), hov_t)
         };
         // Right-aligned columns keep the label over the numbers, so the arrow goes in front.
         let shown_w = text_w.min(pill.w - 12.0 - ARROW - 5.0);
@@ -3110,7 +3111,7 @@ impl AppUi {
             } else {
                 let play_t = if dots_hov { 0.0 } else { hov_t };
                 if play_t < 0.995 {
-                    let idx_str = format!("{:02}", idx + 1);
+                    let idx_str = (idx + 1).to_string();
                     let num_col = Theme::text_muted();
                     r.draw_mono_text(
                         &idx_str,
@@ -3181,10 +3182,9 @@ impl AppUi {
                     r.draw_hires_badge(badge_r, false, Theme::text_secondary());
                     artist_x = badge_r.right() + 6.0;
                 } else {
-                    let badge_col = Theme::accent();
+                    let badge_col = Theme::text_secondary();
                     let badge_r = RectF::new(artist_x, ry + 31.0, 24.0, 15.0);
-                    r.fill_rounded_rect(badge_r, 3.8, badge_col.with_alpha(0.14));
-                    r.stroke_rounded_rect(badge_r, 3.8, badge_col.with_alpha(0.52), 0.85);
+                    r.fill_rounded_rect(badge_r, 3.8, Theme::ink(0.06));
                     r.draw_text(
                         "SQ",
                         badge_r,
