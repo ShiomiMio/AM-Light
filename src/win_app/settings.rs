@@ -303,12 +303,8 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                 if IsZoomed(hwnd).as_bool() {
                     let params = &mut *(lp.0 as *mut NCCALCSIZE_PARAMS);
                     let hmon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
-                    let mut mi = MONITORINFO {
-                        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
-                        ..Default::default()
-                    };
-                    if GetMonitorInfoW(hmon, &mut mi).as_bool() {
-                        params.rgrc[0] = mi.rcWork;
+                    if let Some(area) = win_compat::maximized_client_area(hmon) {
+                        params.rgrc[0] = area;
                     }
                 }
                 return LRESULT(0);
