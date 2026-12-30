@@ -115,7 +115,7 @@ mod win_impl {
     use std::thread::{self, JoinHandle};
     use windows::core::{w, HSTRING};
     use windows::Win32::Foundation::{
-        CloseHandle, COLORREF, HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM,
+        CloseHandle, COLORREF, HANDLE, HWND, LPARAM, LRESULT, POINT, SIZE, WPARAM,
     };
     use windows::Win32::Graphics::Direct2D::Common::{
         D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_PIXEL_FORMAT, D2D_RECT_F,
@@ -135,10 +135,10 @@ mod win_impl {
     };
     use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
     use windows::Win32::Graphics::Gdi::{
-        CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetDC, GetDeviceCaps,
+        CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetDC,
         GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow, ReleaseDC, SelectObject,
         AC_SRC_ALPHA, AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION,
-        DIB_RGB_COLORS, HBITMAP, HDC, HGDIOBJ, LOGPIXELSX, MONITORINFO,
+        DIB_RGB_COLORS, HBITMAP, HDC, HGDIOBJ, MONITORINFO,
         MONITOR_DEFAULTTONEAREST,
     };
     use windows::Win32::Graphics::Imaging::{
@@ -159,7 +159,7 @@ mod win_impl {
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetCursorPos,
-        GetSystemMetrics, GetWindowRect, LoadCursorW, MsgWaitForMultipleObjectsEx, PeekMessageW,
+        GetSystemMetrics, LoadCursorW, MsgWaitForMultipleObjectsEx, PeekMessageW,
         PostMessageW, PostQuitMessage, RegisterClassExW, SetCursor, SetWindowPos, ShowWindow,
         TranslateMessage, UpdateLayeredWindow, HWND_NOTOPMOST, HWND_TOPMOST, IDC_ARROW, IDC_HAND,
         IDC_SIZEALL, MA_NOACTIVATE, MSG, MWMO_INPUTAVAILABLE, PM_REMOVE, QS_ALLINPUT,
@@ -221,6 +221,7 @@ mod win_impl {
 
     struct SharedState {
         visible: AtomicBool,
+        quit: AtomicBool,
         main_hwnd: AtomicIsize,
         win_hwnd: AtomicIsize,
         lang: AtomicU8,
@@ -230,6 +231,7 @@ mod win_impl {
         fn new() -> Self {
             Self {
                 visible: AtomicBool::new(false),
+                quit: AtomicBool::new(false),
                 main_hwnd: AtomicIsize::new(0),
                 win_hwnd: AtomicIsize::new(0),
                 lang: AtomicU8::new(0),
@@ -275,9 +277,11 @@ mod win_impl {
             }
             if let Some(ref shared) = self.shared {
                 shared.main_hwnd.store(main_hwnd as isize, Ordering::Release);
-                shared.visible.store(visible, Ordering::Release);
                 shared.lang.store(lang_to_u8(lang), Ordering::Release);
-                let wh = shared.win_hwnd.load(Ordering::Acquire);
+                // Stored before the window is looked up, as the thread publishes its window before
+                // it reads this: one of the two always sees the other.
+                shared.visible.store(visible, Ordering::SeqCst);
+                let wh = shared.win_hwnd.load(Ordering::SeqCst);
                 if wh != 0 {
                     unsafe {
                         let _ = PostMessageW(
@@ -293,8 +297,8 @@ mod win_impl {
 
         pub fn shutdown(&mut self) {
             if let Some(ref shared) = self.shared {
-                shared.visible.store(false, Ordering::Release);
-                let wh = shared.win_hwnd.load(Ordering::Acquire);
+                shared.quit.store(true, Ordering::SeqCst);
+                let wh = shared.win_hwnd.load(Ordering::SeqCst);
                 if wh != 0 {
                     unsafe {
                         let _ = PostMessageW(
@@ -523,6 +527,14 @@ mod win_impl {
                 self.dpi_scale = s;
                 Ok(())
             }
+        }
+
+        /// Gives the bitmaps back while the window is closed. `ensure_size` makes new ones.
+        fn release_pixels(&mut self) {
+            self.brush = None;
+            self.rt = None;
+            self.wic_bmp = None;
+            self.dib = None;
         }
 
         fn draw_text(
@@ -1224,33 +1236,8 @@ mod win_impl {
         static TL_WIN: RefCell<Option<WinState>> = const { RefCell::new(None) };
     }
 
-    unsafe fn monitor_dpi_scale(pt: POINT) -> f32 {
-        let hmon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
-        let mut mi = MONITORINFO {
-            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
-            ..Default::default()
-        };
-        let _ = GetMonitorInfoW(hmon, &mut mi);
-        let dc = GetDC(None);
-        let sys_dpi = GetDeviceCaps(Some(dc), LOGPIXELSX).max(96);
-        ReleaseDC(None, dc);
-        // Prefer GetDpiForMonitor on Win8.1+ via shcore? Wait: keep fallback simple via HWND dpi.
-        let _ = mi;
-        (sys_dpi as f32 / 96.0).clamp(1.0, 3.0)
-    }
-
     unsafe fn window_dpi_scale(hwnd: HWND) -> f32 {
-        let dpi = crate::win_compat::get_dpi_for_window(hwnd);
-        if dpi > 0 {
-            (dpi as f32 / 96.0).clamp(1.0, 3.0)
-        } else {
-            let mut rc = RECT::default();
-            let _ = GetWindowRect(hwnd, &mut rc);
-            monitor_dpi_scale(POINT {
-                x: rc.left,
-                y: rc.top,
-            })
-        }
+        (crate::win_compat::get_dpi_for_window(hwnd) as f32 / 96.0).clamp(1.0, 3.0)
     }
 
     unsafe fn virtual_screen_bounds() -> (i32, i32, i32, i32) {
@@ -1383,6 +1370,17 @@ mod win_impl {
                                     );
                                     st.pos = Some(next);
                                     st.surface.present_layered(hwnd, next);
+                                    // WM_DPICHANGED comes within the move, while `st` is in use.
+                                    let scale = window_dpi_scale(hwnd);
+                                    if (scale - st.dpi_scale).abs() > 0.005 {
+                                        let k = scale / st.dpi_scale;
+                                        let (dx, dy) = st.drag_offset;
+                                        st.drag_offset =
+                                            ((dx as f32 * k) as i32, (dy as f32 * k) as i32);
+                                        st.dpi_scale = scale;
+                                        st.pos = Some((pt.x - st.drag_offset.0, pt.y - st.drag_offset.1));
+                                        render_if_needed(st, true);
+                                    }
                                 }
                             } else {
                                 let hit = hit_test_header_button(px / st.dpi_scale, py / st.dpi_scale);
@@ -1517,6 +1515,7 @@ mod win_impl {
                                 st.dragging = false;
                                 st.hover = None;
                                 let _ = ShowWindow(hwnd, SW_HIDE);
+                                st.surface.release_pixels();
                             }
                         }
                     }
@@ -1614,20 +1613,21 @@ mod win_impl {
                 cursor_hand: LoadCursorW(None, IDC_HAND).unwrap_or_default(),
                 cursor_move: LoadCursorW(None, IDC_SIZEALL).unwrap_or_default(),
             };
-            if shared.visible.load(Ordering::Acquire) {
+            shared.win_hwnd.store(hwnd.0 as isize, Ordering::SeqCst);
+            if shared.visible.load(Ordering::SeqCst) {
                 render_if_needed(&mut st, true);
                 apply_topmost(hwnd, st.pinned);
                 let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
             }
             TL_WIN.with(|cell| *cell.borrow_mut() = Some(st));
-            shared.win_hwnd.store(hwnd.0 as isize, Ordering::Release);
 
             let timer: Option<HANDLE> =
                 CreateWaitableTimerExW(None, None, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS.0)
                     .ok();
 
             let mut msg = MSG::default();
-            let mut running = true;
+            // Asked to end before there was a window to tell.
+            let mut running = !shared.quit.load(Ordering::SeqCst);
             while running {
                 let visible = shared.visible.load(Ordering::Acquire);
                 if visible {
@@ -1799,6 +1799,23 @@ impl PerfWindowBridge {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Leaving the app right after it started must not wait for a window that never hears of it.
+    #[test]
+    fn the_window_thread_ends_even_while_it_is_still_starting() {
+        for open_ms in [0, 0, 0, 2, 10, 80] {
+            let mut bridge = PerfWindowBridge::default();
+            bridge.set_visible(1, true, crate::i18n::AppLanguage::ZhCn);
+            std::thread::sleep(std::time::Duration::from_millis(open_ms));
+            let (done, ended) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                bridge.shutdown();
+                let _ = done.send(());
+            });
+            let limit = std::time::Duration::from_secs(20);
+            assert!(ended.recv_timeout(limit).is_ok(), "stuck after {open_ms} ms");
+        }
+    }
 
     #[test]
     fn header_hit_test_and_pos_clamping() {

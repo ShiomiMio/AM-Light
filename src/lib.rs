@@ -1722,6 +1722,9 @@ mod win_app {
         let was_hidden = screen.is_out_of_sight();
         change(&mut screen);
         SCREEN.set(screen);
+        if was_hidden != screen.is_out_of_sight() {
+            crate::perf_monitor::set_screen_hidden(!was_hidden);
+        }
         if was_hidden && !screen.is_out_of_sight() {
             let _ = InvalidateRect(Some(hwnd), None, false);
         }
