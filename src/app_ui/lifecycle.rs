@@ -2547,6 +2547,7 @@ impl AppUi {
                         .unwrap_or_default()
                 };
                 let is_playing = state.status == "Playing";
+                crate::plugins::companion_gateway::publish_monitored_state(&state);
                 if prev.as_ref() != Some(&state) {
                     let _ = tx.send(AsyncMsg::PlaybackUpdated(state.clone()));
                     prev = Some(state);
@@ -6031,7 +6032,8 @@ impl AppUi {
         }
         if self.route == PageRoute::Visualizer
             && !self.show_lyrics_overlay
-            && !audio_viz::is_inspector_paused()
+            && !(self.viz_state.style == VizStyle::AudioInspector
+                && audio_viz::is_inspector_paused())
         {
             if audio_viz::is_audio_currently_active() || self.smtc.status == "Playing" {
                 return true;
