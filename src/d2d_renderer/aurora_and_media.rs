@@ -122,6 +122,46 @@ fn aurora_bright_veil(palette: &[Color; 4]) -> f32 {
     0.48 * aurora_bright_t(luma)
 }
 
+/// Covers for the lyrics page are 7.5 MB each on large monitors, so counting them is not enough.
+pub(in crate::d2d_renderer) const MAX_HERO_CACHE_BYTES: u64 = 64 * 1024 * 1024;
+
+/// Drops the longest unused covers until at most `max_len` with at most `max_bytes` are left.
+pub(in crate::d2d_renderer) fn trim_artwork_cache(
+    cache: &mut HashMap<String, CachedArtwork>,
+    max_len: usize,
+    max_bytes: u64,
+) {
+    let sizes = cache.iter().map(|(k, v)| (k, v.last_used.get(), v.gpu_bytes()));
+    for stem in artwork_over_budget(sizes, max_len, max_bytes) {
+        cache.remove(&stem);
+    }
+}
+
+/// `entries` are `(stem, last use, bytes)`.
+fn artwork_over_budget<'a>(
+    entries: impl Iterator<Item = (&'a String, u64, u64)>,
+    max_len: usize,
+    max_bytes: u64,
+) -> Vec<String> {
+    let mut entries: Vec<_> = entries.collect();
+    let mut bytes: u64 = entries.iter().map(|e| e.2).sum();
+    if entries.len() <= max_len && bytes <= max_bytes {
+        return Vec::new();
+    }
+    entries.sort_unstable_by_key(|e| e.1);
+    let mut left = entries.len();
+    let mut out = Vec::new();
+    for (stem, _, size) in entries {
+        if left <= max_len && bytes <= max_bytes {
+            break;
+        }
+        left -= 1;
+        bytes -= size;
+        out.push(stem.clone());
+    }
+    out
+}
+
 /// Fast 16×16 grid sampler computing `(mean_luma, p90_luma)` on raw decoded BGRA pixels.
 fn compute_artwork_luma_stats(bgra: &[u8], w: u32, h: u32) -> (f32, f32) {
     if w == 0 || h == 0 || bgra.len() < (w as usize) * (h as usize) * 4 {
@@ -2173,40 +2213,20 @@ impl D2DRenderer {
 
         if hero_res {
             let max_heroes = if self.aggressive_memory_release { 8 } else { 24 };
-            if !self.hero_cache.contains_key(&stem) {
-                while self.hero_cache.len() >= max_heroes {
-                    if let Some(old) = self
-                        .hero_cache
-                        .iter()
-                        .min_by_key(|(_, v)| v.last_used.get())
-                        .map(|(k, _)| k.clone())
-                    {
-                        self.hero_cache.remove(&old);
-                    } else {
-                        break;
-                    }
-                }
-            }
+            self.hero_cache.remove(&stem);
+            trim_artwork_cache(
+                &mut self.hero_cache,
+                max_heroes - 1,
+                MAX_HERO_CACHE_BYTES.saturating_sub(cached.gpu_bytes()),
+            );
             if self.mesh_last_art_stem == stem && !is_cover_luma_near_black(luma_stats) {
                 self.mesh_last_bake_at = None;
             }
             self.hero_cache.insert(stem, cached);
         } else {
             let max_thumbs = if self.aggressive_memory_release { 84 } else { 220 };
-            if !self.thumb_cache.contains_key(&stem) {
-                while self.thumb_cache.len() >= max_thumbs {
-                    if let Some(old) = self
-                        .thumb_cache
-                        .iter()
-                        .min_by_key(|(_, v)| v.last_used.get())
-                        .map(|(k, _)| k.clone())
-                    {
-                        self.thumb_cache.remove(&old);
-                    } else {
-                        break;
-                    }
-                }
-            }
+            self.thumb_cache.remove(&stem);
+            trim_artwork_cache(&mut self.thumb_cache, max_thumbs - 1, u64::MAX);
             if self.mesh_last_art_stem == stem && !is_cover_luma_near_black(luma_stats) {
                 self.mesh_last_bake_at = None;
             }
@@ -2806,6 +2826,24 @@ impl D2DRenderer {
         if self.motion_textures.remove(key).is_some() {
             self.gpu_staging_dirty = true;
         }
+    }
+
+    /// Drops motion covers and page backgrounds that no frame drew for a few seconds. A motion
+    /// cover keeps up to four decoder pictures alive, a background is as large as the window.
+    pub(in crate::d2d_renderer) fn drop_unused_surfaces(&mut self) {
+        const SWEEP_EVERY: std::time::Duration = std::time::Duration::from_secs(4);
+        if self.unused_sweep.0.elapsed() < SWEEP_EVERY {
+            return;
+        }
+        let since = self.unused_sweep.1;
+        let covers = self.motion_textures.len();
+        self.motion_textures.retain(|_, entry| entry.last_used_frame > since);
+        let mut released = self.motion_textures.len() < covers;
+        if let Some(ref mut gpu) = self.liquid_glass_gpu {
+            released |= gpu.release_unused_dither_surfaces();
+        }
+        self.gpu_staging_dirty |= released;
+        self.unused_sweep = (std::time::Instant::now(), self.motion_lru_clock);
     }
 
     #[cfg(feature = "full-app")]
@@ -6315,6 +6353,27 @@ pub(in crate::d2d_renderer) fn extract_quadrant_palette(bgra: &[u8], w: u32, h: 
         }
     }
     out
+}
+
+#[cfg(test)]
+mod artwork_budget_tests {
+    use super::artwork_over_budget;
+
+    #[test]
+    fn longest_unused_covers_go_first_by_count_and_by_size() {
+        let names: Vec<String> = ["old", "mid", "new"].map(String::from).to_vec();
+        let over = |sizes: [u64; 3], max_len, max_bytes| {
+            // Listed newest first: the order comes from the last use.
+            let entries = names.iter().zip([1, 2, 3]).zip(sizes);
+            let entries: Vec<_> = entries.map(|((n, used), size)| (n, used, size)).rev().collect();
+            artwork_over_budget(entries.into_iter(), max_len, max_bytes)
+        };
+        assert!(over([5, 5, 5], 3, 15).is_empty());
+        assert_eq!(over([5, 5, 5], 2, 15), ["old"]);
+        assert_eq!(over([5, 5, 5], 3, 14), ["old"]);
+        assert_eq!(over([1, 5, 5], 3, 5), ["old", "mid"]);
+        assert_eq!(over([5, 5, 5], 3, 0), ["old", "mid", "new"]);
+    }
 }
 
 #[cfg(test)]

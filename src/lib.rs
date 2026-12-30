@@ -2280,6 +2280,21 @@ mod win_app {
         ctx.ui.current_monitor_phys_size = ctx.monitor_phys_size;
     }
 
+    fn recover_graphics_device_if_needed(ctx: &mut WindowContext) {
+        if !ctx.renderer.wants_device_recovery() {
+            return;
+        }
+        ctx.tray_menu = None;
+        ctx.ui.release_device_resources(&mut ctx.renderer);
+        if ctx.renderer.recover_lost_device() {
+            ctx.ui.attach_dxgi_device_manager(
+                ctx.renderer.mf_dxgi_device_manager(),
+                ctx.renderer.d3d_device(),
+            );
+        }
+        ctx.dirty = true;
+    }
+
     unsafe fn sync_window_geometry_if_needed(
         hwnd: HWND,
         ctx: &mut WindowContext,
@@ -2288,6 +2303,7 @@ mod win_app {
         if IsIconic(hwnd).as_bool() {
             return false;
         }
+        recover_graphics_device_if_needed(ctx);
         let mut rc = RECT::default();
         if GetClientRect(hwnd, &mut rc).is_err() {
             return false;
@@ -2771,7 +2787,7 @@ mod win_app {
                                                 watchdog::begin_ui_busy(UiStage::Render, msg);
                                             ctx.ui.step_and_render_ex(&mut ctx.renderer, dt, true);
                                         }
-                                        ctx.dirty = false;
+                                        ctx.dirty = ctx.renderer.is_device_lost();
                                     }
                                 }
                             }
@@ -2928,7 +2944,7 @@ mod win_app {
                                     let _busy = watchdog::begin_ui_busy(UiStage::Render, msg);
                                     ctx.ui.step_and_render_ex(&mut ctx.renderer, dt, true);
                                 }
-                                ctx.dirty = false;
+                                ctx.dirty = ctx.renderer.is_device_lost();
                             }
                         }
                     });
@@ -3113,7 +3129,7 @@ mod win_app {
                                         let _busy = watchdog::begin_ui_busy(UiStage::Render, msg);
                                         ctx.ui.step_and_render_ex(&mut ctx.renderer, dt, true);
                                     }
-                                    ctx.dirty = false;
+                                    ctx.dirty = ctx.renderer.is_device_lost();
                                 } else if !ctx.in_sizemove {
                                     ctx.dirty = true;
                                 }
@@ -4989,7 +5005,7 @@ mod win_app {
                                     ctx.ui.step_and_render_ex(&mut ctx.renderer, dt, false);
                                 }
                                 watchdog::mark_ui_first_frame_ready();
-                                ctx.dirty = false;
+                                ctx.dirty = ctx.renderer.is_device_lost();
                                 pacing = ctx.ui.effective_frame_pacing();
                                 monitor_hz = ctx.monitor_hz;
                                 if ctx.ui.should_hide_idle_cursor() {
@@ -5144,7 +5160,7 @@ mod win_app {
                                         ctx.ui.step_and_render_ex(&mut ctx.renderer, dt, true);
                                     }
                                     watchdog::mark_ui_first_frame_ready();
-                                    ctx.dirty = false;
+                                    ctx.dirty = ctx.renderer.is_device_lost();
                                 }
                             } else {
                                 crate::logger::warn("ui", "Skipped re-entrant WIN_CTX borrow in idle draw");
@@ -5176,9 +5192,13 @@ mod win_app {
                                     ctx.ui.viz_state.release_all_resources();
                                     ctx.renderer.release_visualizer_gpu_resources();
                                     ctx.renderer.release_row_fx_surfaces();
+                                    ctx.renderer.trim_for_hidden_window();
                                     ctx.renderer.trim_gpu_staging_if_dirty();
                                 } else {
                                     idle_wake_ms = ctx.ui.next_idle_wake_ms();
+                                    if ctx.renderer.is_device_lost() {
+                                        idle_wake_ms = Some(idle_wake_ms.map_or(500, |ms| ms.min(500)));
+                                    }
                                 }
                             }
                         }

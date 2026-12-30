@@ -2490,6 +2490,8 @@ struct CachedDitherSurface {
     last_hash: u64,
     valid: bool,
     written_at_flush_seq: u64,
+    /// Asked for since the last [`LiquidGlassGpu::release_unused_dither_surfaces`].
+    used: bool,
 }
 
 impl CachedDitherSurface {
@@ -2557,6 +2559,7 @@ impl CachedDitherSurface {
                 last_hash: 0,
                 valid: false,
                 written_at_flush_seq: u64::MAX,
+                used: true,
             })
         }
     }
@@ -2957,8 +2960,23 @@ impl LiquidGlassGpu {
         self.sidebar_reflect_srv_cache = None;
     }
 
-    pub fn release_cover_shadow_surface(&mut self) {
-        self.cover_shadow_surface = None;
+    /// Drops the page-sized surfaces that no frame asked for since the last call. Returns whether
+    /// one went.
+    pub fn release_unused_dither_surfaces(&mut self) -> bool {
+        let mut released = false;
+        for slot in [
+            &mut self.ambient_surface,
+            &mut self.solid_bg_surface,
+            &mut self.cover_shadow_surface,
+        ] {
+            if let Some(surface) = slot {
+                if !std::mem::take(&mut surface.used) {
+                    *slot = None;
+                    released = true;
+                }
+            }
+        }
+        released
     }
 
     pub fn release_full_window_surface(&mut self) {
@@ -3794,7 +3812,8 @@ impl LiquidGlassGpu {
             DitherSurfaceSlot::SolidCustomBg => &mut self.solid_bg_surface,
             DitherSurfaceSlot::CoverShadow => &mut self.cover_shadow_surface,
         };
-        if let Some(ref s) = slot_ref {
+        if let Some(ref mut s) = slot_ref {
+            s.used = true;
             if s.valid && s.used_w == w && s.used_h == h && s.last_hash == content_hash {
                 return Ok((s.d2d_bmp.clone(), w, h));
             }
