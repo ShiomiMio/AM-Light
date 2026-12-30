@@ -6,9 +6,11 @@ use std::time::{Duration, Instant};
 
 use windows::core::w;
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::Graphics::Gdi::{DeleteObject, GetObjectW, BITMAP};
 use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowExW, GetWindowThreadProcessId, IsWindowVisible, PostMessageW, SendMessageTimeoutW,
-    SMTO_NORMAL, WM_ENDSESSION,
+    FindWindowExW, GetClassLongPtrW, GetIconInfo, GetWindowThreadProcessId, IsWindowVisible,
+    PostMessageW, SendMessageTimeoutW, GCLP_HICON, GCLP_HICONSM, GET_CLASS_LONG_INDEX, HICON,
+    ICONINFO, SMTO_NORMAL, WM_ENDSESSION,
 };
 
 struct App {
@@ -57,6 +59,12 @@ impl App {
     }
 }
 
+/// Shown even when the test passes.
+fn say(text: &str) {
+    use std::io::Write;
+    let _ = writeln!(std::io::stderr(), "{text}");
+}
+
 fn window_of(child: &Child) -> Option<HWND> {
     let mut at = None;
     while let Ok(hwnd) = unsafe { FindWindowExW(None, at, w!("AMLightNativeWindowClass"), None) } {
@@ -68,6 +76,18 @@ fn window_of(child: &Child) -> Option<HWND> {
         at = Some(hwnd);
     }
     None
+}
+
+unsafe fn class_icon_size(hwnd: HWND, which: GET_CLASS_LONG_INDEX) -> i32 {
+    let mut info = ICONINFO::default();
+    let mut bitmap = BITMAP::default();
+    let icon = HICON(GetClassLongPtrW(hwnd, which) as *mut _);
+    GetIconInfo(icon, &mut info).unwrap();
+    let len = std::mem::size_of::<BITMAP>() as i32;
+    GetObjectW(info.hbmColor.into(), len, Some(&mut bitmap as *mut BITMAP as *mut _));
+    let _ = DeleteObject(info.hbmColor.into());
+    let _ = DeleteObject(info.hbmMask.into());
+    bitmap.bmWidth
 }
 
 fn ended(child: &mut Child) -> bool {
@@ -88,11 +108,13 @@ fn a_second_start_calls_on_the_first_or_waits_until_it_has_closed() {
     app.wait("the first start", start, || app.windows_shown() == 1);
     app.wait("the other of two starts", start, || ended(&mut a) != ended(&mut b));
     let mut first = if ended(&mut a) { b } else { a };
-    assert!(window_of(&first).is_some());
+    let hwnd = window_of(&first).unwrap();
+    let (large, small) = unsafe { (class_icon_size(hwnd, GCLP_HICON), class_icon_size(hwnd, GCLP_HICONSM)) };
+    say(&format!("window icons: {large} and {small} pixels"));
 
     let mut second = app.start(&[&song]);
     let took = app.wait("handing over a file", start, || ended(&mut second));
-    println!("second start: {took:?}");
+    say(&format!("second start: {took:?}"));
     app.wait("receiving the file", start, || app.log().contains("Opening 1 file"));
     assert!(!ended(&mut first));
 
@@ -101,7 +123,7 @@ fn a_second_start_calls_on_the_first_or_waits_until_it_has_closed() {
     app.wait("closing", start, || app.log().contains("WM_DESTROY received"));
     let mut third = app.start(&[]);
     let took = app.wait("ending", start, || ended(&mut first));
-    println!("exit: {took:?}");
+    say(&format!("exit: {took:?}"));
     app.wait("starting while the last one closes", start, || app.windows_shown() == 2);
     assert!(app.log().contains("clean shutdown complete"));
     assert!(!ended(&mut third));
@@ -109,11 +131,11 @@ fn a_second_start_calls_on_the_first_or_waits_until_it_has_closed() {
     let hwnd = window_of(&third).unwrap();
     let start = Instant::now();
     unsafe { SendMessageTimeoutW(hwnd, WM_ENDSESSION, WPARAM(1), LPARAM(0), SMTO_NORMAL, 20_000, None) };
-    println!("end of the Windows session: {:?}", start.elapsed());
+    say(&format!("end of the Windows session: {:?}", start.elapsed()));
     // Windows allows five seconds before it asks the user what to do.
     assert!(start.elapsed() < Duration::from_secs(5));
     third.kill().unwrap();
     let _ = third.wait();
-    println!("{}", app.log());
+    say(&app.log());
     let _ = std::fs::remove_dir_all(&app.dir);
 }
