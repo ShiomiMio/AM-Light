@@ -62,3 +62,24 @@ fn a_bilibili_page_that_loads_only_animates_itself() {
     ui.route = PageRoute::BiliDynamic;
     assert!(ui.needs_continuous_animation() && ui.has_active_ui_motion());
 }
+
+#[test]
+fn the_icon_in_the_queue_and_a_sync_never_stutter() {
+    let _data = crate::paths::ScopedTestDataDir::temp_unique("queue-cadence");
+    let mut ui = at_rest(PageRoute::LibSongs);
+    ui.is_window_focused = true;
+    ui.smtc.status = "Playing".into();
+    ui.last_sidebar_eq_rect = None;
+    ui.last_visible_playing_row_rect = None;
+    assert!(ui.effective_frame_pacing().1 < 12, "nothing on this page moves");
+    ui.am_sync_running = true;
+    assert!(ui.effective_frame_pacing().1 >= 24);
+    ui.am_sync_running = false;
+    for route in [PageRoute::LibSongs, PageRoute::Home] {
+        ui.route = route;
+        ui.show_queue_popover = true;
+        ui.queue_popover_anim_t = 1.0;
+        ui.queue_popover_open_spring.snap(1.0);
+        assert!(ui.effective_frame_pacing().1 >= 15, "{:?}", ui.route);
+    }
+}

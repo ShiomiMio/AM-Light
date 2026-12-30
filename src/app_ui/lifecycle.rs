@@ -5695,7 +5695,8 @@ impl AppUi {
             if self.smtc.status == "Playing" {
                 let sidebar_eq =
                     self.settings.live_eq_icon_spectrum && self.last_sidebar_eq_rect.is_some();
-                if (sidebar_eq || !self.shelves.bars.is_empty()) && !self.settings.reduce_motion {
+                let page_eq = !self.shelves.bars.is_empty() || self.show_queue_popover;
+                if (sidebar_eq || page_eq) && !self.settings.reduce_motion {
                     let cad_ms = self.motion_art.active_cadence_ms().clamp(33, 60);
                     let hz = ((1000.0 / (cad_ms as f32)).round() as u32).clamp(15, 60);
                     return (0, hz, Some(cad_ms * 1_000_000));
@@ -5708,6 +5709,7 @@ impl AppUi {
         // animated EQ icon is active!
         if !self.show_lyrics_overlay && self.route != PageRoute::Home {
             let needs_spinner_or_fx = self.playback_loading
+                || self.background_job_moves()
                 || self.playlist_diff_anim.is_some()
                 || self.cover_launch_anim.is_some()
                 || self.cover_return_anim.is_some()
@@ -5733,7 +5735,8 @@ impl AppUi {
                     && !self.settings.reduce_motion
                     && ((self.settings.live_eq_icon_spectrum
                         && self.last_sidebar_eq_rect.is_some())
-                        || self.last_visible_playing_row_rect.is_some());
+                        || self.last_visible_playing_row_rect.is_some()
+                        || self.show_queue_popover);
                 if eq_visible {
                     return (0, 24, Some(42_000_000));
                 }
