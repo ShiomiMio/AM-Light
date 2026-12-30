@@ -397,6 +397,7 @@ impl AppUi {
         let want_min_bili_seasons = if self.minimal_sec_bili_seasons_open { 1.0f32 } else { 0.0f32 };
         let want_min_ne_sub = if self.minimal_sec_ne_sub_playlists_open { 1.0f32 } else { 0.0f32 };
         let want_edit = if self.sidebar_edit_mode { 1.0f32 } else { 0.0f32 };
+        self.sidebar_fx.moving = false;
 
         // Advance nonlinear page transition, Lyrics expand/collapse spring & full Sidebar springs!
         if self.settings.reduce_motion {
@@ -1479,7 +1480,7 @@ impl AppUi {
         let sb_layout_w = if is_narrow || viz_fullscreen {
             0.0
         } else {
-            Theme::SIDEBAR_WIDTH * sb_open_t
+            self.sidebar_width() * sb_open_t
         };
         if sb_open_t <= 0.003 || is_narrow || viz_fullscreen {
             self.last_sidebar_eq_rect = None;
@@ -2268,7 +2269,7 @@ impl AppUi {
                 let sb_layout_w = if is_narrow {
                     0.0
                 } else {
-                    Theme::SIDEBAR_WIDTH * sb_open_t
+                    self.sidebar_width() * sb_open_t
                 };
                 let area_w = (win_w - sb_layout_w).max(200.0);
                 let inner_w = (area_w - 64.0).max(200.0).min(1440.0);
@@ -2335,7 +2336,7 @@ impl AppUi {
             r.release_row_fx_surfaces();
         }
 
-        // Smoothly animated sidebar width (`0.0 .. Theme::SIDEBAR_WIDTH`) + floating drawer on narrow windows!
+        // Smoothly animated sidebar width (`0.0 .. sidebar_width()`) + floating drawer on narrow windows!
         if sb_open_t <= 0.003 {
             self.sidebar_nav_rect = RectF::default();
         }
@@ -2414,8 +2415,9 @@ impl AppUi {
         } else {
             0.0
         };
-        let docked_sb_x = -(1.0 - sb_open_t) * Theme::SIDEBAR_WIDTH;
-        let docked_sb_rect = RectF::new(docked_sb_x, 0.0, Theme::SIDEBAR_WIDTH, win_h);
+        let docked_sb_w = self.sidebar_width();
+        let docked_sb_x = -(1.0 - sb_open_t) * docked_sb_w;
+        let docked_sb_rect = RectF::new(docked_sb_x, 0.0, docked_sb_w, win_h);
         let docked_sb_alpha = (sb_open_t * 1.28).clamp(0.0, 1.0);
         let docked_sb_backdrop_at_z0 = docked_sb_visible
             && !immersive_viz_active
@@ -2464,7 +2466,7 @@ impl AppUi {
         }
 
         if compact && !on_visualizer_page {
-            self.draw_compact_content(r, win_rect);
+            self.draw_compact_content(r, win_rect, pre_drew_custom_bg);
         } else {
             self.draw_main_content_layer(r, content_area, win_rect, pre_drew_custom_bg);
         }
@@ -2579,6 +2581,9 @@ impl AppUi {
                     docked_sb_alpha,
                 );
                 self.drawing_sidebar = false;
+                if sb_open_t > 0.99 {
+                    self.push_sidebar_edge(docked_sb_rect);
+                }
             }
         }
 
@@ -2699,9 +2704,7 @@ impl AppUi {
             let hit_len_before_chrome = self.hit_regions.len();
             self.key_focus.chrome_start = hit_len_before_chrome;
             self.draw_top_floating_nav(r, content_area, nav_sb_t);
-            if !compact {
-                self.draw_collapsed_detail_title(r, content_area, hit_len_before_chrome);
-            }
+            self.draw_collapsed_detail_title(r, content_area, hit_len_before_chrome);
             if compact && !viz_fullscreen {
                 self.draw_compact_dock(r, win_rect);
             } else {

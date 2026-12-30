@@ -1476,6 +1476,13 @@ impl AppUi {
                 UiAction::JumpQueueIndex(idx) if self.begin_queue_row_drag(idx, y) => {
                     return true;
                 }
+                UiAction::DragSidebarEdge => {
+                    self.begin_sidebar_edge_drag(x);
+                    return true;
+                }
+                UiAction::ToggleSidebarItemHidden(ref key) if self.begin_sidebar_row_drag(key, y) => {
+                    return true;
+                }
                 UiAction::ScrubBinauralWidth(bar_r) => {
                     self.active_drag = Some(ActiveDrag::BinauralWidth(bar_r));
                     self.apply_drag_at(x, false);
@@ -2466,7 +2473,9 @@ impl AppUi {
         const U: u16 = b'U' as u16;
         const DIGIT_1: u16 = b'1' as u16;
         const DIGIT_9: u16 = b'9' as u16;
+        const UP: u16 = 0x26;
         const RIGHT: u16 = 0x27;
+        const DOWN: u16 = 0x28;
         const BROWSER_BACK: u16 = 0xA6;
         const BROWSER_FORWARD: u16 = 0xA7;
         const BROWSER_REFRESH: u16 = 0xA8;
@@ -2476,6 +2485,7 @@ impl AppUi {
             return false;
         }
         match (vk, ctrl, alt, shift) {
+            (UP | DOWN, false, true, false) => return self.move_focused_sidebar_row(vk == UP),
             (BROWSER_BACK, ..) | (OEM_LBRACKET, true, false, false) => {
                 self.trigger_back_navigation();
             }
@@ -2573,12 +2583,13 @@ impl AppUi {
         if self.minimal_mode || self.has_blocking_modal() || self.is_bili_video_mode() {
             return false;
         }
-        let first = [
+        let first = vec![
             ("home", PageRoute::Home),
             ("browse", PageRoute::Browse),
             ("radio", PageRoute::Radio),
             ("viz", PageRoute::Visualizer),
         ];
+        let first = self.sort_sidebar_items(first, |item| item.0);
         let library = self.sidebar_library_items_for();
         let shown = |key: &str| !self.settings.hidden_sidebar_keys.iter().any(|k| k == key);
         let entry = first
@@ -2684,6 +2695,19 @@ impl AppUi {
             || (self.route == PageRoute::LocalMusic && self.local_batch.active)
         {
             return false;
+        }
+        let top = self.hit_regions.iter().rev().find(|h| h.rect.contains(x, y));
+        if let Some(back) = top.filter(|h| matches!(h.action, UiAction::NavigateBack)) {
+            // Below the button and to the right: to the left there is only the sidebar.
+            let anchor = RectF::new(back.rect.x, back.rect.bottom() + 6.0, 1.0, 1.0);
+            self.context_menu =
+                Some(ContextMenuState::new(anchor, ContextMenuTarget::BackHistory, false));
+            self.context_submenu_open_spring.snap(0.0);
+            Self::trigger_open_spring(
+                &mut self.context_menu_open_spring,
+                self.settings.reduce_motion,
+            );
+            return true;
         }
         match self.context_menu_action_at(x, y) {
             Some(act) => {
@@ -3193,6 +3217,10 @@ impl AppUi {
                 self.apply_plugin_slider_drag(x, commit);
             }
             ActiveDrag::QueueRow(drag) => self.apply_queue_row_drag(drag, x, y, commit),
+            ActiveDrag::SidebarRow(drag) => self.apply_sidebar_row_drag(drag, y, commit),
+            ActiveDrag::SidebarEdge { grab, press_x } => {
+                self.drag_sidebar_edge(grab, press_x, x, commit);
+            }
             ActiveDrag::PageScrollbar {
                 track,
                 thumb_h,
@@ -3341,6 +3369,9 @@ impl AppUi {
     /// 5. Sidebar edit mode / Minimal Mode subpage back / Cover Flow / Settings docked overview
     /// 6. The keyboard focus ring
     pub fn handle_escape_key(&mut self) -> bool {
+        if self.cancel_sidebar_row_drag() {
+            return true;
+        }
         if self.route == PageRoute::Settings && self.settings_nav.lyrics_font_language_picker_open {
             self.execute_action(UiAction::ToggleLyricsLanguageFontPicker);
             return true;

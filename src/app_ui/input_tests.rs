@@ -1229,3 +1229,29 @@ fn another_version_of_the_song_that_plays_is_not_the_current_one() {
     assert_eq!(state("100", "i.abc"), Some(true), "the library names songs of the catalog anew");
     assert_eq!(state("", "200"), Some(true));
 }
+
+#[test]
+fn right_click_on_back_leads_to_any_earlier_page() {
+    let _sandbox = crate::paths::ScopedTestDataDir::temp_unique("back-history");
+    let mut ui = AppUi::new(0);
+    ui.route = PageRoute::Home;
+    for route in [PageRoute::LibAlbums, PageRoute::LibSongs, PageRoute::LibArtists] {
+        ui.navigate_to(route);
+    }
+    let back = RectF::new(10.0, 10.0, 36.0, 36.0);
+    ui.hit_regions = vec![HitRegion { rect: back, action: UiAction::NavigateBack }];
+    assert!(ui.on_right_click(20.0, 20.0));
+    let menu = ui.context_menu.as_ref().unwrap();
+    assert!(matches!(menu.target, ContextMenuTarget::BackHistory));
+    assert!(menu.is_at_pointer() && menu.anchor.x == back.x && menu.anchor.y > back.bottom());
+
+    ui.execute_action(UiAction::NavigateBackBy(2));
+    assert!(ui.context_menu.is_none());
+    assert_eq!((&ui.route, ui.nav_history.len()), (&PageRoute::LibAlbums, 1));
+    // Forward leads through the page that was skipped.
+    assert!(ui.trigger_forward_navigation());
+    assert_eq!(ui.route, PageRoute::LibSongs);
+    assert!(ui.trigger_forward_navigation());
+    assert_eq!(ui.route, PageRoute::LibArtists);
+    assert!(!ui.trigger_forward_navigation());
+}

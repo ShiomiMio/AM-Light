@@ -326,6 +326,7 @@ impl AppUi {
         pre_drew_custom_bg: bool,
     ) {
         self.last_visible_playing_row_rect = None;
+        self.page_title.clear();
         self.last_detail_hero_rect = None;
         self.last_detail_dots_btn_rect = None;
         self.search_box_rect = RectF::default();

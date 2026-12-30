@@ -71,6 +71,10 @@ const SCENES: &[(&str, SceneFn)] = &[
         s.ui.last_dispatched_query = "qwertyuiop".into();
     }),
     ("lib_songs", |s| s.route(PageRoute::LibSongs)),
+    ("lib_songs_scrolled", |s| {
+        s.route(PageRoute::LibSongs);
+        s.scroll(260.0);
+    }),
     ("lib_songs_hover", |s| {
         s.route(PageRoute::LibSongs);
         s.frames(4);
@@ -162,6 +166,27 @@ const SCENES: &[(&str, SceneFn)] = &[
     ("sidebar_edit", |s| {
         s.home();
         s.act(UiAction::ToggleSidebarEdit);
+    }),
+    ("sidebar_drag", |s| {
+        s.home();
+        s.act(UiAction::ToggleSidebarEdit);
+        s.frames(30);
+        s.ui.on_mouse_down(120.0, 340.0);
+        s.at(130.0, 400.0);
+    }),
+    ("sidebar_wide", |s| {
+        s.ui.settings.sidebar_width = 340.0;
+        s.home();
+    }),
+    ("back_history", |s| {
+        s.home();
+        s.act(UiAction::Navigate(PageRoute::LibAlbums));
+        s.album();
+        s.act(UiAction::Navigate(PageRoute::LibSongs));
+        s.frames(30);
+        let back = s.ui.hit_regions.iter().find(|h| matches!(h.action, UiAction::NavigateBack));
+        let at = back.expect("Back button").rect;
+        s.ui.on_right_click(at.center_x(), at.center_y());
     }),
     ("sidebar_footer", |s| {
         s.home();

@@ -269,6 +269,10 @@ impl AppUi {
             UiAction::NavigateBack => {
                 self.handle_action_navigate_back();
             }
+            UiAction::NavigateBackBy(steps) => {
+                self.context_menu = None;
+                self.navigate_back_by(steps);
+            }
             UiAction::ToggleSidebar => {
                 if self.last_win_w > 0.0 && self.last_win_w < Theme::SIDEBAR_AUTO_COLLAPSE_WIDTH {
                     self.narrow_sidebar_overlay_open = !self.narrow_sidebar_overlay_open;
@@ -303,6 +307,7 @@ impl AppUi {
                 self.sidebar_edit_mode = !self.sidebar_edit_mode;
                 self.sidebar_edit_spring.target = if self.sidebar_edit_mode { 1.0 } else { 0.0 };
             }
+            UiAction::DragSidebarEdge => {}
             UiAction::ToggleSidebarItemHidden(k) => {
                 if let Some(pos) = self.settings.hidden_sidebar_keys.iter().position(|x| x == &k) {
                     self.settings.hidden_sidebar_keys.remove(pos);

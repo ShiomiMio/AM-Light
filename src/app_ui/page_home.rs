@@ -142,7 +142,15 @@ impl AppUi {
     }
 
     /// Large title of Home, New and Radio. Returns where the content starts.
-    fn draw_shelf_page_heading(r: &mut D2DRenderer, x0: f32, y: f32, w: f32, heading: &str) -> f32 {
+    fn draw_shelf_page_heading(
+        &mut self,
+        r: &mut D2DRenderer,
+        x0: f32,
+        y: f32,
+        w: f32,
+        heading: &str,
+    ) -> f32 {
+        self.note_page_title(heading, y);
         r.draw_text(
             heading,
             RectF::new(x0, y, w, 40.0),
@@ -1237,7 +1245,7 @@ impl AppUi {
         let mut y = if heading.is_empty() {
             y
         } else {
-            Self::draw_shelf_page_heading(r, x0, y, w, heading)
+            self.draw_shelf_page_heading(r, x0, y, w, heading)
         };
         let revealing = !heading.is_empty() && self.begin_page_reveal(r, y);
         y = if heading.is_empty() {
@@ -1533,6 +1541,7 @@ impl AppUi {
         } else {
             w
         };
+        self.note_page_title(heading, y);
         r.draw_text(
             heading,
             RectF::new(x0, y, head_w, 38.0),
@@ -2010,7 +2019,7 @@ impl AppUi {
         let mut y = if heading.is_empty() {
             y
         } else {
-            Self::draw_shelf_page_heading(r, x0, y, w, heading)
+            self.draw_shelf_page_heading(r, x0, y, w, heading)
         };
         let revealing = !heading.is_empty() && self.begin_page_reveal(r, y);
         y = if heading.is_empty() {
@@ -2162,7 +2171,7 @@ impl AppUi {
 
         // 1. Header + seasonal eyebrow badge
         let heading_w = r.measure_single_line_text_width(&i18n::translate_ui_text(heading), 30.0, 700);
-        let content_y = Self::draw_shelf_page_heading(r, x0, y, w, heading);
+        let content_y = self.draw_shelf_page_heading(r, x0, y, w, heading);
         if has_year_end || has_holiday {
             let badge_txt = "2026 年终企划";
             let bw = r.measure_single_line_text_width(&i18n::translate_ui_text(badge_txt), 11.2, 600) + 18.0;
@@ -2514,7 +2523,7 @@ impl AppUi {
         let mut y = if self.settings.playback_backend == PlaybackBackend::NetEase {
             y
         } else {
-            Self::draw_shelf_page_heading(r, x0, y, w, heading)
+            self.draw_shelf_page_heading(r, x0, y, w, heading)
         };
 
         if self.home_albums.is_empty() && self.home_playlists.is_empty() {
@@ -2982,6 +2991,7 @@ impl AppUi {
         } else {
             w
         };
+        self.note_page_title(heading, y);
         r.draw_text(
             heading,
             RectF::new(x0, y, head_w, 38.0),

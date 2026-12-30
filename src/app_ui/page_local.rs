@@ -1658,6 +1658,7 @@ impl AppUi {
             .ceil();
         let max_title_w = (pick_dir_r.x - x0 - 16.0).max(96.0);
         let title_w = (measured_title_w + 4.0).min(max_title_w);
+        self.note_page_title("本地音乐", header_y);
         r.draw_text(
             "本地音乐",
             RectF::new(x0, header_y - 2.0, title_w, header_h + 4.0),
@@ -4499,6 +4500,7 @@ impl AppUi {
         count: &str,
         buttons: Vec<HeaderButton>,
     ) -> f32 {
+        self.note_page_title(title, y);
         let title_w = Self::fitted_w(r, title, 28.0, 700, 6.0, 0.0);
         let widths: Vec<f32> = buttons
             .iter()

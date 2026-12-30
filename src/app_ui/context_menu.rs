@@ -6,6 +6,7 @@ const DL_LOCKED_HINT: &str = "已锁定（鼠标穿透）";
 const MENU_MARK_W: f32 = 20.0;
 /// Minus, value and plus of the row for the lyrics offset.
 const STEPPER_W: f32 = 128.0;
+const BACK_HISTORY_ROWS: usize = 10;
 const FOOTER_MENU_PAD: f32 = 8.0;
 const FOOTER_MENU_ROW_H: f32 = 30.0;
 const FOOTER_MENU_MIN_ROW_H: f32 = 26.0;
@@ -3112,6 +3113,14 @@ impl AppUi {
                     action: UiAction::ToggleMinimalMode,
                 });
             }
+            ContextMenuTarget::BackHistory => {
+                items.extend(self.nav_history.iter().rev().take(BACK_HISTORY_ROWS).enumerate().map(
+                    |(i, page)| CtxMenuItem::Action {
+                        label: self.minimal_route_title(&page.route),
+                        action: UiAction::NavigateBackBy(i + 1),
+                    },
+                ));
+            }
         }
 
         if crate::plugins::bridge::has_extension_hooks() {
@@ -3163,7 +3172,8 @@ impl AppUi {
                 )),
                 ContextMenuTarget::LyricsTranslate
                 | ContextMenuTarget::MinimalNowPlaying
-                | ContextMenuTarget::LibrarySort => None,
+                | ContextMenuTarget::LibrarySort
+                | ContextMenuTarget::BackHistory => None,
             };
             if let Some((target, payload)) = plugin_ctx {
                 let plugin_items = crate::plugins::bridge::cached_menu_items(target);
@@ -3187,10 +3197,12 @@ impl AppUi {
 
         // Song, album and playlist menus: one order for all of them, what deletes comes last.
         let sort_menu = matches!(cm.target, ContextMenuTarget::LibrarySort);
-        if !is_now_playing
-            && !sort_menu
-            && !matches!(cm.target, ContextMenuTarget::MinimalNowPlaying)
-        {
+        let fixed_order = sort_menu
+            || matches!(
+                cm.target,
+                ContextMenuTarget::MinimalNowPlaying | ContextMenuTarget::BackHistory
+            );
+        if !is_now_playing && !fixed_order {
             let mut grouped: Vec<(u8, CtxMenuItem)> = items
                 .drain(..)
                 .filter_map(|item| match &item {

@@ -275,6 +275,7 @@ fn is_reachable(action: &UiAction) -> bool {
             | UiAction::WindowMinimize
             | UiAction::WindowToggleMaximize
             | UiAction::WindowClose
+            | UiAction::DragSidebarEdge
             | UiAction::ScrubPageScrollbar { .. }
             | UiAction::ScrubAlphaIndex(_)
             | UiAction::ScrubBiliDanmakuOpacity(_)
@@ -1160,7 +1161,6 @@ impl AppUi {
             || (self.show_settings_overlay && !self.settings_overlay_has_child_modal())
     }
 
-    #[cfg(test)]
     pub(in crate::app_ui) fn focused_action(&self) -> Option<&UiAction> {
         let hit = self.hit_regions.iter().find(|h| action_key(&h.action) == self.key_focus.key)?;
         Some(&hit.action)

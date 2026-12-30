@@ -3011,7 +3011,7 @@ impl AppUi {
                 {
                     0.0
                 } else {
-                    Theme::SIDEBAR_WIDTH
+                    self.sidebar_width()
                 };
                 let prev_pal = if was_on_detail {
                     self.album_bg_expand
@@ -3425,6 +3425,23 @@ impl AppUi {
             return true;
         }
         false
+    }
+
+    /// Goes back several pages at once. Forward then leads through the ones in between.
+    pub(in crate::app_ui) fn navigate_back_by(&mut self, steps: usize) {
+        let len = self.nav_history.len();
+        let steps = steps.min(len);
+        if steps == 0 {
+            return;
+        }
+        let skipped = self.nav_history.split_off(len - (steps - 1));
+        let from = self.nav_history.len();
+        self.handle_action_navigate_back();
+        if self.nav_history.len() == from {
+            // A page inside the settings was open: Back has left only that.
+            self.handle_action_navigate_back();
+        }
+        self.nav_forward.extend(skipped.into_iter().rev());
     }
 
     /// Returns to the page that Back last left, as `Alt+Right` and the side button do in Apple Music.
