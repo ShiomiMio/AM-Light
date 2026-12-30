@@ -5282,6 +5282,7 @@ mod win_app {
                                     ctx.renderer.release_row_fx_surfaces();
                                     ctx.renderer.trim_for_hidden_window();
                                     ctx.renderer.trim_gpu_staging_if_dirty();
+                                    idle_wake_ms = ctx.ui.hidden_video_wake_ms();
                                 } else {
                                     idle_wake_ms = ctx.ui.next_idle_wake_ms();
                                     if ctx.renderer.is_device_lost() {

@@ -6385,6 +6385,7 @@ impl AppUi {
                     timestamp: now_ts,
                     text: msg.clone(),
                     advanced: None,
+                    own: true,
                 };
                 if self.wake_hwnd == 0 {
                     crate::bili_danmaku::insert_danmaku_sorted(
