@@ -1319,7 +1319,13 @@ fn ui_gallery() {
         } else {
             s.r.save_backbuffer_to_png(&path).expect("save png");
         }
-        let moving = if paused && s.ui.needs_continuous_animation() { "  still asks for frames" } else { "" };
+        let moving = if paused && s.ui.needs_continuous_animation() {
+            "  still asks for frames"
+        } else if !paused && start.is_none() && frame_cost::ticks_draw_everything(&mut s) {
+            "  drawn in full on every tick"
+        } else {
+            ""
+        };
         println!("[gallery] {name}{moving}");
         slot = Some(s.r);
     };
@@ -1348,6 +1354,10 @@ fn ui_gallery() {
             frame_cost::run(&mut s, name, 45);
             slot = Some(s.r);
         }
+        let r = slot.take().expect("renderer");
+        let mut s = Stage { ui: new_ui(lang, light, style, true), r, w, h };
+        frame_cost::large_library(&mut s);
+        slot = Some(s.r);
     }
     drop(slot);
     Theme::set_light_mode(prev_light);

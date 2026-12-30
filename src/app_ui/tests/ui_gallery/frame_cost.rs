@@ -168,6 +168,81 @@ pub(super) fn run(s: &mut Stage, name: &str, top: usize) {
     });
 }
 
+/// Whether the page is drawn again as a whole while only the music plays on.
+pub(super) fn ticks_draw_everything(s: &mut Stage) -> bool {
+    let mut full = 0;
+    for _ in 0..4 {
+        s.ui.live.hint = Some(true);
+        full = s.r.frame_stats().present_full_frames;
+        s.frames(1);
+    }
+    s.r.frame_stats().present_full_frames != full
+}
+
+/// What a click, a letter or a found cover costs in a library of 50,000 songs, one frame included.
+pub(super) fn large_library(s: &mut Stage) {
+    use std::io::Write;
+    let songs: Vec<AgentTrackInput> = (0..50_000)
+        .map(|i| AgentTrackInput {
+            id: format!("local:D:\\Music\\{}\\{i}.flac", i % 5000),
+            name: format!("{} {i}", SONGS[i % SONGS.len()]),
+            artist_name: format!("Artist {}", i % 3000),
+            album_name: format!("Album {}", i % 5000),
+            artwork_url: (i % 10 != 0).then(|| art(i % COVERS)),
+            ..track(i)
+        })
+        .collect();
+    s.ui.local_songs = songs.clone();
+    s.ui.local_lib_rev += 1;
+    let mut work = |s: &mut Stage, what: &str, f: &mut dyn FnMut(&mut Stage)| {
+        s.frames(2);
+        let t = Instant::now();
+        let (n, bytes) = counted(1, || {
+            f(s);
+            s.frames(1);
+        });
+        let ms = t.elapsed().as_secs_f64() * 1000.0;
+        let _ = writeln!(std::io::stderr().lock(), "[work] {what:<34} {ms:>8.1} ms {n:>8} allocs {bytes:>10} bytes");
+    };
+    s.local(LocalMusicSubTab::Songs);
+    work(s, "local: first sort by title", &mut |s| s.ui.local_sort_mode = LocalMusicSortMode::TitleAsc);
+    s.act(UiAction::FocusLocalFilter);
+    for ch in ['a', 'r', '4'] {
+        work(s, &format!("local: type '{ch}'"), &mut |s| {
+            s.ui.text_field_char(TextFieldId::LocalFilter, ch);
+        });
+    }
+    work(s, "local: clear the filter", &mut |s| s.act(UiAction::ClearLocalFilter));
+    let found = |from: usize| -> HashMap<String, String> {
+        (0..4).map(|k| (songs[(from + k) * 10].id.clone(), art(k))).collect()
+    };
+    work(s, "local: 4 covers found, sorted", &mut |s| {
+        s.ui.apply_local_covers_matched(&found(0));
+    });
+    s.ui.local_sort_mode = LocalMusicSortMode::Default;
+    work(s, "local: 4 covers found", &mut |s| {
+        s.ui.apply_local_covers_matched(&found(4));
+    });
+    work(s, "local: open artists", &mut |s| s.local(LocalMusicSubTab::Artists));
+    work(s, "local: 4 covers found, artists", &mut |s| {
+        s.ui.apply_local_covers_matched(&found(8));
+    });
+    s.ui.settings.playback_backend = PlaybackBackend::AppleMusicNative;
+    work(s, "library: open songs", &mut |s| {
+        s.ui.lib_songs = songs.clone();
+        s.ui.lib_songs_rev += 1;
+        s.route(PageRoute::LibSongs);
+    });
+    for (backend, ch) in [(PlaybackBackend::AppleMusicNative, 'a'), (PlaybackBackend::Local, 'b')] {
+        s.ui.settings.playback_backend = backend;
+        s.route(PageRoute::Search);
+        s.ui.search_query.clear();
+        s.ui.search_focused = true;
+        work(s, &format!("search {backend:?}: type a letter"), &mut |s| { s.ui.on_char_input(ch); });
+        work(s, &format!("search {backend:?}: second letter"), &mut |s| { s.ui.on_char_input('r'); });
+    }
+}
+
 pub(super) fn pages() -> &'static [(&'static str, SceneFn)] {
     PAGES
 }
