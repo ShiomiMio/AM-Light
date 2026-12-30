@@ -2690,6 +2690,17 @@ impl AppUi {
 
     /// The current song as a list entry, for its menu.
     fn current_song_track(&self) -> AgentTrackInput {
+        let top = self.hit_regions.iter().rev().find(|h| h.rect.contains(x, y));
+        if let Some(back) = top.filter(|h| matches!(h.action, UiAction::NavigateBack)) {
+            let target = ContextMenuTarget::BackHistory;
+            self.context_menu = Some(ContextMenuState::new(back.rect, target, false));
+            self.context_submenu_open_spring.snap(0.0);
+            Self::trigger_open_spring(
+                &mut self.context_menu_open_spring,
+                self.settings.reduce_motion,
+            );
+            return true;
+        }
         if let Some(tr) = self
             .cached_queue_upcoming_at
             .checked_sub(1)

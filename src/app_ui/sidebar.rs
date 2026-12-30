@@ -435,7 +435,7 @@ impl AppUi {
                     }
                 }
             }
-            ContextMenuTarget::MinimalNowPlaying => {}
+            ContextMenuTarget::MinimalNowPlaying | ContextMenuTarget::BackHistory => {}
         }
         cm.anchor
     }
@@ -2393,7 +2393,12 @@ impl AppUi {
                     if is_bili { "收藏夹" } else { "播放列表" }.to_string()
                 }
             }
-            _ => "AM Light".to_string(),
+            PageRoute::Search => "搜索".to_string(),
+            PageRoute::Visualizer => "可视化".to_string(),
+            PageRoute::Settings => "设置".to_string(),
+            PageRoute::BiliDynamic => "动态".to_string(),
+            PageRoute::BiliMessages => "消息".to_string(),
+            PageRoute::BiliFavorites => "收藏".to_string(),
         }
     }
 

@@ -92,6 +92,8 @@ pub enum ContextMenuTarget {
     NowPlaying,
     LyricsTranslate,
     MinimalNowPlaying,
+    /// The pages Back leads to.
+    BackHistory,
 }
 
 #[derive(Clone, Debug)]
@@ -1594,6 +1596,7 @@ pub enum UiAction {
     ToggleSidebarItemHidden(String),
     ToggleSectionLibrary,
     ToggleSectionPlaylists,
+    NavigateBackBy(usize),
     ToggleSectionBiliSeasons,
     ToggleSectionNeSubPlaylists,
     ToggleMinimalSectionNeSubPlaylists,
