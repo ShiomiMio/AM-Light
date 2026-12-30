@@ -960,7 +960,9 @@ impl SettingsSurface {
         if self.focused {
             return self.query_edit.caret_pos(TextFieldId::SettingsSearch);
         }
-        let id = if let Some((target, _)) = self.proxy_editor.as_ref() {
+        let id = if let Some(input) = self.plugin_focus.as_ref() {
+            input.text_field()
+        } else if let Some((target, _)) = self.proxy_editor.as_ref() {
             TextFieldId::Proxy(*target)
         } else if self.source_focus {
             TextFieldId::CustomSourceUrl

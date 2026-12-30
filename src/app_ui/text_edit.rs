@@ -199,6 +199,8 @@ pub(in crate::app_ui) enum TextFieldId {
     Danmaku,
     PlaylistName,
     DanmakuBlocklistInput,
+    /// A field on the plugin page.
+    Plugin { key: u64, secret: bool },
 }
 
 impl TextFieldId {
@@ -210,6 +212,7 @@ impl TextFieldId {
             Self::Danmaku => bilibili_api::BILI_DANMAKU_MAX_CHARS,
             Self::PlaylistName => local_playlists::MAX_NAME_CHARS,
             Self::DanmakuBlocklistInput => 128,
+            Self::Plugin { .. } => page_plugins::MAX_FIELD_INPUT_BYTES,
         }
     }
 
@@ -228,7 +231,7 @@ impl TextFieldId {
     }
 
     fn is_secret(self) -> bool {
-        self == Self::Nas(2)
+        matches!(self, Self::Nas(2) | Self::Plugin { secret: true, .. })
     }
 }
 
@@ -480,8 +483,11 @@ impl AppUi {
         if let Some(dialog) = &self.local_playlist_dialog {
             return dialog.edits_name().then_some(TextFieldId::PlaylistName);
         }
-        if self.language_picker_focused() || self.plugins_ui.focused_input.is_some() {
+        if self.language_picker_focused() {
             return None;
+        }
+        if self.plugins_ui.focused_input.is_some() {
+            return self.plugins_ui.focused_text_field();
         }
         if let Some((target, _)) = self.network_proxy_editor.as_ref() {
             return Some(TextFieldId::Proxy(*target));
@@ -534,6 +540,7 @@ impl AppUi {
             TextFieldId::Danmaku => &mut self.bili_video_stage.danmaku_input,
             TextFieldId::PlaylistName => self.local_playlist_dialog.as_mut()?.name_mut(),
             TextFieldId::DanmakuBlocklistInput => &mut self.bili_video_stage.dm_block_input,
+            TextFieldId::Plugin { .. } => self.plugins_ui.focused_text()?,
             TextFieldId::Nas(_) | TextFieldId::SettingsSearch => return None,
         };
         Some(run(&mut self.field_edit, text))
@@ -542,6 +549,9 @@ impl AppUi {
     fn after_text_field_edit(&mut self, id: TextFieldId, edited: bool) {
         if edited && id == TextFieldId::LocalFilter {
             self.local_lib_rev = self.local_lib_rev.wrapping_add(1);
+        }
+        if edited && matches!(id, TextFieldId::Plugin { .. }) {
+            self.plugins_ui.bump_rev();
         }
     }
 

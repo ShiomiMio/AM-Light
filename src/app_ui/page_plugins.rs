@@ -9,7 +9,7 @@
 //! eliminating cross-row collision and oscillation by construction.
 
 use super::settings_nav::{SettingsDetailPage, SettingsSectionId};
-use super::settings_widgets::SettingsToggleId;
+use super::settings_widgets::{SettingsToggleId, SETTINGS_NOTE_ROW_H, SETTINGS_ROW_H};
 use super::*;
 use crate::plugins::{
     PluginCapability, PluginKind, PluginRegistry, PluginRuntimeStatus, PluginSummary,
@@ -20,8 +20,7 @@ use std::hash::{Hash, Hasher};
 use std::path::Path;
 use std::sync::Arc;
 
-const MAX_URL_INPUT_BYTES: usize = 2048;
-const MAX_FIELD_INPUT_BYTES: usize = 4096;
+pub(in crate::app_ui) const MAX_FIELD_INPUT_BYTES: usize = 4096;
 const TOGGLE_SETTLE_EPS: f32 = 0.001;
 const TOGGLE_W: f32 = 48.0;
 const TOGGLE_H: f32 = 28.0;
@@ -32,6 +31,17 @@ pub enum PluginFocusedInput {
     Url,
     TextField { plugin_id: String, key: String },
     SecretField { plugin_id: String, key: String },
+}
+
+impl PluginFocusedInput {
+    pub(in crate::app_ui) fn text_field(&self) -> TextFieldId {
+        let mut h = DefaultHasher::new();
+        self.hash(&mut h);
+        TextFieldId::Plugin {
+            key: h.finish(),
+            secret: matches!(self, Self::SecretField { .. }),
+        }
+    }
 }
 
 /// Active pointer-drag descriptor for a declarative `SettingControl::Slider`.
@@ -323,6 +333,56 @@ impl PluginsUiState {
             .unwrap_or(default)
     }
 
+    fn schema_field(&self, plugin_id: &str, key: &str) -> Option<&SettingField> {
+        let plugin = self.plugins.iter().find(|p| p.id == plugin_id)?;
+        let schema = &plugin.manifest.as_ref()?.settings_schema;
+        schema.all_fields().into_iter().find(|f| f.key == key)
+    }
+
+    /// The saved value of a text field, or the one its plugin suggests.
+    fn saved_text(&self, plugin_id: &str, key: &str) -> &str {
+        let default = match self.schema_field(plugin_id, key).map(|f| &f.control) {
+            Some(SettingControl::Text { default, .. }) => default.as_str(),
+            _ => "",
+        };
+        self.config_str(plugin_id, key, default)
+    }
+
+    fn begin_text_draft(&mut self, plugin_id: &str, key: &str) {
+        let k = (plugin_id.to_string(), key.to_string());
+        if !self.text_drafts.contains_key(&k) {
+            let seed = self.saved_text(plugin_id, key).to_string();
+            self.text_drafts.insert(k, seed);
+        }
+    }
+
+    /// The input that has focus, as one of the shared text fields. Those hold one line, so an input
+    /// for several lines is not one of them.
+    pub(in crate::app_ui) fn focused_text_field(&self) -> Option<TextFieldId> {
+        let input = self.focused_input.as_ref()?;
+        if let PluginFocusedInput::TextField { plugin_id, key } = input {
+            let field = self.schema_field(plugin_id, key).map(|f| &f.control);
+            if matches!(field, Some(SettingControl::Text { multiline: true, .. })) {
+                return None;
+            }
+        }
+        Some(input.text_field())
+    }
+
+    /// What has been typed into the input that has focus.
+    pub(in crate::app_ui) fn focused_text(&mut self) -> Option<&mut String> {
+        match self.focused_input.clone()? {
+            PluginFocusedInput::Url => Some(&mut self.url_input),
+            PluginFocusedInput::TextField { plugin_id, key } => {
+                self.begin_text_draft(&plugin_id, &key);
+                self.text_drafts.get_mut(&(plugin_id, key))
+            }
+            PluginFocusedInput::SecretField { plugin_id, key } => {
+                Some(self.secret_drafts.entry((plugin_id, key)).or_default())
+            }
+        }
+    }
+
     pub fn has_secret(&self, plugin_id: &str, key: &str) -> bool {
         self.secret_present
             .get(&(plugin_id.to_string(), key.to_string()))
@@ -471,7 +531,7 @@ fn format_slider_value(val: f64, step: f64, unit: Option<&str>) -> String {
     }
 }
 
-fn truncate_path_middle(path: &str, max_chars: usize) -> String {
+pub(in crate::app_ui) fn truncate_path_middle(path: &str, max_chars: usize) -> String {
     let chars: Vec<char> = path.chars().collect();
     if chars.len() <= max_chars || max_chars < 10 {
         return path.to_string();
@@ -738,17 +798,7 @@ fn status_pill_style(
     }
 }
 
-/// Primary button accent chosen for WCAG AA white-text contrast in both Light and Dark modes.
-#[inline]
-fn plugin_primary_btn_accent(is_light: bool) -> Color {
-    if is_light {
-        Color::rgb(147, 51, 234)
-    } else {
-        Color::rgb(139, 92, 246)
-    }
-}
-
-fn estimate_wrapped_lines(
+pub(in crate::app_ui) fn estimate_wrapped_lines(
     r: &mut D2DRenderer,
     text: &str,
     size: f32,
@@ -762,7 +812,39 @@ fn estimate_wrapped_lines(
     let translated = i18n::translate_ui_text(text);
     let single_w = r.measure_single_line_text_width(&translated, size, weight);
     let safe_w = (max_w * 0.99).max(40.0);
-    ((single_w / safe_w).ceil() as usize).clamp(1, max_lines)
+    // Lines break at words, so they do not fill the width.
+    let slack = if single_w > safe_w && translated.contains(' ') { 1.08 } else { 1.0 };
+    ((single_w * slack / safe_w).ceil() as usize).clamp(1, max_lines)
+}
+
+/// Why an import failed and what to do next. The registry writes its messages for plugin authors, so
+/// they are shown only where nothing plainer fits.
+fn plugin_import_error(raw: &str) -> String {
+    let has = |part: &str| raw.contains(part);
+    if let Some((_, code)) = raw.split_once("plugin download returned HTTP ") {
+        return match code {
+            "404" | "410" => "链接中没有文件，请检查链接是否完整。".to_string(),
+            _ => format!("服务器返回错误 {code}，请稍后重试。"),
+        };
+    }
+    let text = if has("unsupported plugin URL file") || has("must point to a plugin file") {
+        "链接需要直接指向 .js、.amtheme.json、.amlyrics.json 或 .clap 文件。"
+    } else if has("import URL") || has("URL scheme") {
+        "链接无效，请粘贴以 https:// 开头的完整链接。"
+    } else if has("failed to download plugin") || has("download body") || has("download timed out") {
+        "无法下载插件，请检查网络后重试。"
+    } else if has("exceeds maximum") {
+        "插件文件过大，无法导入。"
+    } else if has("does not contain plugin.json") {
+        "所选文件夹中没有 plugin.json，请选择插件所在的文件夹。"
+    } else if has("unsupported plugin file") || has("unsupported plugin source") {
+        "无法导入此文件，仅支持 .js、.amtheme.json、.amlyrics.json 和 .clap。"
+    } else if raw.is_ascii() {
+        return format!("导入失败：{raw}");
+    } else {
+        raw
+    };
+    text.to_string()
 }
 
 #[derive(Clone, Debug)]
@@ -826,59 +908,36 @@ fn field_subtitle_text(field: &SettingField) -> &str {
     field.description.as_deref().map(str::trim).unwrap_or("")
 }
 
+/// Where a control starts below the name of its option, and below its explanation.
+const SCHEMA_LABEL_H: f32 = 32.0;
+const SCHEMA_NOTE_LABEL_H: f32 = 48.0;
+
 fn measure_schema_field_height(r: &mut D2DRenderer, field: &SettingField, cw: f32) -> f32 {
     let inner_w = (cw - 36.0).max(160.0);
     let has_desc = !field_subtitle_text(field).is_empty();
+    let row_h = if has_desc { SETTINGS_NOTE_ROW_H } else { SETTINGS_ROW_H };
+    let label_h = if has_desc { SCHEMA_NOTE_LABEL_H } else { SCHEMA_LABEL_H };
     match &field.control {
-        SettingControl::Toggle { .. } => {
-            if has_desc {
-                50.0
-            } else {
-                44.0
-            }
-        }
+        SettingControl::Toggle { .. } | SettingControl::Action { .. } => row_h,
         SettingControl::Slider { .. } => {
             if has_desc {
-                66.0
+                74.0
             } else {
-                56.0
+                60.0
             }
         }
         SettingControl::Segmented { options, .. } => {
-            if options.is_empty() {
-                return if has_desc { 46.0 } else { 40.0 };
-            }
             let inline_w = measure_segmented_inline_width(r, options);
-            let inline_fits = options.len() <= 3 && inline_w <= (inner_w - 190.0).max(140.0);
-            if inline_fits {
-                if has_desc {
-                    50.0
-                } else {
-                    46.0
-                }
-            } else {
-                let rows = if options.len() > 6 {
-                    (options.len() + 3) / 4
-                } else {
-                    1
-                };
-                let tracks_h = (rows as f32) * 34.0 + ((rows - 1) as f32) * 6.0;
-                (if has_desc { 42.0 } else { 30.0 }) + tracks_h + 8.0
+            if options.len() <= 3 && inline_w <= (inner_w - 190.0).max(140.0) {
+                return row_h;
             }
+            let rows = if options.len() > 6 { options.len().div_ceil(4) } else { 1 } as f32;
+            label_h + rows * 40.0 + 4.0
         }
-        SettingControl::Text { multiline, .. } => {
-            let box_h = if *multiline { 46.0 } else { 32.0 };
-            (if has_desc { 42.0 } else { 29.0 }) + box_h + 8.0
-        }
-        SettingControl::Secret { .. } => (if has_desc { 42.0 } else { 29.0 }) + 32.0 + 8.0,
-        SettingControl::Folder { .. } => (if has_desc { 42.0 } else { 29.0 }) + 32.0 + 8.0,
-        SettingControl::Action { .. } => {
-            if has_desc {
-                50.0
-            } else {
-                46.0
-            }
-        }
+        SettingControl::Text { multiline: true, .. } => label_h + 56.0,
+        SettingControl::Text { .. }
+        | SettingControl::Secret { .. }
+        | SettingControl::Folder { .. } => label_h + 42.0,
     }
 }
 
@@ -905,10 +964,15 @@ fn measure_schema_height(r: &mut D2DRenderer, schema: &SettingsSchema, cw: f32) 
     h + SCHEMA_FOOTER_H
 }
 
+/// Height of `draw_plugin_facts`.
+fn measure_plugin_facts_height(info: &PluginDetailInfo) -> f32 {
+    10.0 + (info.rows.len() as f32) * 24.0 + 6.0
+}
+
 fn measure_plugin_detail_height(r: &mut D2DRenderer, info: &PluginDetailInfo, cw: f32) -> f32 {
     let inner_w = (cw - 36.0).max(160.0);
     let hint_lines = estimate_wrapped_lines(r, info.hint, 11.8, 400, inner_w, 3);
-    let mut h = 10.0 + (info.rows.len() as f32) * 24.0;
+    let mut h = measure_plugin_facts_height(info) - 6.0;
     if hint_lines > 0 {
         h += 4.0 + (hint_lines as f32) * 16.5;
     }
@@ -1113,9 +1177,7 @@ impl AppUi {
         self.plugins_ui
             .apply_snapshot(plugins, configs, secret_present);
         if announce {
-            let msg = format!("已找到 {count} 个插件");
-            self.plugins_ui.status_msg = Some((msg.clone(), false));
-            self.set_banner(msg, false);
+            self.set_plugin_feedback(format!("已找到 {count} 个插件"), false, true);
         }
     }
 
@@ -1127,24 +1189,18 @@ impl AppUi {
                 if matches!(self.plugins_ui.focused_input, Some(PluginFocusedInput::Url)) {
                     self.plugins_ui.focused_input = None;
                 }
-                let msg = format!("已导入插件「{}」", summary.name);
-                self.plugins_ui.status_msg = Some((msg.clone(), false));
-                self.plugins_ui.bump_rev();
-                self.set_banner(msg, false);
+                self.set_plugin_feedback(format!("已导入插件「{}」", summary.name), false, true);
                 self.spawn_plugins_reload(false, false);
             }
-            Err(err) => {
-                self.plugins_ui.status_msg = Some((err.clone(), true));
-                self.plugins_ui.bump_rev();
-                self.set_banner(err, true);
-            }
+            Err(err) => self.set_plugin_feedback(plugin_import_error(&err), true, true),
         }
     }
 
-    fn set_plugin_feedback(&mut self, msg: String, is_err: bool, banner: bool) {
-        self.plugins_ui.status_msg = Some((msg.clone(), is_err));
+    /// Success passes by as a banner; an error also stays on the page until the next action.
+    pub(in crate::app_ui) fn set_plugin_feedback(&mut self, msg: String, is_err: bool, banner: bool) {
+        self.plugins_ui.status_msg = is_err.then(|| (msg.clone(), true));
         self.plugins_ui.bump_rev();
-        if banner {
+        if banner || !is_err {
             self.set_banner(msg, is_err);
         }
     }
@@ -1163,14 +1219,7 @@ impl AppUi {
         else {
             return;
         };
-        let prev = self
-            .plugins_ui
-            .configs
-            .get(plugin_id)
-            .and_then(|m| m.get(key))
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
-        if draft == prev {
+        if draft == self.plugins_ui.saved_text(plugin_id, key) {
             return;
         }
         self.set_plugin_config_string(plugin_id, key, draft, notify);
@@ -1311,97 +1360,34 @@ impl AppUi {
             }
             return true;
         }
-        let (buf, limit) = match target {
-            PluginFocusedInput::Url => (&mut self.plugins_ui.url_input, MAX_URL_INPUT_BYTES),
-            PluginFocusedInput::TextField { plugin_id, key } => {
-                let k = (plugin_id.clone(), key.clone());
-                if !self.plugins_ui.text_drafts.contains_key(&k) {
-                    let seed = self
-                        .plugins_ui
-                        .configs
-                        .get(&plugin_id)
-                        .and_then(|m| m.get(&key))
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("")
-                        .to_string();
-                    self.plugins_ui.text_drafts.insert(k.clone(), seed);
-                }
-                (
-                    self.plugins_ui.text_drafts.get_mut(&k).expect("seeded"),
-                    MAX_FIELD_INPUT_BYTES,
-                )
-            }
-            PluginFocusedInput::SecretField { plugin_id, key } => (
-                self.plugins_ui
-                    .secret_drafts
-                    .entry((plugin_id, key))
-                    .or_default(),
-                MAX_FIELD_INPUT_BYTES,
-            ),
+        if let Some(id) = self.plugins_ui.focused_text_field() {
+            return self.text_field_char(id, ch);
+        }
+        let Some(buf) = self.plugins_ui.focused_text() else {
+            return false;
         };
         if ch == '\u{08}' {
             buf.pop();
-            self.plugins_ui.bump_rev();
-            return true;
-        }
-        if !ch.is_control() && buf.len() + ch.len_utf8() <= limit {
+        } else if !ch.is_control() && buf.len() + ch.len_utf8() <= MAX_FIELD_INPUT_BYTES {
             buf.push(ch);
-            self.plugins_ui.bump_rev();
-            return true;
+        } else {
+            return false;
         }
-        false
+        self.plugins_ui.bump_rev();
+        true
     }
 
     /// Handles `Ctrl+V` clipboard paste when a plugin URL or schema text/secret input is focused.
     pub(in crate::app_ui) fn handle_plugin_paste_text(&mut self, clean: &str) -> bool {
-        let Some(target) = self.plugins_ui.focused_input.clone() else {
+        if self.plugins_ui.focused_input.is_none() {
             return false;
-        };
-        let trimmed = clean.trim();
-        if trimmed.is_empty() {
-            return true;
         }
-        let (buf, limit) = match target {
-            PluginFocusedInput::Url => (&mut self.plugins_ui.url_input, MAX_URL_INPUT_BYTES),
-            PluginFocusedInput::TextField { plugin_id, key } => {
-                let k = (plugin_id.clone(), key.clone());
-                if !self.plugins_ui.text_drafts.contains_key(&k) {
-                    let seed = self
-                        .plugins_ui
-                        .configs
-                        .get(&plugin_id)
-                        .and_then(|m| m.get(&key))
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("")
-                        .to_string();
-                    self.plugins_ui.text_drafts.insert(k.clone(), seed);
-                }
-                (
-                    self.plugins_ui.text_drafts.get_mut(&k).expect("seeded"),
-                    MAX_FIELD_INPUT_BYTES,
-                )
-            }
-            PluginFocusedInput::SecretField { plugin_id, key } => (
-                self.plugins_ui
-                    .secret_drafts
-                    .entry((plugin_id, key))
-                    .or_default(),
-                MAX_FIELD_INPUT_BYTES,
-            ),
-        };
-        if buf.len() + trimmed.len() <= limit {
-            buf.push_str(trimmed);
-            self.plugins_ui.bump_rev();
-        } else {
-            let mut remain = limit.saturating_sub(buf.len());
-            for ch in trimmed.chars() {
-                let n = ch.len_utf8();
-                if n > remain {
-                    break;
-                }
-                buf.push(ch);
-                remain -= n;
-            }
+        if let Some(id) = self.plugins_ui.focused_text_field() {
+            self.text_field_paste(id, clean);
+        } else if let Some(buf) = self.plugins_ui.focused_text() {
+            let clean = clean.trim();
+            let room = MAX_FIELD_INPUT_BYTES.saturating_sub(buf.len());
+            buf.push_str(&clean[..text_edit::clamp_idx(clean, room)]);
             self.plugins_ui.bump_rev();
         }
         true
@@ -1427,18 +1413,7 @@ impl AppUi {
                 ref key,
             }) = next
             {
-                let k = (plugin_id.clone(), key.clone());
-                if !self.plugins_ui.text_drafts.contains_key(&k) {
-                    let seed = self
-                        .plugins_ui
-                        .configs
-                        .get(plugin_id)
-                        .and_then(|m| m.get(key))
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("")
-                        .to_string();
-                    self.plugins_ui.text_drafts.insert(k, seed);
-                }
+                self.plugins_ui.begin_text_draft(plugin_id, key);
             }
             self.plugins_ui.focused_input = next;
             self.plugins_ui.bump_rev();
@@ -1563,18 +1538,7 @@ impl AppUi {
                     ref key,
                 } = target
                 {
-                    let k = (plugin_id.clone(), key.clone());
-                    if !self.plugins_ui.text_drafts.contains_key(&k) {
-                        let seed = self
-                            .plugins_ui
-                            .configs
-                            .get(plugin_id)
-                            .and_then(|m| m.get(key))
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("")
-                            .to_string();
-                        self.plugins_ui.text_drafts.insert(k, seed);
-                    }
+                    self.plugins_ui.begin_text_draft(plugin_id, key);
                 }
                 self.plugins_ui.focused_input = Some(target);
                 self.plugins_ui.bump_rev();
@@ -1582,6 +1546,7 @@ impl AppUi {
             UiAction::PluginImportUrl => {
                 let url = self.plugins_ui.url_input.trim().to_string();
                 if url.is_empty() {
+                    self.plugins_ui.focused_input = Some(PluginFocusedInput::Url);
                     self.set_plugin_feedback(
                         "请输入插件链接".to_string(),
                         true,
@@ -2351,45 +2316,56 @@ impl AppUi {
         }
     }
 
-    fn draw_soft_tinted_pill_btn(
-        &mut self,
+    /// Name of an option above its control, with its explanation. Returns where the control starts.
+    fn draw_schema_label(
         r: &mut D2DRenderer,
-        rect: RectF,
+        x: f32,
+        y: f32,
+        w: f32,
         label: &str,
-        tint: Color,
-        fg: Color,
-        action: UiAction,
-    ) {
-        let hov = self.mouse_pos.1 >= self.settings_top_guard_y()
-            && rect.contains(self.mouse_pos.0, self.mouse_pos.1);
-        let key = fnv1a_hover_key("plugin_soft_pill", label)
-            ^ (((rect.x.round() as i32 as u64) & 0xFFFF) << 16)
-            ^ (((rect.y + self.scroll_y).round() as i32 as u64) & 0xFFFF);
-        let ht = self.eval_hover_alpha(key, hov);
-        let pressed = hov && self.mouse_down;
-        let is_light = Theme::is_light();
-        let bg_a = if pressed {
-            0.28
-        } else if is_light {
-            0.13 + 0.08 * ht
-        } else {
-            0.18 + 0.08 * ht
-        };
-        r.fill_rounded_rect(rect, 8.5, tint.with_alpha(bg_a));
-        if !is_light {
-            r.stroke_rounded_rect(rect, 8.5, tint.with_alpha(0.40), 0.9);
-        }
+        desc: &str,
+    ) -> f32 {
         r.draw_text(
-            &i18n::ui_label(label),
-            rect.inset(4.0, 0.0),
-            12.0,
-            600,
-            fg,
-            TextAlign::Center,
+            label,
+            RectF::new(x, y + 7.0, w, 20.0),
+            14.5,
+            400,
+            Theme::text_primary(),
+            TextAlign::Left,
             true,
             false,
         );
-        self.hit_regions.push(HitRegion { rect, action });
+        if desc.is_empty() {
+            return SCHEMA_LABEL_H;
+        }
+        r.draw_text(
+            desc,
+            RectF::new(x, y + 27.0, w, 16.0),
+            11.6,
+            400,
+            Self::settings_note_color(),
+            TextAlign::Left,
+            true,
+            false,
+        );
+        SCHEMA_NOTE_LABEL_H
+    }
+
+    /// Text, selection and caret of the input that has focus.
+    fn draw_plugin_text_in_use(
+        &mut self,
+        r: &mut D2DRenderer,
+        input: &PluginFocusedInput,
+        box_r: RectF,
+    ) {
+        let style = FieldTextStyle {
+            size: 12.4,
+            weight: 400,
+            color: Theme::text_primary(),
+            accent: Theme::accent(),
+            mono: false,
+        };
+        self.draw_focused_text_field(r, input.text_field(), box_r.inset(11.0, 0.0), style);
     }
 
     fn draw_schema_field(
@@ -2407,63 +2383,16 @@ impl AppUi {
             return;
         }
         let is_light = Theme::is_light();
-        let accent = plugin_primary_btn_accent(is_light);
+        let accent = Theme::accent();
         let inner_x = cx + 18.0;
         let inner_w = (cw - 36.0).max(160.0);
         let desc = field_subtitle_text(field);
         let has_desc = !desc.is_empty();
-        let desc_col = if is_light {
-            Theme::text_secondary()
-        } else {
-            Color::rgba(255, 255, 255, 0.52)
-        };
-
         match &field.control {
             SettingControl::Toggle { default } => {
                 let row_r = RectF::new(cx, py, cw, row_h);
-                let hov = self.mouse_pos.1 >= self.settings_top_guard_y()
-                    && row_r.contains(self.mouse_pos.0, self.mouse_pos.1);
-                if hov {
-                    r.fill_rounded_rect(
-                        row_r.inset(4.0, 4.0),
-                        12.0,
-                        Theme::row_hover(),
-                    );
-                }
-                let text_w = (inner_w - TOGGLE_W - 14.0).max(80.0);
-                if has_desc {
-                    r.draw_text(
-                        &field.label,
-                        RectF::new(inner_x, py + 6.0, text_w, 19.0),
-                        13.6,
-                        500,
-                        Theme::text_primary(),
-                        TextAlign::Left,
-                        true,
-                        false,
-                    );
-                    r.draw_text(
-                        desc,
-                        RectF::new(inner_x, py + 26.0, text_w, 16.0),
-                        11.3,
-                        400,
-                        desc_col,
-                        TextAlign::Left,
-                        true,
-                        false,
-                    );
-                } else {
-                    r.draw_text(
-                        &field.label,
-                        RectF::new(inner_x, py, text_w, row_h),
-                        13.8,
-                        500,
-                        Theme::text_primary(),
-                        TextAlign::Left,
-                        true,
-                        false,
-                    );
-                }
+                self.draw_settings_row_highlight(r, row_r);
+                Self::draw_settings_row_labels(r, row_r, false, &field.label, desc, row_r.right() - 78.0);
                 let cur = self.plugins_ui.config_bool(plugin_id, &field.key, *default);
                 let sw = RectF::new(
                     cx + cw - 18.0 - TOGGLE_W,
@@ -2472,6 +2401,7 @@ impl AppUi {
                     TOGGLE_H,
                 );
                 let anim_key = format!("cfg::{plugin_id}::{}", field.key);
+                let over = self.settings_pointer(row_r).0;
                 self.draw_plugin_toggle_switch(
                     r,
                     sw,
@@ -2479,7 +2409,7 @@ impl AppUi {
                     &anim_key,
                     cur,
                     false,
-                    hov,
+                    over,
                     Some(UiAction::PluginSetConfigBool {
                         id: plugin_id.to_string(),
                         key: field.key.clone(),
@@ -2504,29 +2434,20 @@ impl AppUi {
                 let val_str = format_slider_value(cur, *step, unit.as_deref());
                 let val_w = (r.measure_single_line_text_width(&val_str, 12.2, 500) + 12.0)
                     .clamp(46.0, 96.0);
-                let inc_r = RectF::new(cx + cw - 18.0 - 26.0, py + 8.0, 26.0, 22.0);
-                let val_r = RectF::new(inc_r.x - 4.0 - val_w, py + 8.0, val_w, 22.0);
-                let dec_r = RectF::new(val_r.x - 4.0 - 26.0, py + 8.0, 26.0, 22.0);
+                let inc_r = RectF::new(cx + cw - 18.0 - 26.0, py + 6.0, 26.0, 26.0);
+                let val_r = RectF::new(inc_r.x - 4.0 - val_w, py + 6.0, val_w, 26.0);
+                let dec_r = RectF::new(val_r.x - 4.0 - 26.0, py + 6.0, 26.0, 26.0);
                 let lbl_w = (dec_r.x - 10.0 - inner_x).max(80.0);
-                r.draw_text(
-                    &field.label,
-                    RectF::new(inner_x, py + 8.0, lbl_w, 22.0),
-                    13.8,
-                    500,
-                    Theme::text_primary(),
-                    TextAlign::Left,
-                    true,
-                    false,
-                );
+                Self::draw_schema_label(r, inner_x, py + 2.0, lbl_w, &field.label, "");
                 let down = snap_slider_value(cur - eff_step, *min, *max, *step);
                 let up = snap_slider_value(cur + eff_step, *min, *max, *step);
                 self.draw_ipad_pill_btn(
                     r,
                     dec_r,
-                    "-",
+                    "\u{2212}",
                     None,
                     false,
-                    Some(UiAction::PluginSetConfigNumber {
+                    (down < cur).then(|| UiAction::PluginSetConfigNumber {
                         id: plugin_id.to_string(),
                         key: field.key.clone(),
                         value: down,
@@ -2535,9 +2456,9 @@ impl AppUi {
                 r.draw_mono_text(
                     &val_str,
                     val_r,
-                    12.2,
+                    12.6,
                     500,
-                    desc_col,
+                    Theme::text_secondary(),
                     TextAlign::Center,
                     true,
                 );
@@ -2547,7 +2468,7 @@ impl AppUi {
                     "+",
                     None,
                     false,
-                    Some(UiAction::PluginSetConfigNumber {
+                    (up > cur).then(|| UiAction::PluginSetConfigNumber {
                         id: plugin_id.to_string(),
                         key: field.key.clone(),
                         value: up,
@@ -2556,17 +2477,17 @@ impl AppUi {
                 let bar_y = if has_desc {
                     r.draw_text(
                         desc,
-                        RectF::new(inner_x, py + 29.0, inner_w, 16.0),
-                        11.4,
+                        RectF::new(inner_x, py + 32.0, inner_w, 16.0),
+                        11.6,
                         400,
-                        desc_col,
+                        Self::settings_note_color(),
                         TextAlign::Left,
                         true,
                         false,
                     );
-                    py + 50.0
+                    py + 58.0
                 } else {
-                    py + 39.0
+                    py + 43.0
                 };
                 let span = (*max - *min).abs();
                 let norm = if span > 1e-9 {
@@ -2599,16 +2520,9 @@ impl AppUi {
             }
             SettingControl::Segmented { options, default } => {
                 if options.is_empty() {
-                    r.draw_text(
-                        &field.label,
-                        RectF::new(inner_x, py, inner_w * 0.5, row_h),
-                        13.8,
-                        500,
-                        Theme::text_primary(),
-                        TextAlign::Left,
-                        true,
-                        false,
-                    );
+                    let row_r = RectF::new(cx, py, cw, row_h);
+                    let mid = inner_x + inner_w * 0.5;
+                    Self::draw_settings_row_labels(r, row_r, false, &field.label, desc, mid);
                     r.draw_text(
                         "没有选项",
                         RectF::new(inner_x + inner_w * 0.5, py, inner_w * 0.5, row_h),
@@ -2631,40 +2545,8 @@ impl AppUi {
                 if inline_fits {
                     let seg_w = inline_w.clamp(124.0, max_inline);
                     let seg_x = cx + cw - 18.0 - seg_w;
-                    let lbl_w = (seg_x - 12.0 - inner_x).max(80.0);
-                    if has_desc {
-                        r.draw_text(
-                            &field.label,
-                            RectF::new(inner_x, py + 7.0, lbl_w, 20.0),
-                            13.8,
-                            500,
-                            Theme::text_primary(),
-                            TextAlign::Left,
-                            true,
-                            false,
-                        );
-                        r.draw_text(
-                            desc,
-                            RectF::new(inner_x, py + 28.0, lbl_w, 17.0),
-                            11.4,
-                            400,
-                            desc_col,
-                            TextAlign::Left,
-                            true,
-                            false,
-                        );
-                    } else {
-                        r.draw_text(
-                            &field.label,
-                            RectF::new(inner_x, py, lbl_w, row_h),
-                            13.8,
-                            500,
-                            Theme::text_primary(),
-                            TextAlign::Left,
-                            true,
-                            false,
-                        );
-                    }
+                    let row_r = RectF::new(cx, py, cw, row_h);
+                    Self::draw_settings_row_labels(r, row_r, false, &field.label, desc, seg_x - 12.0);
                     let anim_key = format!("seg::{plugin_id}::{}", field.key);
                     self.draw_plugin_segmented_track(
                         r,
@@ -2677,30 +2559,8 @@ impl AppUi {
                         12.0,
                     );
                 } else {
-                    r.draw_text(
-                        &field.label,
-                        RectF::new(inner_x, py + 8.0, inner_w, 20.0),
-                        13.8,
-                        500,
-                        Theme::text_primary(),
-                        TextAlign::Left,
-                        true,
-                        false,
-                    );
-                    let mut ty = py + 30.0;
-                    if has_desc {
-                        r.draw_text(
-                            desc,
-                            RectF::new(inner_x, py + 25.0, inner_w, 15.0),
-                            11.3,
-                            400,
-                            desc_col,
-                            TextAlign::Left,
-                            true,
-                            false,
-                        );
-                        ty = py + 42.0;
-                    }
+                    let mut ty =
+                        py + Self::draw_schema_label(r, inner_x, py, inner_w, &field.label, desc);
                     let chunk_sz = if options.len() > 6 { 4 } else { options.len() };
                     let fs = if chunk_sz >= 5 { 11.4 } else { 12.0 };
                     for (ci, chunk) in options.chunks(chunk_sz).enumerate() {
@@ -2724,31 +2584,7 @@ impl AppUi {
                 placeholder,
                 multiline,
             } => {
-                r.draw_text(
-                    &field.label,
-                    RectF::new(inner_x, py + 6.0, inner_w, 19.0),
-                    13.6,
-                    500,
-                    Theme::text_primary(),
-                    TextAlign::Left,
-                    true,
-                    false,
-                );
-                let box_y = if has_desc {
-                    r.draw_text(
-                        desc,
-                        RectF::new(inner_x, py + 25.0, inner_w, 15.0),
-                        11.3,
-                        400,
-                        desc_col,
-                        TextAlign::Left,
-                        true,
-                        false,
-                    );
-                    py + 42.0
-                } else {
-                    py + 29.0
-                };
+                let box_y = py + Self::draw_schema_label(r, inner_x, py, inner_w, &field.label, desc);
                 let box_h = if *multiline { 46.0 } else { 32.0 };
                 let target = PluginFocusedInput::TextField {
                     plugin_id: plugin_id.to_string(),
@@ -2772,23 +2608,27 @@ impl AppUi {
                     .cloned()
                     .unwrap_or(stored);
                 let ph = placeholder.as_deref().unwrap_or("按 Enter 保存");
-                let (display, fg) = if focused {
+                let (display, fg) = if focused && *multiline {
                     (format!("{active_val}|"), Theme::text_primary())
                 } else if active_val.is_empty() {
                     (ph.to_string(), Theme::text_muted())
                 } else {
                     (active_val, Theme::text_primary())
                 };
-                r.draw_text(
-                    &display,
-                    box_r.inset(11.0, if *multiline { 6.0 } else { 0.0 }),
-                    12.4,
-                    400,
-                    fg,
-                    TextAlign::Left,
-                    !*multiline,
-                    *multiline,
-                );
+                if focused && !*multiline {
+                    self.draw_plugin_text_in_use(r, &target, box_r);
+                } else {
+                    r.draw_text(
+                        &display,
+                        box_r.inset(11.0, if *multiline { 6.0 } else { 0.0 }),
+                        12.4,
+                        400,
+                        fg,
+                        TextAlign::Left,
+                        !*multiline,
+                        *multiline,
+                    );
+                }
                 self.hit_regions.push(HitRegion {
                     rect: box_r,
                     action: UiAction::PluginFocusInput(target),
@@ -2798,24 +2638,15 @@ impl AppUi {
                 let has_secret = self.plugins_ui.has_secret(plugin_id, &field.key);
                 let lbl_tr = i18n::translate_ui_text(&field.label);
                 let lbl_w = r
-                    .measure_single_line_text_width(&lbl_tr, 13.8, 500)
-                    .min(inner_w - 108.0);
-                r.draw_text(
-                    &field.label,
-                    RectF::new(inner_x, py + 6.0, lbl_w + 4.0, 19.0),
-                    13.6,
-                    500,
-                    Theme::text_primary(),
-                    TextAlign::Left,
-                    true,
-                    false,
-                );
+                    .measure_single_line_text_width(&lbl_tr, 14.5, 400)
+                    .min(inner_w - 148.0);
+                Self::draw_schema_label(r, inner_x, py, lbl_w + 4.0, &field.label, "");
                 if has_secret {
                     let badge_lbl = "已加密保存";
                     let badge_tr = i18n::ui_label(badge_lbl);
                     let bw = (r.measure_single_line_text_width(&badge_tr, 10.6, 600) + 20.0)
                         .clamp(68.0, 128.0);
-                    let br = RectF::new(inner_x + lbl_w + 10.0, py + 6.0, bw, 18.5);
+                    let br = RectF::new(inner_x + lbl_w + 10.0, py + 7.5, bw, 18.5);
                     let g = Theme::signal_green();
                     r.fill_rounded_rect(br, 9.5, g.with_alpha(if is_light { 0.12 } else { 0.18 }));
                     r.fill_circle(br.x + 8.5, br.center_y(), 2.8, g);
@@ -2834,21 +2665,7 @@ impl AppUi {
                         false,
                     );
                 }
-                let box_y = if has_desc {
-                    r.draw_text(
-                        desc,
-                        RectF::new(inner_x, py + 25.0, inner_w, 15.0),
-                        11.3,
-                        400,
-                        desc_col,
-                        TextAlign::Left,
-                        true,
-                        false,
-                    );
-                    py + 42.0
-                } else {
-                    py + 29.0
-                };
+                let box_y = py + Self::draw_schema_label(r, inner_x, py, inner_w, "", desc);
                 let clear_w = pill_btn_width(r, "清除", 56.0, 76.0);
                 let save_w = pill_btn_width(r, "保存", 56.0, 76.0);
                 let gap = 7.0f32;
@@ -2873,25 +2690,27 @@ impl AppUi {
                 let ph = placeholder
                     .as_deref()
                     .unwrap_or("密钥（加密保存）");
-                let (display, fg) = if focused {
-                    (format!("{}|", "•".repeat(draft_len.min(32))), Theme::text_primary())
-                } else if draft_len > 0 {
+                let (display, fg) = if draft_len > 0 {
                     ("•".repeat(draft_len.min(32)), Theme::text_primary())
                 } else if has_secret {
                     ("••••••••".to_string(), Theme::text_secondary())
                 } else {
                     (ph.to_string(), Theme::text_muted())
                 };
-                r.draw_text(
-                    &display,
-                    box_r.inset(11.0, 0.0),
-                    12.6,
-                    400,
-                    fg,
-                    TextAlign::Left,
-                    true,
-                    false,
-                );
+                if focused {
+                    self.draw_plugin_text_in_use(r, &target, box_r);
+                } else {
+                    r.draw_text(
+                        &display,
+                        box_r.inset(11.0, 0.0),
+                        12.4,
+                        400,
+                        fg,
+                        TextAlign::Left,
+                        true,
+                        false,
+                    );
+                }
                 self.hit_regions.push(HitRegion {
                     rect: box_r,
                     action: UiAction::PluginFocusInput(target),
@@ -2926,31 +2745,7 @@ impl AppUi {
                 default,
                 placeholder,
             } => {
-                r.draw_text(
-                    &field.label,
-                    RectF::new(inner_x, py + 6.0, inner_w, 19.0),
-                    13.6,
-                    500,
-                    Theme::text_primary(),
-                    TextAlign::Left,
-                    true,
-                    false,
-                );
-                let box_y = if has_desc {
-                    r.draw_text(
-                        desc,
-                        RectF::new(inner_x, py + 25.0, inner_w, 15.0),
-                        11.3,
-                        400,
-                        desc_col,
-                        TextAlign::Left,
-                        true,
-                        false,
-                    );
-                    py + 42.0
-                } else {
-                    py + 29.0
-                };
+                let box_y = py + Self::draw_schema_label(r, inner_x, py, inner_w, &field.label, desc);
                 let clear_w = pill_btn_width(r, "清除", 56.0, 76.0);
                 let pick_w = pill_btn_width(r, "选择文件夹", 78.0, 118.0);
                 let gap = 7.0f32;
@@ -3023,40 +2818,8 @@ impl AppUi {
                     btn_w,
                     30.0,
                 );
-                let text_w = (btn_r.x - 12.0 - inner_x).max(80.0);
-                if has_desc {
-                    r.draw_text(
-                        &field.label,
-                        RectF::new(inner_x, py + 6.0, text_w, 19.0),
-                        13.6,
-                        500,
-                        Theme::text_primary(),
-                        TextAlign::Left,
-                        true,
-                        false,
-                    );
-                    r.draw_text(
-                        desc,
-                        RectF::new(inner_x, py + 26.0, text_w, 16.0),
-                        11.3,
-                        400,
-                        desc_col,
-                        TextAlign::Left,
-                        true,
-                        false,
-                    );
-                } else {
-                    r.draw_text(
-                        &field.label,
-                        RectF::new(inner_x, py, text_w, row_h),
-                        13.8,
-                        500,
-                        Theme::text_primary(),
-                        TextAlign::Left,
-                        true,
-                        false,
-                    );
-                }
+                let row_r = RectF::new(cx, py, cw, row_h);
+                Self::draw_settings_row_labels(r, row_r, false, &field.label, desc, btn_r.x - 12.0);
                 self.draw_ipad_pill_btn(
                     r,
                     btn_r,
@@ -3078,11 +2841,12 @@ impl AppUi {
         r: &mut D2DRenderer,
         plugin_id: &str,
         schema: &SettingsSchema,
+        info: &PluginDetailInfo,
         cx: f32,
         mut py: f32,
         cw: f32,
         view_h: f32,
-    ) -> f32 {
+    ) {
         Self::draw_ipad_divider(r, cx, cw, py);
         let title = schema
             .title
@@ -3163,6 +2927,8 @@ impl AppUi {
                 py += fh;
             }
         }
+        Self::draw_plugin_facts(r, info, cx, py, cw, view_h);
+        py += measure_plugin_facts_height(info);
         // Compact footer utility strip: open config JSON or this plugin's folder.
         Self::draw_ipad_divider(r, cx, cw, py);
         if settings_widgets::near_view(py, SCHEMA_FOOTER_H, view_h) {
@@ -3190,28 +2956,24 @@ impl AppUi {
                 Some(UiAction::PluginOpenItemDir(plugin_id.to_string())),
             );
         }
-        py + SCHEMA_FOOTER_H
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn draw_plugin_detail_drawer(
-        &mut self,
+    /// What kind of plugin it is and which sites it talks to.
+    fn draw_plugin_facts(
         r: &mut D2DRenderer,
-        summary: &PluginSummary,
         info: &PluginDetailInfo,
         cx: f32,
         mut py: f32,
         cw: f32,
         view_h: f32,
-    ) -> f32 {
+    ) {
         Self::draw_ipad_divider(r, cx, cw, py);
         py += 10.0;
         let inner_x = cx + 18.0;
-        let inner_w = (cw - 36.0).max(160.0);
         let lbl_w = info.rows.iter().fold(78.0f32, |w, (lbl, _)| {
             w.max(r.measure_single_line_text_width(&i18n::ui_label(lbl), 11.8, 500).ceil())
         });
-        let val_w = (inner_w - lbl_w - 8.0).max(80.0);
+        let val_w = (cw - 36.0 - lbl_w - 8.0).max(80.0);
         for (lbl, val) in &info.rows {
             if settings_widgets::near_view(py, 24.0, view_h) {
                 r.draw_text(
@@ -3236,6 +2998,23 @@ impl AppUi {
             }
             py += 24.0;
         }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_plugin_detail_drawer(
+        &mut self,
+        r: &mut D2DRenderer,
+        summary: &PluginSummary,
+        info: &PluginDetailInfo,
+        cx: f32,
+        mut py: f32,
+        cw: f32,
+        view_h: f32,
+    ) {
+        Self::draw_plugin_facts(r, info, cx, py, cw, view_h);
+        py += measure_plugin_facts_height(info) - 6.0;
+        let inner_x = cx + 18.0;
+        let inner_w = (cw - 36.0).max(160.0);
         let hint_lines = estimate_wrapped_lines(r, info.hint, 11.8, 400, inner_w, 3);
         if hint_lines > 0 {
             py += 4.0;
@@ -3284,7 +3063,6 @@ impl AppUi {
                 Some(UiAction::PluginOpenEntryFile(summary.id.clone())),
             );
         }
-        py + 28.0 + 12.0
     }
 
     /// Renders the Settings -> Plugins & Extensions (`插件与扩展`) sub-page and returns the exact bottom `y`.
@@ -3302,7 +3080,7 @@ impl AppUi {
         self.plugins_ui.seen_toggle_keys_this_frame.clear();
 
         let is_light = Theme::is_light();
-        let accent = plugin_primary_btn_accent(is_light);
+        let accent = Theme::accent();
         let safe_mode = self.plugins_ui.effective_safe_mode();
 
         // --------------------------------------------------------------------
@@ -3384,11 +3162,11 @@ impl AppUi {
         // 2. Import & Management Toolbar Card
         // --------------------------------------------------------------------
         {
-            let has_status = self.plugins_ui.importing
-                || self.plugins_ui.scanning
-                || self.plugins_ui.status_msg.is_some();
-            let card_h = if has_status { 146.0f32 } else { 110.0f32 };
-            let footer_text = "支持 .js、.amtheme.json 和包含 plugin.json 的文件夹。子进程和原生 DSP 插件需手动信任后运行。";
+            let status = self.plugins_ui.status_msg.clone();
+            let status_h =
+                status.as_ref().map_or(0.0, |(text, _)| Self::settings_status_height(r, text, cw));
+            let card_h = 110.0 + status_h;
+            let footer_text = "支持 .js、.amtheme.json、.amlyrics.json、.clap 文件和包含 plugin.json 的文件夹。会运行自己程序的插件需要先由你信任。";
             let foot_lines =
                 estimate_wrapped_lines(r, footer_text, 11.8, 400, (cw - 36.0).max(160.0), 3);
             let foot_h = (foot_lines as f32) * 16.5;
@@ -3415,30 +3193,21 @@ impl AppUi {
                     matches!(self.plugins_ui.focused_input, Some(PluginFocusedInput::Url));
                 self.draw_settings_field_box(r, input_r, url_focused);
 
-                let (disp_url, url_col) = if self.plugins_ui.url_input.is_empty() {
-                    if url_focused {
-                        ("|".to_string(), Theme::text_primary())
-                    } else {
-                        (
-                            "插件链接".to_string(),
-                            Theme::text_muted(),
-                        )
-                    }
-                } else if url_focused {
-                    (format!("{}|", self.plugins_ui.url_input), Theme::text_primary())
+                if url_focused {
+                    self.draw_plugin_text_in_use(r, &PluginFocusedInput::Url, input_r);
                 } else {
-                    (self.plugins_ui.url_input.clone(), Theme::text_primary())
-                };
-                r.draw_text(
-                    &disp_url,
-                    input_r.inset(11.0, 0.0),
-                    12.4,
-                    400,
-                    url_col,
-                    TextAlign::Left,
-                    true,
-                    false,
-                );
+                    let empty = self.plugins_ui.url_input.is_empty();
+                    r.draw_text(
+                        if empty { "插件链接" } else { &self.plugins_ui.url_input },
+                        input_r.inset(11.0, 0.0),
+                        12.4,
+                        400,
+                        if empty { Theme::text_muted() } else { Theme::text_primary() },
+                        TextAlign::Left,
+                        true,
+                        false,
+                    );
+                }
                 self.hit_regions.push(HitRegion {
                     rect: input_r,
                     action: UiAction::PluginFocusInput(PluginFocusedInput::Url),
@@ -3493,73 +3262,29 @@ impl AppUi {
                     bx += bw + gap;
                 }
 
-                // Subtle right-aligned live summary count when space permits
+                // How many are on, when there is room for it
                 let count_space = max_right - bx - 8.0;
-                if count_space >= 76.0 {
-                    let total = self.plugins_ui.plugins.len();
+                let total = self.plugins_ui.plugins.len();
+                if count_space >= 76.0 && total > 0 && !safe_mode.active {
                     let enabled = self.plugins_ui.plugins.iter().filter(|p| p.enabled).count();
-                    let summary_txt = if safe_mode.active {
-                        i18n::translate_ui_text("安全模式下停用").into_owned()
-                    } else if total == 0 {
-                        i18n::translate_ui_text("没有插件").into_owned()
-                    } else {
-                        format!("{} {enabled} / {total}", i18n::translate_ui_text("已启用"))
-                    };
-                    let wrap = r.measure_single_line_text_width(&summary_txt, 11.6, 500) > count_space;
+                    let summary_txt =
+                        format!("{} {enabled} / {total}", i18n::translate_ui_text("已启用"));
                     r.draw_text(
                         &summary_txt,
                         RectF::new(bx + 8.0, by, count_space, bh),
                         11.6,
                         500,
-                        if safe_mode.active {
-                            Theme::signal_amber()
-                        } else {
-                            Theme::text_muted()
-                        },
+                        Theme::text_muted(),
                         TextAlign::Right,
-                        true,
-                        wrap,
-                    );
-                }
-
-                // Row 3: Optional inline status feedback
-                if has_status {
-                    Self::draw_ipad_divider(r, cx, cw, cy + 110.0);
-                    let (msg_text, dot_col, msg_col) = if self.plugins_ui.importing {
-                        ("正在导入…", accent, accent)
-                    } else if self.plugins_ui.scanning {
-                        ("正在扫描…", accent, accent)
-                    } else if let Some((ref txt, is_err)) = self.plugins_ui.status_msg {
-                        if is_err {
-                            let c = if is_light {
-                                Color::rgb(205, 32, 44)
-                            } else {
-                                Color::rgb(255, 105, 97)
-                            };
-                            (txt.as_str(), c, c)
-                        } else {
-                            let c = Theme::signal_green();
-                            let fg = if is_light {
-                                Color::rgb(21, 128, 61)
-                            } else {
-                                Color::rgb(134, 239, 172)
-                            };
-                            (txt.as_str(), c, fg)
-                        }
-                    } else {
-                        ("", Theme::text_muted(), Theme::text_secondary())
-                    };
-                    r.fill_circle(cx + 23.0, cy + 128.0, 3.2, dot_col);
-                    r.draw_text(
-                        msg_text,
-                        RectF::new(cx + 33.0, cy + 116.0, cw - 51.0, 24.0),
-                        12.0,
-                        500,
-                        msg_col,
-                        TextAlign::Left,
                         true,
                         false,
                     );
+                }
+
+                // Row 3: What the last action did
+                if let Some((text, failed)) = &status {
+                    let row = RectF::new(cx, cy + 110.0, cw, status_h);
+                    Self::draw_settings_status_row(r, row, text, *failed);
                 }
 
                 Self::draw_ipad_section_footer(r, cx, cy + card_h, cw, footer_text, foot_h);
@@ -3583,25 +3308,31 @@ impl AppUi {
         }
 
         if plugins.is_empty() {
-            let empty_h = 84.0f32;
+            let loading = self.plugins_ui.scanning && !self.plugins_ui.loaded_once;
+            let empty_h = 104.0f32;
             if settings_widgets::near_view(y, empty_h, view_h) {
                 let card = RectF::new(cx, y, cw, empty_h);
-                Self::draw_ipad_card_box(r, card, true);
-                r.draw_icon(
-                    SfIcon::Layers,
-                    RectF::new(cx + cw * 0.5 - 11.0, y + 18.0, 22.0, 22.0),
-                    Theme::ink(0.32),
-                );
-                r.draw_text(
-                    "没有插件",
-                    RectF::new(cx + 24.0, y + 44.0, cw - 48.0, 20.0),
-                    13.8,
-                    600,
-                    Theme::text_primary(),
-                    TextAlign::Center,
-                    true,
-                    false,
-                );
+                if loading {
+                    Self::draw_ipad_card_box(r, card, true);
+                    r.draw_text(
+                        "正在载入插件…",
+                        card,
+                        13.0,
+                        400,
+                        Theme::text_secondary(),
+                        TextAlign::Center,
+                        true,
+                        false,
+                    );
+                } else {
+                    Self::draw_settings_empty_card(
+                        r,
+                        card,
+                        SfIcon::Layers,
+                        "没有插件",
+                        "导入文件或粘贴链接后，插件会显示在这里。",
+                    );
+                }
             }
             y += empty_h + 18.0;
         } else {
@@ -3615,11 +3346,6 @@ impl AppUi {
             Color::rgb(185, 28, 28)
         } else {
             Color::rgb(252, 165, 165)
-        };
-        let warn_fg = if is_light {
-            Color::rgb(161, 98, 7)
-        } else {
-            Color::rgb(253, 224, 71)
         };
         let cw_q = (cw * 2.0).round() as i32;
         let lang = i18n::active_language();
@@ -3667,7 +3393,7 @@ impl AppUi {
                 .filter(|s| !s.all_fields().is_empty());
             let has_settings = schema_opt.is_some();
             let expanded = self.plugins_ui.expanded_ids.contains(&summary.id);
-            let detail_info = (!has_settings && expanded).then(|| build_plugin_detail_info(summary));
+            let detail_info = expanded.then(|| build_plugin_detail_info(summary));
 
             let (subtitle_text, subtitle_col) = match &summary.status {
                 PluginRuntimeStatus::InvalidManifest { error } => {
@@ -3691,18 +3417,29 @@ impl AppUi {
             };
             let (chips, chips_h) = layout_chips(r, &summary.capabilities, inner_w);
 
-            // Prepare left action pills + wrapped row count so pills never collide with "移除".
-            #[derive(Clone, Copy)]
-            enum PillTint {
-                Neutral,
-                Accent,
-                Warn,
-            }
+            // Left buttons (label, width, whether the plugin waits for it, action), wrapped so
+            // that they never collide with "移除".
             let bh = 28.0f32;
             let gap = 7.0f32;
             let row_gap = 6.0f32;
             let rm_w = pill_btn_width(r, "移除", 56.0, 88.0);
-            let mut left_pills: Vec<(&'static str, f32, PillTint, UiAction)> = Vec::with_capacity(5);
+            let mut left_pills: Vec<(&'static str, f32, bool, UiAction)> = Vec::with_capacity(5);
+            if summary.requires_trust && !summary.trusted && !is_invalid {
+                left_pills.push((
+                    "信任",
+                    pill_btn_width(r, "信任", 64.0, 136.0),
+                    true,
+                    UiAction::AskBefore(Box::new(UiAction::PluginTrust(summary.id.clone()))),
+                ));
+            }
+            if is_tripped {
+                left_pills.push((
+                    "重新启用",
+                    pill_btn_width(r, "重新启用", 78.0, 128.0),
+                    true,
+                    UiAction::PluginResetBreaker(summary.id.clone()),
+                ));
+            }
             let exp_lbl = match (has_settings, expanded) {
                 (true, true) => "收起设置",
                 (true, false) => "设置",
@@ -3712,11 +3449,7 @@ impl AppUi {
             left_pills.push((
                 exp_lbl,
                 pill_btn_width(r, exp_lbl, if expanded { 78.0 } else { 58.0 }, 128.0),
-                if expanded {
-                    PillTint::Accent
-                } else {
-                    PillTint::Neutral
-                },
+                false,
                 UiAction::PluginToggleExpand(summary.id.clone()),
             ));
             if !is_invalid {
@@ -3724,31 +3457,15 @@ impl AppUi {
                     left_pills.push((
                         jump_lbl,
                         pill_btn_width(r, jump_lbl, 72.0, 124.0),
-                        PillTint::Neutral,
+                        false,
                         jump_act,
                     ));
                 }
             }
-            if summary.requires_trust && !summary.trusted && !is_invalid {
-                left_pills.push((
-                    "信任",
-                    pill_btn_width(r, "信任", 86.0, 136.0),
-                    PillTint::Warn,
-                    UiAction::PluginTrust(summary.id.clone()),
-                ));
-            }
-            if is_tripped {
-                left_pills.push((
-                    "重新启用",
-                    pill_btn_width(r, "重新启用", 78.0, 128.0),
-                    PillTint::Warn,
-                    UiAction::PluginResetBreaker(summary.id.clone()),
-                ));
-            }
             left_pills.push((
                 "重新加载",
                 pill_btn_width(r, "重新加载", 56.0, 88.0),
-                PillTint::Neutral,
+                false,
                 UiAction::PluginReloadOne(summary.id.clone()),
             ));
             let mut pill_pos: Vec<(f32, f32)> = Vec::with_capacity(left_pills.len());
@@ -3782,13 +3499,12 @@ impl AppUi {
 
             let schema_h = if had_cache {
                 cached_heights[p_idx].1
-            } else if expanded {
-                if let Some(schema) = schema_opt {
-                    measure_schema_height(r, schema, cw)
-                } else if let Some(ref info) = detail_info {
-                    measure_plugin_detail_height(r, info, cw)
-                } else {
-                    0.0
+            } else if let Some(info) = &detail_info {
+                match schema_opt {
+                    Some(schema) => {
+                        measure_schema_height(r, schema, cw) + measure_plugin_facts_height(info)
+                    }
+                    None => measure_plugin_detail_height(r, info, cw),
                 }
             } else {
                 0.0
@@ -3931,26 +3647,18 @@ impl AppUi {
                     py += sub_h;
                 }
 
-                // Row 4: Capability chips (restrained translucent pills)
+                // Row 4: What the plugin adds
                 if chips_h > 0.0 {
                     py += 6.0;
-                    let chip_bg = accent.with_alpha(if is_light { 0.075 } else { 0.125 });
-                    let chip_border = accent.with_alpha(if is_light { 0.18 } else { 0.24 });
-                    let chip_fg = if is_light {
-                        Color::rgb(107, 33, 168)
-                    } else {
-                        Color::rgb(216, 180, 254)
-                    };
                     for chip in &chips {
                         let cr = RectF::new(inner_x + chip.dx, py + chip.dy, chip.w, 20.0);
-                        r.fill_rounded_rect(cr, 6.0, chip_bg);
-                        r.stroke_rounded_rect(cr, 6.0, chip_border, 0.75);
+                        r.fill_rounded_rect(cr, 6.0, Theme::ink(0.07));
                         r.draw_text(
                             chip.label,
                             cr.inset(4.0, 0.0),
                             10.8,
                             500,
-                            chip_fg,
+                            Theme::text_secondary(),
                             TextAlign::Center,
                             true,
                             false,
@@ -3961,39 +3669,12 @@ impl AppUi {
 
                 // Row 5: Action pills (wrapped left controls + right-aligned destructive "移除")
                 py += 8.0;
-                for ((lbl, bw, tint, act), (dx, dy)) in
+                for ((lbl, bw, wanted, act), (dx, dy)) in
                     left_pills.into_iter().zip(pill_pos.into_iter())
                 {
                     let br = RectF::new(inner_x + dx, py + dy, bw, bh);
-                    match tint {
-                        PillTint::Neutral => {
-                            self.draw_ipad_pill_btn(r, br, lbl, None, false, Some(act));
-                        }
-                        PillTint::Accent => {
-                            self.draw_soft_tinted_pill_btn(
-                                r,
-                                br,
-                                lbl,
-                                accent,
-                                if is_light {
-                                    Color::rgb(107, 33, 168)
-                                } else {
-                                    Color::rgb(216, 180, 254)
-                                },
-                                act,
-                            );
-                        }
-                        PillTint::Warn => {
-                            self.draw_soft_tinted_pill_btn(
-                                r,
-                                br,
-                                lbl,
-                                Theme::signal_amber(),
-                                warn_fg,
-                                act,
-                            );
-                        }
-                    }
+                    let fill = wanted.then_some(accent);
+                    self.draw_ipad_pill_btn(r, br, lbl, fill, false, Some(act));
                 }
                 let rm_x = (cx + cw - 18.0 - rm_w).max(inner_x);
                 self.draw_ipad_pill_btn(
@@ -4007,27 +3688,12 @@ impl AppUi {
                     )))),
                 );
 
-                if expanded {
+                if let Some(info) = &detail_info {
+                    let top = y + header_h;
                     if let Some(schema) = schema_opt {
-                        let _ = self.draw_plugin_settings_schema(
-                            r,
-                            &summary.id,
-                            schema,
-                            cx,
-                            y + header_h,
-                            cw,
-                            view_h,
-                        );
-                    } else if let Some(ref info) = detail_info {
-                        let _ = self.draw_plugin_detail_drawer(
-                            r,
-                            summary,
-                            info,
-                            cx,
-                            y + header_h,
-                            cw,
-                            view_h,
-                        );
+                        self.draw_plugin_settings_schema(r, &summary.id, schema, info, cx, top, cw, view_h);
+                    } else {
+                        self.draw_plugin_detail_drawer(r, summary, info, cx, top, cw, view_h);
                     }
                 }
             }
@@ -4306,7 +3972,7 @@ impl AppUi {
                 "重置令牌",
                 None,
                 true,
-                Some(UiAction::ResetCompanionToken),
+                Some(UiAction::AskBefore(Box::new(UiAction::ResetCompanionToken))),
             );
 
             let lbl_text = "访问令牌";
@@ -4893,7 +4559,7 @@ pub(in crate::app_ui) mod tests {
         assert!(ui
             .hit_regions
             .iter()
-            .any(|h| matches!(h.action, UiAction::PluginTrust(_))));
+            .any(|h| matches!(&h.action, UiAction::AskBefore(a) if matches!(**a, UiAction::PluginTrust(_)))));
         assert!(ui
             .hit_regions
             .iter()
@@ -4913,6 +4579,67 @@ pub(in crate::app_ui) mod tests {
                 CoUninitialize();
             }
         }
+    }
+
+    #[test]
+    fn plugin_text_fields_edit_at_the_caret_and_start_from_the_suggested_value() {
+        use windows::Win32::UI::Input::KeyboardAndMouse::{VK_DELETE, VK_HOME};
+        let _dir = crate::paths::ScopedTestDataDir::temp_unique("page_plugins_text");
+        let mut ui = AppUi::new(0);
+        ui.plugins_ui.test_only = true;
+        ui.execute_action(UiAction::PluginFocusInput(PluginFocusedInput::Url));
+        assert!(ui.handle_plugin_paste_text(" ttps://a.test/b.js "));
+        ui.on_text_key_down(VK_HOME.0, false, false);
+        assert!(ui.on_char_input('h'));
+        assert_eq!(ui.plugins_ui.url_input, "https://a.test/b.js");
+
+        let mut list = demo_plugins_fixture();
+        list.truncate(1);
+        let id = list[0].id.clone();
+        let schema = &mut list[0].manifest.as_mut().unwrap().settings_schema;
+        let mut field = schema.all_fields()[0].clone();
+        field.key = "place".into();
+        field.control = SettingControl::Text {
+            default: "xTokyo".into(),
+            placeholder: None,
+            multiline: false,
+        };
+        schema.fields = vec![field];
+        ui.plugins_ui.apply_snapshot(list, HashMap::new(), HashMap::new());
+        let input = PluginFocusedInput::TextField { plugin_id: id.clone(), key: "place".into() };
+        ui.execute_action(UiAction::PluginFocusInput(input.clone()));
+        assert!(ui.on_char_input('\r'));
+        let saved = |ui: &AppUi| ui.plugins_ui.configs.get(&id).and_then(|m| m.get("place")).cloned();
+        assert_eq!(saved(&ui), None, "an unchanged suggestion is not saved");
+        ui.execute_action(UiAction::PluginFocusInput(input));
+        ui.on_text_key_down(VK_HOME.0, false, false);
+        ui.on_text_key_down(VK_DELETE.0, false, false);
+        assert!(ui.on_char_input('\r'));
+        assert_eq!(saved(&ui), Some("Tokyo".into()));
+    }
+
+    #[test]
+    fn import_failures_say_what_to_do_in_every_language() {
+        for raw in [
+            "plugin download returned HTTP 404",
+            "plugin download returned HTTP 503",
+            "unsupported plugin URL file 'a.zip': expected .js, .amtheme.json, .amlyrics.json, or .clap",
+            "import URL must point to a plugin file",
+            "invalid import URL: relative URL without a base",
+            "unsupported URL scheme 'ftp': only http and https are allowed",
+            "failed to download plugin: error sending request",
+            "plugin download timed out",
+            "plugin download exceeds maximum size of 4194304 bytes",
+            "source directory does not contain plugin.json: D:\\x",
+            "unsupported plugin file 'a.txt': expected .js, .amtheme.json, .amlyrics.json, or .clap",
+        ] {
+            let text = plugin_import_error(raw);
+            assert!(!text.contains(raw) && !text.starts_with("导入失败"), "{raw}");
+            let en = i18n::ui_label_for(&text, i18n::ResolvedLang::En);
+            assert!(en.is_ascii(), "{en}");
+        }
+        assert_eq!(plugin_import_error("disk is full"), "导入失败：disk is full");
+        assert_eq!(plugin_import_error("导入失败：x"), "导入失败：x");
     }
 
     #[test]
@@ -5144,8 +4871,8 @@ pub(in crate::app_ui) mod tests {
         ui.settings.theme_mode = AppThemeMode::Light;
         Theme::set_light_mode(true);
         renderer.set_light_mode(true);
-        ui.scroll_y = 1120.0;
-        ui.scroll_target_y = 1120.0;
+        ui.scroll_y = ui.max_scroll_y;
+        ui.scroll_target_y = ui.max_scroll_y;
         ui.step_and_render_ex(&mut renderer, 0.016, false);
         ui.step_and_render_ex(&mut renderer, 0.016, false);
         assert_eq!(renderer.total_d2d_end_draw_errors(), 0);

@@ -328,7 +328,7 @@ impl AppUi {
     }
 
     /// Label of a row and its explanation, which takes two lines where one is not enough.
-    fn draw_settings_row_labels(
+    pub(in crate::app_ui) fn draw_settings_row_labels(
         r: &mut D2DRenderer,
         row: RectF,
         dependent: bool,
@@ -612,6 +612,66 @@ impl AppUi {
         let bar = RectF::new(left, row.center_y() - 2.0, right - 14.0 - left, 4.0);
         let hit = RectF::new(bar.x - 8.0, row.y + 6.0, bar.w + 16.0, row.h - 12.0);
         self.draw_ipad_slider(r, bar, hit, norm, dragging, action(bar));
+    }
+
+    /// A card that says that its list is empty, and how to fill it.
+    pub(in crate::app_ui) fn draw_settings_empty_card(
+        r: &mut D2DRenderer,
+        card: RectF,
+        icon: SfIcon,
+        title: &str,
+        note: &str,
+    ) {
+        Self::draw_ipad_card_box(r, card, true);
+        let icon_r = RectF::new(card.center_x() - 11.0, card.y + 18.0, 22.0, 22.0);
+        r.draw_icon(icon, icon_r, Theme::ink(0.32));
+        for (text, dy, size, weight, color) in [
+            (title, 44.0, 13.8, 600, Theme::text_primary()),
+            (note, 65.0, 12.0, 400, Self::settings_note_color()),
+        ] {
+            r.draw_text(
+                text,
+                RectF::new(card.x + 24.0, card.y + dy, card.w - 48.0, 20.0),
+                size,
+                weight,
+                color,
+                TextAlign::Center,
+                true,
+                false,
+            );
+        }
+    }
+
+    /// Height of `draw_settings_status_row`.
+    pub(in crate::app_ui) fn settings_status_height(r: &mut D2DRenderer, text: &str, cw: f32) -> f32 {
+        let lines = page_plugins::estimate_wrapped_lines(r, text, 12.0, 500, cw - 51.0, 3);
+        19.0 + 17.0 * lines as f32
+    }
+
+    /// What the last action did.
+    pub(in crate::app_ui) fn draw_settings_status_row(
+        r: &mut D2DRenderer,
+        row: RectF,
+        text: &str,
+        failed: bool,
+    ) {
+        Self::draw_ipad_divider(r, row.x, row.w, row.y);
+        let (dot, color) = match (failed, Theme::is_light()) {
+            (false, _) => (Theme::signal_green(), Theme::text_secondary()),
+            (true, true) => (Color::rgb(205, 32, 44), Color::rgb(205, 32, 44)),
+            (true, false) => (Color::rgb(255, 105, 97), Color::rgb(255, 105, 97)),
+        };
+        r.fill_circle(row.x + 23.0, row.y + 18.0, 3.2, dot);
+        r.draw_text(
+            text,
+            RectF::new(row.x + 33.0, row.y + 9.5, row.w - 51.0, row.h - 17.0),
+            12.0,
+            500,
+            color,
+            TextAlign::Left,
+            false,
+            true,
+        );
     }
 
     /// Row whose controls are text buttons at its right end, given in reading order.
@@ -1181,11 +1241,27 @@ impl AppUi {
         is_on: bool,
         hover: f32,
     ) {
-        let id = toggle_id as u64;
+        self.draw_keyed_switch(r, row, toggle_id as u64, is_on, hover);
+    }
+
+    /// Id for the switch of a list entry, which has no `SettingsToggleId`.
+    pub(in crate::app_ui) fn switch_id(ns: &str, id: &str) -> u64 {
+        fnv1a_hover_key(ns, id) & !PRESS_KEY
+    }
+
+    /// The switch at the right end of `row`.
+    pub(in crate::app_ui) fn draw_keyed_switch(
+        &mut self,
+        r: &mut D2DRenderer,
+        row: RectF,
+        id: u64,
+        is_on: bool,
+        hover: f32,
+    ) {
         #[cfg(test)]
         assert!(
             self.seen_toggle_ids_this_frame.insert(id),
-            "Duplicate SettingsToggleId::{toggle_id:?} (key={id}) drawn twice in one frame! \
+            "Duplicate switch (key={id}) drawn twice in one frame! \
              Sharing a toggle anim key causes switches to fight/oscillate and burn CPU."
         );
         let drag = self.settings_controls.switch_drag.filter(|d| d.id == id && d.moved);

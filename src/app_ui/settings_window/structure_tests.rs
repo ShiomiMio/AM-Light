@@ -459,7 +459,7 @@ fn back_and_escape_go_one_level_up_and_restore_the_scroll_position() {
 #[test]
 fn deleting_actions_ask_first_and_cancel_is_the_default() {
     type Case = (Section, Option<Detail>, fn(&UiAction) -> bool);
-    let cases: [Case; 6] = [
+    let cases: [Case; 7] = [
         (Section::Library, None, |a| matches!(a, UiAction::RemoveLocalSource(_))),
         (Section::Library, None, |a| matches!(a, UiAction::RemoveLyricsLibraryDir(_))),
         (Section::Sources, Some(Detail::CustomSources), |a| {
@@ -469,12 +469,16 @@ fn deleting_actions_ask_first_and_cancel_is_the_default() {
             matches!(a, UiAction::ClearPlatformCache("all"))
         }),
         (Section::Advanced, Some(Detail::Plugins), |a| matches!(a, UiAction::PluginRemove(_))),
+        (Section::Advanced, Some(Detail::Plugins), |a| {
+            matches!(a, UiAction::ResetCompanionToken)
+        }),
         (Section::Sources, None, |a| matches!(a, UiAction::ClearNetEaseAuth)),
     ];
     let mut b = Bench::new("settings_ask", 980, TALL);
     signed_in(&mut b.ui);
     everything_on(&mut b.ui);
     b.ui.settings.playback_backend = PlaybackBackend::NetEase;
+    b.ui.settings.companion_gateway_token_enc = Some("token".into());
     let mut s = SettingsSurface::detached();
     s.open(&mut b.ui);
     for (i, (section, page, want)) in cases.into_iter().enumerate() {
