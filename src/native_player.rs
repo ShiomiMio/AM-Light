@@ -8698,6 +8698,7 @@ fn render_audio_source_pass(
 
     unsafe {
         let _prio_guard = AudioThreadPriorityGuard::boost();
+        let _mmcss = bitperfect::MmcssGuard::join(windows::core::w!("Audio"));
         let com_ok = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
         struct ComGuard(bool);
         impl Drop for ComGuard {

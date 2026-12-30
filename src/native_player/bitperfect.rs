@@ -1736,17 +1736,15 @@ enum Exit {
     Paused(f64),
 }
 
-/// Registers the render thread with the Multimedia Class Scheduler as "Pro Audio", as Windows
-/// recommends for event-driven exclusive streams, so other work cannot delay buffer refills.
-struct MmcssGuard(Option<HANDLE>);
+/// Registers the render thread with the Multimedia Class Scheduler, so other work cannot delay
+/// buffer refills: as "Pro Audio" for event-driven exclusive streams, as Windows recommends.
+pub(super) struct MmcssGuard(Option<HANDLE>);
 
 impl MmcssGuard {
-    fn join_pro_audio() -> Self {
+    pub(super) fn join(task: windows::core::PCWSTR) -> Self {
         use windows::Win32::System::Threading::AvSetMmThreadCharacteristicsW;
         let mut task_index = 0u32;
-        let handle = unsafe {
-            AvSetMmThreadCharacteristicsW(windows::core::w!("Pro Audio"), &mut task_index)
-        };
+        let handle = unsafe { AvSetMmThreadCharacteristicsW(task, &mut task_index) };
         Self(handle.ok())
     }
 }
@@ -1988,7 +1986,7 @@ unsafe fn render_bitperfect_inner(
     stop: &AtomicBool,
 ) -> Result<Exit, BpError> {
     let _prio_guard = super::AudioThreadPriorityGuard::boost();
-    let _mmcss = MmcssGuard::join_pro_audio();
+    let _mmcss = MmcssGuard::join(windows::core::w!("Pro Audio"));
     let com_ok = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
     struct ComGuard(bool);
     impl Drop for ComGuard {
