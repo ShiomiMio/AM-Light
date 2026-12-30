@@ -721,6 +721,19 @@ mod win32_impl {
         })
     }
 
+    /// `shcore!GetDpiForMonitor` (Windows 8.1 and later).
+    unsafe fn monitor_dpi(hmon: HMONITOR) -> Option<u32> {
+        let query = fn_get_dpi_for_monitor().filter(|_| !hmon.is_invalid())?;
+        let (mut dx, mut dy) = (0u32, 0u32);
+        // MDT_EFFECTIVE_DPI = 0
+        (query(hmon, 0, &mut dx, &mut dy).is_ok() && dx > 0).then_some(dx)
+    }
+
+    /// DPI of a monitor that no window of ours needs to be on yet.
+    pub unsafe fn get_dpi_for_monitor(hmon: HMONITOR) -> u32 {
+        monitor_dpi(hmon).unwrap_or_else(|| get_dpi_for_system())
+    }
+
     /// Queries per-window DPI without a static Win10 `GetDpiForWindow` import:
     /// `user32!GetDpiForWindow` -> `shcore!GetDpiForMonitor` -> GDI `LOGPIXELSX` -> `96`.
     pub unsafe fn get_dpi_for_window(hwnd: HWND) -> u32 {
@@ -730,16 +743,8 @@ mod win32_impl {
                 return dpi;
             }
         }
-        if let Some(f) = fn_get_dpi_for_monitor() {
-            let hmon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
-            if !hmon.is_invalid() {
-                let mut dx = 0u32;
-                let mut dy = 0u32;
-                // MDT_EFFECTIVE_DPI = 0
-                if f(hmon, 0, &mut dx, &mut dy).is_ok() && dx > 0 {
-                    return dx;
-                }
-            }
+        if let Some(dpi) = monitor_dpi(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST)) {
+            return dpi;
         }
         let hdc = GetDC(Some(hwnd));
         if !hdc.is_invalid() {

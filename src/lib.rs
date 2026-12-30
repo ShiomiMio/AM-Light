@@ -1969,22 +1969,36 @@ mod win_app {
         }
     }
 
-    unsafe fn refresh_tray_menu_if_open(ctx: &mut WindowContext) {
-        let state = build_tray_menu_state(ctx);
-        let needs_refresh = ctx
-            .tray_menu
-            .as_ref()
-            .is_some_and(|tm| tm.is_visible() && *tm.last_state() != state);
-        if !needs_refresh {
+    /// Draws the open popup again. `forced` is for the pointer, otherwise something it shows must
+    /// have changed.
+    unsafe fn refresh_tray_menu(ctx: &mut WindowContext, forced: bool) {
+        if !ctx.tray_menu.as_ref().is_some_and(|tm| tm.is_visible()) {
             return;
         }
+        let state = build_tray_menu_state(ctx);
         let cover_bmp = state
             .artwork_key
             .as_deref()
             .and_then(|k| ctx.renderer.get_cached_artwork_bitmap(k));
-        if let Some(ref mut tm) = ctx.tray_menu {
-            let _ = tm.refresh(&ctx.renderer.dwrite, state, cover_bmp.as_ref());
+        if let Some(tm) = ctx.tray_menu.as_mut() {
+            if tm.matches_device(&ctx.renderer.d2d_device)
+                && (forced || tm.is_outdated(&state, cover_bmp.is_some()))
+            {
+                let _ = tm.refresh(&ctx.renderer.dwrite, state, cover_bmp.as_ref());
+            }
         }
+    }
+
+    /// Closes the popup and gives back its swap chain. The window goes outside `WIN_CTX`, because
+    /// hiding the active window activates another one at once.
+    fn close_tray_menu() {
+        let popup = WIN_CTX.with(|cell| {
+            let mut borrow = cell.try_borrow_mut().ok()?;
+            let ctx = borrow.as_mut()?;
+            ctx.tray_menu_guard.record_menu_closed(true, Instant::now());
+            ctx.tray_menu.take()
+        });
+        drop(popup);
     }
 
     /// Shows the custom frosted Direct2D/DirectComposition tray popup menu, falling back to
@@ -1994,66 +2008,47 @@ mod win_app {
         let mut pt = POINT::default();
         let _ = GetCursorPos(&mut pt);
 
-        let opened_custom = WIN_CTX.with(|cell| {
-            let Ok(mut borrow) = cell.try_borrow_mut() else {
-                return false;
-            };
-            let Some(ctx) = borrow.as_mut() else {
-                return false;
-            };
-            let Some(dcomp) = ctx.renderer.dcomp_device.clone() else {
-                return false;
-            };
-            let rebuild = ctx
-                .tray_menu
-                .as_ref()
-                .is_none_or(|tm| !tm.matches_device(&dcomp_guard_device(&ctx.renderer)));
-            if rebuild {
-                ctx.tray_menu = None;
-                match crate::tray_menu::TrayMenuWindow::create(
-                    hwnd,
-                    &ctx.renderer.d2d_device,
-                    &ctx.renderer.dxgi_device,
-                    &dcomp,
-                ) {
-                    Ok(w) => ctx.tray_menu = Some(w),
-                    Err(err) => {
-                        crate::logger::warn(
-                            "tray",
-                            &format!("Custom tray popup creation failed ({err}); using native fallback"),
-                        );
-                        return false;
-                    }
-                }
-            }
+        close_tray_menu();
+        let popup = WIN_CTX.with(|cell| {
+            let mut borrow = cell.try_borrow_mut().ok()?;
+            let ctx = borrow.as_mut()?;
+            let dcomp = ctx.renderer.dcomp_device.clone()?;
             let state = build_tray_menu_state(ctx);
             let cover_bmp = state
                 .artwork_key
                 .as_deref()
                 .and_then(|k| ctx.renderer.get_cached_artwork_bitmap(k));
-            if let Some(ref mut tm) = ctx.tray_menu {
-                match tm.show_at_cursor((pt.x, pt.y), &ctx.renderer.dwrite, state, cover_bmp.as_ref()) {
-                    Ok(()) => return true,
-                    Err(err) => {
-                        crate::logger::warn(
-                            "tray",
-                            &format!("Custom tray popup show failed ({err}); using native fallback"),
-                        );
-                    }
+            let opened = crate::tray_menu::TrayMenuWindow::create(
+                hwnd,
+                &ctx.renderer.d2d_device,
+                &ctx.renderer.dxgi_device,
+                &dcomp,
+            )
+            .and_then(|mut tm| {
+                tm.prepare_at_cursor((pt.x, pt.y), &ctx.renderer.dwrite, state, cover_bmp.as_ref())?;
+                Ok(tm)
+            });
+            match opened {
+                Ok(tm) => {
+                    let popup = tm.hwnd();
+                    ctx.tray_menu = Some(tm);
+                    Some(popup)
+                }
+                Err(err) => {
+                    crate::logger::warn(
+                        "tray",
+                        &format!("Custom tray popup failed ({err}); using native fallback"),
+                    );
+                    None
                 }
             }
-            false
         });
-        if opened_custom {
+        if let Some(popup) = popup {
+            crate::tray_menu::show(popup);
             return false;
         }
         show_tray_context_menu_native_fallback(hwnd);
         true
-    }
-
-    #[inline]
-    fn dcomp_guard_device(r: &D2DRenderer) -> &windows::Win32::Graphics::Direct2D::ID2D1Device {
-        &r.d2d_device
     }
 
     unsafe fn show_tray_context_menu_native_fallback(hwnd: HWND) {
@@ -4077,8 +4072,12 @@ mod win_app {
                             cell.try_borrow()
                                 .ok()
                                 .and_then(|b| {
-                                    b.as_ref()
-                                        .map(|ctx| ctx.tray_menu_guard.should_open(from_rbutton_up, now))
+                                    b.as_ref().map(|ctx| {
+                                        // The second message of the same click finds the popup open.
+                                        let open = ctx.tray_menu.as_ref().is_some_and(|tm| tm.is_visible());
+                                        (from_rbutton_up || !open)
+                                            && ctx.tray_menu_guard.should_open(from_rbutton_up, now)
+                                    })
                                 })
                                 .unwrap_or(true)
                         });
@@ -4126,14 +4125,16 @@ mod win_app {
             }
 
             WM_APP_TRAY_POPUP_CLOSED => {
-                let closed_at = Instant::now();
-                WIN_CTX.with(|cell| {
-                    if let Ok(mut borrow) = cell.try_borrow_mut() {
-                        if let Some(ctx) = borrow.as_mut() {
-                            ctx.tray_menu_guard.record_menu_closed(true, closed_at);
-                        }
-                    }
+                // It may be open again by the time this arrives.
+                let open_again = WIN_CTX.with(|cell| {
+                    cell.try_borrow().is_ok_and(|b| {
+                        let popup = b.as_ref().and_then(|ctx| ctx.tray_menu.as_ref());
+                        popup.is_some_and(|tm| tm.is_visible())
+                    })
                 });
+                if !open_again {
+                    close_tray_menu();
+                }
                 LRESULT(0)
             }
 
@@ -4143,14 +4144,7 @@ mod win_app {
                     WIN_CTX.with(|cell| {
                         if let Ok(mut borrow) = cell.try_borrow_mut() {
                             if let Some(ctx) = borrow.as_mut() {
-                                let state = build_tray_menu_state(ctx);
-                                let cover_bmp = state
-                                    .artwork_key
-                                    .as_deref()
-                                    .and_then(|k| ctx.renderer.get_cached_artwork_bitmap(k));
-                                if let Some(ref mut tm) = ctx.tray_menu {
-                                    let _ = tm.refresh(&ctx.renderer.dwrite, state, cover_bmp.as_ref());
-                                }
+                                refresh_tray_menu(ctx, true);
                             }
                         }
                     });
@@ -4159,18 +4153,6 @@ mod win_app {
                 let Some(item) = crate::tray_menu::TrayMenuItemId::from_cmd_id(wparam.0) else {
                     return LRESULT(0);
                 };
-                if !item.keeps_popup_open() {
-                    WIN_CTX.with(|cell| {
-                        if let Ok(mut borrow) = cell.try_borrow_mut() {
-                            if let Some(ctx) = borrow.as_mut() {
-                                if let Some(ref mut tm) = ctx.tray_menu {
-                                    tm.hide();
-                                }
-                                ctx.tray_menu_guard.record_menu_closed(true, Instant::now());
-                            }
-                        }
-                    });
-                }
                 match item {
                     crate::tray_menu::TrayMenuItemId::OpenApp => restore_and_focus_window(hwnd),
                     crate::tray_menu::TrayMenuItemId::OpenSettings => {
@@ -4200,6 +4182,7 @@ mod win_app {
                         });
                     }
                     crate::tray_menu::TrayMenuItemId::ExitApp => {
+                        close_tray_menu();
                         WIN_CTX.with(|cell| {
                             if let Ok(mut borrow) = cell.try_borrow_mut() {
                                 if let Some(ctx) = borrow.as_mut() {
@@ -4235,13 +4218,16 @@ mod win_app {
                                         _ => {}
                                     }
                                     ctx.dirty = true;
-                                    if item.keeps_popup_open() {
-                                        refresh_tray_menu_if_open(ctx);
-                                    }
+                                    refresh_tray_menu(ctx, false);
                                 }
                             }
                         });
                     }
+                }
+                // After the main window has come to the front: while the popup is active, this
+                // process may put it there.
+                if !item.keeps_popup_open() {
+                    close_tray_menu();
                 }
                 LRESULT(0)
             }
@@ -4926,6 +4912,7 @@ mod win_app {
                                 settings::refresh();
                                 ctx.dirty = true;
                             }
+                            refresh_tray_menu(ctx, false);
                             animating = !is_minimized && ctx.ui.needs_continuous_animation();
                             let smtc = &ctx.ui.smtc;
                             playback = Some((smtc.status == "Playing", !smtc.title.is_empty()));
@@ -4981,7 +4968,6 @@ mod win_app {
                                         settings::refresh();
                                         ctx.dirty = true;
                                     }
-                                    refresh_tray_menu_if_open(ctx);
                                 }
                                 {
                                     let _busy = watchdog::begin_ui_busy(UiStage::Render, 0);
