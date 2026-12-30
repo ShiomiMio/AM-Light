@@ -1006,7 +1006,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ("中等", ["中等", "Medium", "中字", "중간"]),
         ("半粗", ["半粗", "Semibold", "準太字", "세미볼드"]),
         ("粗体", ["粗體", "Bold", "太字", "굵게"]),
-        ("特粗", ["特粗", "ExtraBold", "特太字", "아주 굵게"]),
+        ("特粗", ["特粗", "Extra Bold", "特太字", "아주 굵게"]),
 
         // --- Local Music Redesign ---
         ("播放全部", ["播放全部", "Play All", "すべて再生", "모두 재생"]),
@@ -1881,7 +1881,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ]),
         ("点击右侧「同步原装端」自动读取订阅状态与内容地区。", [
             "點擊右側「同步原裝端」自動讀取訂閱狀態與內容地區。",
-            "Click \"Sync Client\" on the right to detect your subscription status and storefront region automatically.",
+            "Click “Sync Client” on the right to detect your subscription status and storefront region automatically.",
             "右側の「公式端同期」をクリックすると、サブスクリプション状態と地域を自動取得します。",
             "오른쪽 ‘클라이언트 동기화’를 클릭해 구독 상태와 콘텐츠 지역을 자동으로 불러오세요."
         ]),
@@ -1893,7 +1893,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ]),
         ("点击「打开网页端」登录 music.apple.com，按 F12 → Application → Cookies 复制 media-user-token 并点「粘贴保存」。", [
             "點擊「開啟網頁端」登入 music.apple.com，按 F12 → Application → Cookies 複製 media-user-token 並點「貼上儲存」。",
-            "Click \"Open Web\" to sign in at music.apple.com, press F12 → Application → Cookies, copy media-user-token, then click \"Paste & Save\".",
+            "Click “Open Web” to sign in at music.apple.com, press F12 → Application → Cookies, copy media-user-token, then click “Paste & Save”.",
             "「Webを開く」から music.apple.com にログインし、F12 → Application → Cookies で media-user-token をコピーして「貼付して保存」を押します。",
             "‘웹 열기’로 music.apple.com에 로그인한 뒤 F12 → Application → Cookies에서 media-user-token을 복사해 ‘붙여넣기 저장’을 누르세요."
         ]),
@@ -1905,7 +1905,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ]),
         ("若出现无声或秒切，点击「重新检测」或下方「一键修复」处理 Anisette / DRM 权限。", [
             "若出現無聲或秒切，點擊「重新檢測」或下方「一鍵修復」處理 Anisette / DRM 權限。",
-            "If tracks stay silent or skip immediately, click \"Re-check\" or \"One-Click Fix\" below to repair Anisette / DRM permissions.",
+            "If tracks stay silent or skip immediately, click “Re-check” or “One-Click Fix” below to repair Anisette / DRM permissions.",
             "無音や即スキップが発生する場合は、「再診断」または下の「ワンクリック修復」で Anisette / DRM 権限を修復してください。",
             "무음이거나 곡이 즉시 넘어가면 ‘다시 검사’ 또는 아래 ‘원클릭 복구’로 Anisette / DRM 권한을 복구하세요."
         ]),
@@ -1939,7 +1939,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ]),
         ("当前系统未安装 OGG/Vorbis 解码器（可在 Microsoft Store 安装「Web 媒体扩展」），无法播放此 .ogg 文件", [
             "目前系統未安裝 OGG/Vorbis 解碼器（可在 Microsoft Store 安裝「Web 媒體延伸模組」），無法播放此 .ogg 檔案",
-            "OGG/Vorbis decoder is not installed on this system (install \"Web Media Extensions\" from Microsoft Store) - unable to play this .ogg file",
+            "OGG/Vorbis decoder is not installed on this system (install “Web Media Extensions” from Microsoft Store), so this .ogg file can't be played",
             "このシステムには OGG/Vorbis デコーダーがインストールされていません（Microsoft Store で「Web メディア拡張機能」をインストールしてください）。この .ogg ファイルを再生できません",
             "이 시스템에 OGG/Vorbis 디코더가 설치되어 있지 않아 이 .ogg 파일을 재생할 수 없습니다 (Microsoft Store에서 ‘웹 미디어 확장’을 설치하세요)"
         ]),
@@ -2896,9 +2896,9 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ]),
         ("当前步骤", [
             "目前步驟",
-            "Current Step",
-            "現在のステップ",
-            "현재 단계"
+            "Step",
+            "ステップ",
+            "단계"
         ]),
         ("已连接 Spotify 账号", [
             "已連線 Spotify 帳號",
@@ -3200,9 +3200,9 @@ fn translate_ui_text_inner<'a>(input: &'a str, lang: ResolvedLang) -> Cow<'a, st
     {
         return Cow::Owned(match lang {
             ResolvedLang::ZhTw => format!("已從收藏夾「{name}」移除"),
-            ResolvedLang::En => format!("Removed from \"{name}\""),
+            ResolvedLang::En => format!("Removed from “{name}”"),
             ResolvedLang::Ja => format!("フォルダ「{name}」から削除しました"),
-            ResolvedLang::Ko => format!("\"{name}\" 폴더에서 제거했습니다"),
+            ResolvedLang::Ko => format!("‘{name}’ 폴더에서 제거했습니다"),
             ResolvedLang::ZhCn => input.to_string(),
         });
     }
@@ -3212,9 +3212,9 @@ fn translate_ui_text_inner<'a>(input: &'a str, lang: ResolvedLang) -> Cow<'a, st
     {
         return Cow::Owned(match lang {
             ResolvedLang::ZhTw => format!("已加入收藏夾「{name}」"),
-            ResolvedLang::En => format!("Added to \"{name}\""),
+            ResolvedLang::En => format!("Added to “{name}”"),
             ResolvedLang::Ja => format!("フォルダ「{name}」に追加しました"),
-            ResolvedLang::Ko => format!("\"{name}\" 폴더에 추가했습니다"),
+            ResolvedLang::Ko => format!("‘{name}’ 폴더에 추가했습니다"),
             ResolvedLang::ZhCn => input.to_string(),
         });
     }
@@ -3599,9 +3599,9 @@ fn translate_ui_text_inner<'a>(input: &'a str, lang: ResolvedLang) -> Cow<'a, st
             let num = tail.trim_end_matches(" 首歌曲");
             return Cow::Owned(match lang {
                 ResolvedLang::ZhTw => format!("來源歌單：「{title}」 · 共 {num} 首歌曲"),
-                ResolvedLang::En => format!("Source: \"{title}\" · {num} tracks"),
+                ResolvedLang::En => format!("Source: “{title}” · {num} tracks"),
                 ResolvedLang::Ja => format!("元プレイリスト：「{title}」・全 {num} 曲"),
-                ResolvedLang::Ko => format!("원본: \"{title}\" · 총 {num}곡"),
+                ResolvedLang::Ko => format!("원본: ‘{title}’ · 총 {num}곡"),
                 ResolvedLang::ZhCn => input.to_string(),
             });
         }
@@ -4748,7 +4748,7 @@ mod tests {
             (
                 "当前系统未安装 OGG/Vorbis 解码器（可在 Microsoft Store 安装「Web 媒体扩展」），无法播放此 .ogg 文件",
                 "目前系統未安裝 OGG/Vorbis 解碼器（可在 Microsoft Store 安裝「Web 媒體延伸模組」），無法播放此 .ogg 檔案",
-                "OGG/Vorbis decoder is not installed on this system (install \"Web Media Extensions\" from Microsoft Store) - unable to play this .ogg file",
+                "OGG/Vorbis decoder is not installed on this system (install “Web Media Extensions” from Microsoft Store), so this .ogg file can't be played",
                 "このシステムには OGG/Vorbis デコーダーがインストールされていません（Microsoft Store で「Web メディア拡張機能」をインストールしてください）。この .ogg ファイルを再生できません",
                 "이 시스템에 OGG/Vorbis 디코더가 설치되어 있지 않아 이 .ogg 파일을 재생할 수 없습니다 (Microsoft Store에서 ‘웹 미디어 확장’을 설치하세요)",
             ),

@@ -803,7 +803,7 @@ impl AppUi {
             );
         }
         r.draw_text(
-            self.comments_modal.platform.short_label(),
+            &crate::i18n::ui_label(self.comments_modal.platform.short_label()),
             RectF::new(pill.x + 14.0, pill.y, pill.w - 44.0, pill.h),
             14.0,
             500,
@@ -917,7 +917,7 @@ impl AppUi {
                 r.fill_menu_row(row, pill_col);
             }
             r.draw_text(
-                p.short_label(),
+                &crate::i18n::ui_label(p.short_label()),
                 RectF::new(row.x + 30.0, row.y, row.w - 40.0, row.h),
                 14.0,
                 500,
