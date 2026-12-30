@@ -646,7 +646,8 @@ impl AppUi {
         rect.bottom()
     }
 
-    /// Clickable column titles above a playlist. Returns the top of the first row.
+    /// Clickable column titles above a list of songs. Returns the top of the first row.
+    #[allow(clippy::too_many_arguments)]
     pub(in crate::app_ui) fn draw_sort_header(
         &mut self,
         r: &mut D2DRenderer,
@@ -654,9 +655,10 @@ impl AppUi {
         y: f32,
         w: f32,
         cols: &TrackRowColumns,
+        mode: DetailSortMode,
+        on_click: fn(DetailSortField) -> UiAction,
     ) -> f32 {
         let lang = i18n::active_resolved_language();
-        let mode = self.detail_sort_mode;
         let (mx, my) = self.mouse_pos;
         let columns = [
             (DetailSortField::Title, Some((cols.title_x, cols.title_right - cols.title_x))),
@@ -688,7 +690,7 @@ impl AppUi {
             }
             self.hit_regions.push(HitRegion {
                 rect: hit,
-                action: UiAction::CycleDetailSort(field),
+                action: on_click(field),
             });
         }
         let bottom = y + SORT_HEADER_H;

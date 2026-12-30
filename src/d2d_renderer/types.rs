@@ -1480,6 +1480,8 @@ pub enum SfIcon {
     LyricsBubble,
     QueueList,
     MoreDots,
+    /// Lines that get shorter: the order of a list.
+    Sort,
     Plus,
     Check,
     Gear,

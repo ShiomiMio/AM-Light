@@ -203,49 +203,6 @@ fn pending_badge_colors() -> (Color, Color) {
 }
 
 impl AppUi {
-    /// Row for lists that have no style of their own (all songs, the playlist change animation).
-    #[allow(clippy::too_many_arguments)]
-    pub(in crate::app_ui) fn render_track_row_visuals(
-        r: &mut D2DRenderer,
-        x0: f32,
-        ry: f32,
-        w: f32,
-        track_num: usize,
-        tr: &AgentTrackInput,
-        is_cur: bool,
-        is_row_loading: bool,
-        is_playing_now: bool,
-        hov_t: f32,
-        bars5: [f32; 5],
-        show_source_badge: bool,
-        reserve_upload_col: bool,
-        show_quick_download: bool,
-        upload_hov_t: f32,
-        dots_hov_t: f32,
-        mouse_down: bool,
-        mouse_pos: (f32, f32),
-        glass_off: bool,
-    ) {
-        let paint = TrackRowPaint {
-            style: TrackRowStyle { has_albums: true, ..Default::default() },
-            is_cur,
-            is_loading: is_row_loading,
-            is_playing: is_playing_now,
-            hov_t,
-            bars: bars5,
-            show_source_badge,
-            reserve_button: reserve_upload_col,
-            show_download: show_quick_download,
-            button_hov_t: upload_hov_t,
-            dots_hov_t,
-            link: None,
-            mouse_down,
-            mouse_pos,
-            glass_off,
-        };
-        Self::paint_track_row(r, x0, ry, w, track_num, tr, &paint);
-    }
-
     pub(in crate::app_ui) fn paint_track_row(
         r: &mut D2DRenderer,
         x0: f32,

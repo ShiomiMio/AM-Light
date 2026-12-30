@@ -138,7 +138,7 @@ pub(in crate::app_ui) fn icon(action: &UiAction) -> Option<SfIcon> {
         }
         UiAction::RematchLocalTrackLyrics(_) => SfIcon::LyricsBubble,
         UiAction::WriteLocalTrackTags(_) => SfIcon::MusicNote,
-        UiAction::ToggleContextSortSubmenu => SfIcon::AlignLeft,
+        UiAction::ToggleContextSortSubmenu => SfIcon::Sort,
         UiAction::GoToArtistExact(_) | UiAction::ToggleContextArtistSubmenu => SfIcon::Mic,
         UiAction::GoToAlbumByName { .. } => SfIcon::Albums,
         UiAction::RevealLocalTrackInExplorer(_) => SfIcon::Folder,

@@ -267,6 +267,8 @@ mod fetch;
 mod helpers;
 mod input;
 mod key_focus;
+mod library_view;
+use library_view::*;
 mod lifecycle;
 mod live_tick;
 mod menu_nav;
@@ -620,6 +622,8 @@ pub struct AppUi {
     pub local_filter_query: String,
     pub local_filter_focused: bool,
     pub local_filter_rect: RectF,
+    pub(in crate::app_ui) lib_filter: LibraryFilter,
+    pub(in crate::app_ui) last_library_sort_btn: RectF,
     pub local_music_subtab: LocalMusicSubTab,
     pub local_selected_artist_key: Option<String>,
     pub local_selected_album_key: Option<String>,
@@ -724,6 +728,7 @@ pub struct AppUi {
     cached_queue_tracks: std::sync::Arc<[AgentTrackInput]>,
     // Zero-clone tracklist & precomputed lowercase local-search caches (O(1) Arc clone per frame!)
     cached_lib_songs_hybrid: std::cell::RefCell<CachedLibSongsHybrid>,
+    cached_library_view: std::cell::RefCell<LibraryViewCache>,
     cached_detail_tracks_hybrid: std::cell::RefCell<CachedDetailTracksHybrid>,
     cached_detail_tracks_sorted: std::cell::RefCell<CachedDetailTracksSorted>,
     cached_local_search: std::cell::RefCell<LocalSearchCache>,

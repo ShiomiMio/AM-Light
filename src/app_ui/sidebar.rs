@@ -435,6 +435,11 @@ impl AppUi {
                     }
                 }
             }
+            ContextMenuTarget::LibrarySort => {
+                if self.library_page().is_some() && self.last_library_sort_btn.w > 4.0 {
+                    return self.last_library_sort_btn;
+                }
+            }
             ContextMenuTarget::MinimalNowPlaying => {}
         }
         cm.anchor
@@ -619,7 +624,7 @@ impl AppUi {
                 self.settings.am_exclusive_enabled.hash(&mut h);
                 self.settings.local_bitperfect_enabled.hash(&mut h);
             }
-            _ => {}
+            _ => self.hash_library_view(&mut h),
         }
         Some(h.finish())
     }

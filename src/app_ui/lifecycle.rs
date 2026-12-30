@@ -485,6 +485,8 @@ impl AppUi {
             local_filter_query: String::new(),
             local_filter_focused: false,
             local_filter_rect: RectF::default(),
+            lib_filter: LibraryFilter::default(),
+            last_library_sort_btn: RectF::default(),
             local_music_subtab: LocalMusicSubTab::Songs,
             local_selected_artist_key: None,
             local_selected_album_key: None,
@@ -562,6 +564,7 @@ impl AppUi {
             cached_queue_sig: (u8::MAX, 0, 0, 0, 0, false, 0, 0),
             cached_queue_tracks: std::sync::Arc::from(Vec::<AgentTrackInput>::new()),
             cached_lib_songs_hybrid: std::cell::RefCell::new(CachedLibSongsHybrid::default()),
+            cached_library_view: std::cell::RefCell::new(LibraryViewCache::default()),
             cached_detail_tracks_hybrid: std::cell::RefCell::new(CachedDetailTracksHybrid::default()),
             cached_detail_tracks_sorted: std::cell::RefCell::new(CachedDetailTracksSorted::default()),
             cached_local_search: std::cell::RefCell::new(LocalSearchCache::default()),
@@ -3458,6 +3461,7 @@ impl AppUi {
             }
             _ => {}
         }
+        self.hash_library_view(&mut rh);
         self.detail_loading.hash(&mut rh);
         self.search_loading.hash(&mut rh);
         top_bar_solid_bg_active.hash(&mut rh);

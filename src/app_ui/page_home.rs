@@ -2611,10 +2611,22 @@ impl AppUi {
         if self.is_bili_video_mode() {
             return self.draw_bili_media_card_grid_16x9(r, x0, y, w, items);
         }
-        let gap = 18.0;
-        let cols = ((w + gap) / 184.0).floor().clamp(2.0, 7.0) as usize;
-        let card_w = (w - gap * ((cols - 1) as f32)) / (cols as f32);
-        let card_h = card_w + 48.0;
+        self.draw_square_card_grid(r, x0, y, w, items, None)
+    }
+
+    /// Square covers, or circles for artists, in rows. `order` picks and orders the items shown.
+    pub(in crate::app_ui) fn draw_square_card_grid(
+        &mut self,
+        r: &mut D2DRenderer,
+        x0: f32,
+        y: f32,
+        w: f32,
+        items: &[MediaCardItem],
+        order: Option<&[usize]>,
+    ) -> f32 {
+        let count = order.map_or(items.len(), <[usize]>::len);
+        let item_at = |i: usize| &items[order.map_or(i, |o| o[i])];
+        let (cols, gap, card_w, card_h, row_pitch) = card_grid_metrics(w);
         let win_h = r.logical_height();
         let pre_top = if self.scroll_vel_y < -40.0 {
             -(560.0 + self.scroll_vel_y.abs() * 0.65).min(2200.0)
@@ -2627,16 +2639,16 @@ impl AppUi {
             win_h + 560.0
         };
 
-        let row_pitch = card_h + 14.0;
-        let total_rows = items.len().div_ceil(cols);
+        let total_rows = count.div_ceil(cols);
         let row_at = |edge: f32| ((edge - y) / row_pitch).clamp(0.0, total_rows as f32);
-        let start_i = (row_at(pre_top).floor() as usize * cols).min(items.len());
-        let end_i = (row_at(pre_bot).ceil() as usize * cols).clamp(start_i, items.len());
+        let start_i = (row_at(pre_top).floor() as usize * cols).min(count);
+        let end_i = (row_at(pre_bot).ceil() as usize * cols).clamp(start_i, count);
         let page = self.shelf_page(r, x0, w, false, false);
 
         // Pass 1 (Visible-First Scheduling): enqueue and render ALL visible viewport cards FIRST
         // so offscreen lookahead cards NEVER starve visible covers in WIC decode or GPU upload queues!
-        for (i, item) in items.iter().enumerate().take(end_i).skip(start_i) {
+        for i in start_i..end_i {
+            let item = item_at(i);
             let rect = RectF::new(
                 x0 + (i % cols) as f32 * (card_w + gap),
                 y + (i / cols) as f32 * row_pitch,
@@ -2680,7 +2692,8 @@ impl AppUi {
 
         // Pass 2 (Directional Offscreen Lookahead): schedule offscreen cards AFTER all visible
         // viewport cards have been enqueued, with lower (`visible_priority = false`) upload priority.
-        for (i, item) in items.iter().enumerate().take(end_i).skip(start_i) {
+        for i in start_i..end_i {
+            let item = item_at(i);
             let cy = y + (i / cols) as f32 * row_pitch;
             if cy + card_h >= 0.0 && cy <= win_h {
                 continue;
