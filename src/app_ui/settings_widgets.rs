@@ -133,6 +133,8 @@ pub(in crate::app_ui) struct SettingsControls {
     /// Where the button went down, while it is held.
     pub press_at: Option<(f32, f32)>,
     pub switch_drag: Option<SwitchDrag>,
+    /// How far the page is from its place while it moves in or out.
+    pub page_offset: (f32, f32),
 }
 
 /// Whether something `h` high at `y` is close enough to the visible part of a page to be drawn.
@@ -427,9 +429,10 @@ impl AppUi {
 
     /// Identifies a control on a scrolled page for its hover and press animations.
     pub(in crate::app_ui) fn settings_place_key(&self, ns: &str, id: &str, rect: RectF) -> u64 {
+        let (dx, dy) = self.settings_controls.page_offset;
         fnv1a_hover_key(ns, id)
-            ^ (((rect.x.round() as i32 as u64) & 0xFFFF) << 16)
-            ^ (((rect.y + self.scroll_y).round() as i32 as u64) & 0xFFFF)
+            ^ ((((rect.x - dx).round() as i32 as u64) & 0xFFFF) << 16)
+            ^ (((rect.y - dy + self.scroll_y).round() as i32 as u64) & 0xFFFF)
     }
 
     /// Highlight of a row that is one large control. Returns how far it is lit by the pointer.
