@@ -111,6 +111,8 @@ pub struct ContextMenuState {
     pub last_floating_submenu: u8,
     pub lyrics_source_expanded: bool,
     pub from_lyrics: bool,
+    /// The row of the queue it was opened on.
+    pub queue_row: Option<usize>,
     pub scroll_y: f32,
     pub max_scroll_y: f32,
     pub menu_rect: RectF,
@@ -143,6 +145,7 @@ impl ContextMenuState {
             last_floating_submenu: 0,
             lyrics_source_expanded: false,
             from_lyrics,
+            queue_row: None,
             scroll_y: 0.0,
             max_scroll_y: 0.0,
             menu_rect: RectF::default(),
@@ -2183,6 +2186,7 @@ pub enum UiAction {
     },
     CloseContextMenu,
     PlayNextTrack(AgentTrackInput),
+    PlayLastTrack(AgentTrackInput),
     QueueNextContainer {
         kind: String,
         id: String,

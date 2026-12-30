@@ -3,13 +3,14 @@
 
 use super::*;
 
-const ALL_ICONS: [SfIcon; 71] = {
+const ALL_ICONS: [SfIcon; 74] = {
     use SfIcon::*;
     [
         House, Grid, Radio, Visualizer, Clock, Mic, Albums, MusicNote, PersonSquare,
         DownloadCircle, PlaylistGrid, Star, Search, ChevronLeft, ChevronRight, ChevronUp,
         ChevronDown, SidebarLeft, Play, Pause, Prev, Next, Shuffle, Repeat, RepeatOne, Translate,
-        LyricsBubble, QueueList, MoreDots, Plus, Check, Gear, Speaker, Folder, Trash, Refresh,
+        LyricsBubble, QueueList, QueueNext, QueueLast, Sort, MoreDots, Plus, Check, Gear, Speaker,
+        Folder, Trash, Refresh,
         Sparkles, WinMinimize, WinMaximize, WinRestore, WinClose, FullscreenEnter, FullscreenExit,
         MinimalMode, ExpandWindow, NetEaseCloud, UploadCloud, ListenTogetherPeople, Heartbeat,
         Comment, ThumbUp, ThumbUpFilled, Sun, Moon, SparklesOutline, Monitor, Layers, SquareBox,

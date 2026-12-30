@@ -2065,6 +2065,7 @@ pub(in crate::app_ui) fn ui_action_label(act: &UiAction) -> &'static str {
         UiAction::CompactTabPress { .. } => "CompactTabPress",
         UiAction::StartNetEaseHeartbeatMode { .. } => "StartNetEaseHeartbeatMode",
         UiAction::PlayNextTrack(_) => "PlayNextTrack",
+        UiAction::PlayLastTrack(_) => "PlayLastTrack",
         UiAction::QueueNextContainer { .. } => "QueueNextContainer",
         UiAction::QueueNextContainerTracks { .. } => "QueueNextContainerTracks",
         UiAction::AddTrackToPlaylist { .. } => "AddTrackToPlaylist",

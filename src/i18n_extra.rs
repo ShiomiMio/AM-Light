@@ -956,7 +956,6 @@ static ROWS: &[Row] = &[
     ("关闭自动检查", ["關閉自動檢查", "Turn Off Auto-Check", "自動確認をオフ", "자동 확인 끄기"]),
     ("兼容模式", ["相容模式", "Compatibility Mode", "互換モード", "호환 모드"]),
     ("删除播放列表", ["刪除播放列表", "Delete Playlist", "プレイリストを削除", "플레이리스트 삭제"]),
-    ("删除播放列表…", ["刪除播放列表…", "Delete Playlist…", "プレイリストを削除…", "플레이리스트 삭제…"]),
     ("新建播放列表", ["新增播放列表", "New Playlist", "新規プレイリスト", "새 플레이리스트"]),
     ("新建播放列表…", ["新增播放列表…", "New Playlist…", "新規プレイリスト…", "새 플레이리스트…"]),
     ("+ 新建播放列表…", ["+ 新增播放列表…", "+ New Playlist…", "+ 新規プレイリスト…", "+ 새 플레이리스트…"]),
@@ -2846,6 +2845,13 @@ static ROWS: &[Row] = &[
     ("锁词", ["鎖詞", "Lock", "固定", "잠금"]),
     ("迷你", ["迷你", "Mini", "ミニ", "미니"]),
     ("全屏词", ["全螢幕詞", "Lyrics", "全画面", "전체 가사"]),
+    // --- Menus (context_menu.rs, menu_nav.rs) ---
+    ("歌词设置…", ["歌詞設定…", "Lyrics Settings…", "歌詞設定…", "가사 설정…"]),
+    ("最后播放", ["最後播放", "Play Last", "最後に再生", "마지막에 재생"]),
+    ("将在最后播放《{}》", ["將在最後播放《{}》", "“{}” will play last", "「{}」を最後に再生します", "‘{}’이(가) 마지막에 재생됩니다"]),
+    ("导出曲目列表…", ["匯出曲目清單…", "Export Track List…", "曲目リストを書き出す…", "곡 목록 내보내기…"]),
+    ("删除播放列表？", ["刪除播放列表？", "Delete Playlist?", "プレイリストを削除しますか？", "플레이리스트를 삭제할까요?"]),
+    ("删除后无法恢复，Apple Music 中的歌曲不受影响。", ["刪除後無法復原，Apple Music 中的歌曲不受影響。", "This can't be undone. The songs in Apple Music are not affected.", "この操作は取り消せません。Apple Music の曲には影響しません。", "이 작업은 취소할 수 없습니다. Apple Music의 노래에는 영향을 주지 않습니다."]),
     // type: texts that had no translation (tray menu, NetEase home cards and messages), and the
     // catch-all for technical errors: their Chinese subject stays in the log.
     ("打开 AM Light", ["開啟 AM Light", "Open AM Light", "AM Light を開く", "AM Light 열기"]),
@@ -2904,6 +2910,7 @@ static LABEL_ROWS: &[Row] = &[
     ("翻译与发音", ["翻譯與發音", "Translation and Pronunciation", "翻訳と発音", "번역 및 발음"]),
     ("从待播清单中移除", ["從待播清單中移除", "Remove from Up Next", "再生キューから削除", "재생 대기열에서 제거"]),
     ("关闭视频", ["關閉影片", "Close Video", "動画を閉じる", "동영상 닫기"]),
+    ("关闭评论", ["關閉評論", "Close Comments", "コメントを閉じる", "댓글 닫기"]),
     ("显示弹幕", ["顯示彈幕", "Show Danmaku", "弾幕を表示", "탄막 보기"]),
     ("隐藏弹幕", ["隱藏彈幕", "Hide Danmaku", "弾幕を非表示", "탄막 숨기기"]),
     ("打开视频", ["開啟影片", "Open Video", "動画を開く", "동영상 열기"]),

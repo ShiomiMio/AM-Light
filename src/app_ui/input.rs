@@ -299,6 +299,7 @@ impl AppUi {
             return;
         }
         if self.show_queue_popover
+            && self.context_menu.is_none()
             && self.queue_popover_rect.w > 0.0
             && self
                 .queue_popover_rect
@@ -997,7 +998,7 @@ impl AppUi {
             && !self.comments_modal.open
             && !self.bili_video_stage.open
         {
-            self.update_cascading_submenu_hover(x, y);
+            self.hover_menu(x, y);
         }
 
         let was_in_banner = self.banner_hovered;
@@ -2657,42 +2658,88 @@ impl AppUi {
             }
             return true;
         }
-        if let Some(menu) = self.context_menu.take() {
-            // Like the system's own menus: a right-click on something else opens its menu there.
-            let beneath = self
-                .hit_regions
-                .iter()
-                .position(|hr| matches!(hr.action, UiAction::CloseContextMenu));
-            if menu.menu_rect.contains(x, y) || menu.submenu_rect.contains(x, y) {
-                return true;
-            }
+        if self.menu_is_at(x, y) {
+            return true;
+        }
+        // Like the system's own menus: a right-click on something else opens its menu there.
+        let had_menu = self.has_open_menu();
+        if had_menu {
+            let beneath = self.hit_regions.iter().position(|hr| {
+                matches!(
+                    hr.action,
+                    UiAction::CloseContextMenu
+                        | UiAction::CloseOutputDevicePopover
+                        | UiAction::CloseSidebarFooterPopover
+                        | UiAction::CloseLocalMoreMenu
+                        | UiAction::LocalBatchClosePlaylistMenu
+                )
+            });
             if let Some(at) = beneath {
                 self.hit_regions.truncate(at);
             }
-            if self.open_context_menu_at(x, y) {
-                self.context_menu_open_spring.snap(0.0);
-                self.context_menu_anim_t = 0.0;
-                Self::trigger_open_spring(
-                    &mut self.context_menu_open_spring,
-                    self.settings.reduce_motion,
-                );
+            self.close_menus();
+        }
+        let had_queue = self.show_queue_popover;
+        let in_queue = had_queue && self.queue_popover_rect.contains(x, y);
+        self.show_queue_popover = in_queue;
+        let queue_row = self.hit_regions.iter().rev().find_map(|hr| match hr.action {
+            UiAction::JumpQueueIndex(row) if in_queue && hr.rect.contains(x, y) => Some(row),
+            _ => None,
+        });
+        if self.open_context_menu_at(x, y) {
+            // The queue stays: its menu may be used on one song after another.
+            self.show_queue_popover = in_queue;
+            if let Some(cm) = &mut self.context_menu {
+                cm.queue_row = queue_row;
             }
+            self.context_menu_open_spring.snap(0.0);
+            self.context_menu_anim_t = 0.0;
+            Self::trigger_open_spring(
+                &mut self.context_menu_open_spring,
+                self.settings.reduce_motion,
+            );
             return true;
         }
-        self.open_context_menu_at(x, y)
+        had_menu || had_queue
+    }
+
+    fn has_open_menu(&self) -> bool {
+        self.context_menu.is_some()
+            || self.show_more_popover
+            || self.show_output_device_popover
+            || self.show_sidebar_footer_popover
+            || self.local_more_menu_open
+            || self.local_batch.playlist_menu_open
+    }
+
+    /// Whether an open menu covers this point. A menu has no menu of its own.
+    fn menu_is_at(&self, x: f32, y: f32) -> bool {
+        let context = self.context_menu.as_ref();
+        let more_submenu = self.show_more_popover && self.more_popover_artist_submenu_open;
+        [
+            (context.is_some(), context.map_or(RectF::default(), |cm| cm.menu_rect)),
+            (
+                context.is_some_and(ContextMenuState::has_floating_submenu),
+                context.map_or(RectF::default(), |cm| cm.submenu_rect),
+            ),
+            (self.show_more_popover, self.more_popover_rect),
+            (more_submenu, self.more_popover_submenu_rect),
+            (self.show_output_device_popover, self.output_device_popover_rect),
+            (self.show_sidebar_footer_popover, self.sidebar_footer_popover_rect),
+            (self.local_more_menu_open, self.local_more_menu_rect),
+            (self.local_batch.playlist_menu_open, self.local_batch.playlist_menu_rect),
+        ]
+        .into_iter()
+        .any(|(open, rect)| open && rect.contains(x, y))
     }
 
     fn open_context_menu_at(&mut self, x: f32, y: f32) -> bool {
         if self.show_lyrics_overlay
             || self.show_settings_overlay
             || self.bili_video_stage.open
-            || self.show_queue_popover
-            || self.show_more_popover
-            || self.show_output_device_popover
-            || self.show_sidebar_footer_popover
-            || self.local_more_menu_open
-            || self.local_batch.playlist_menu_open
-            || (self.route == PageRoute::LocalMusic && self.local_batch.active)
+            || (self.route == PageRoute::LocalMusic
+                && self.local_batch.active
+                && !self.show_queue_popover)
         {
             return false;
         }
@@ -2761,11 +2808,15 @@ impl AppUi {
                 // Buttons that sit on a row or card: use the item beneath them.
                 UiAction::PlayContainer { .. }
                 | UiAction::TogglePlayPause
+                | UiAction::RemoveQueueIndex(_)
                 | UiAction::GoToArtistByName(_)
                 | UiAction::GoToArtistExact(_)
                 | UiAction::OpenArtistMenu { .. }
                 | UiAction::GoToAlbumByName { .. }
                 | UiAction::OpenArtistPicker { .. } => continue,
+                UiAction::JumpQueueIndex(index) => {
+                    self.cached_queue_tracks.get(*index).cloned().map(track_menu)
+                }
                 UiAction::OpenTrackContextMenu { track, .. }
                 | UiAction::ImportTrackToAmLibrary { track, .. }
                 | UiAction::DownloadTrack(track)

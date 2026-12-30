@@ -936,7 +936,10 @@ impl AppUi {
                     }
                 }
             }
-            UiAction::RemoveQueueIndex(idx) => self.remove_queue_row(idx),
+            UiAction::RemoveQueueIndex(idx) => {
+                self.context_menu = None;
+                self.remove_queue_row(idx);
+            }
             UiAction::ClearUpcomingQueue => self.clear_upcoming_queue(),
             UiAction::RefreshCurrentView => {
                 self.failed_art.clear();
@@ -5068,6 +5071,10 @@ impl AppUi {
                     self.play_next_changed();
                     self.set_banner(format!("将在下一首播放《{tname}》"), false);
                 }
+            }
+            UiAction::PlayLastTrack(track) => {
+                self.context_menu = None;
+                self.play_last(track);
             }
             UiAction::QueueNextContainerTracks { title, tracks } => {
                 self.context_menu = None;
