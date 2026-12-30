@@ -236,11 +236,11 @@ impl AppUi {
             *kept = sort;
             self.save_settings();
             self.reveal_local_rows();
-            self.scroll_page_to_top();
+            self.jump_page_to_top();
         }
     }
 
-    fn scroll_page_to_top(&mut self) {
+    fn jump_page_to_top(&mut self) {
         self.scroll_y = 0.0;
         self.scroll_target_y = 0.0;
         self.scroll_vel_y = 0.0;
@@ -275,7 +275,7 @@ impl AppUi {
     /// Shows the page for a changed filter text.
     pub(in crate::app_ui) fn page_filter_changed(&mut self) {
         if self.library_page().is_some() {
-            self.scroll_page_to_top();
+            self.jump_page_to_top();
         } else {
             self.local_lib_rev = self.local_lib_rev.wrapping_add(1);
         }

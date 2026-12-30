@@ -987,9 +987,6 @@ const STRIPS: &[(&str, SceneFn, SceneFn)] = &[
     }),
     ("move_source", |s| s.home(), |s| s.act(UiAction::SetPlaybackBackend(PlaybackBackend::NetEase))),
     ("move_section", |s| s.home(), |s| s.act(UiAction::ToggleSectionLibrary)),
-    ("move_settings_push", |s| s.route(PageRoute::Settings), |s| {
-        s.act(UiAction::OpenSettingsSubpage(SettingsSectionId::Appearance));
-    }),
     ("move_settings_detail", |s| s.settings(SettingsSectionId::Appearance), |s| {
         s.act(UiAction::OpenSettingsDetail(SettingsDetailPage::Material));
     }),

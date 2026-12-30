@@ -2983,7 +2983,7 @@ impl AppUi {
         };
         if self.route == PageRoute::Radio && cards.is_empty() && self.is_showing_loading_skeleton() {
             // Shelves are what comes next, under the heading they have.
-            let y = Self::draw_shelf_page_heading(r, x0, y, w, heading);
+            let y = self.draw_shelf_page_heading(r, x0, y, w, heading);
             return self.draw_shelves_skeleton(r, x0, y, w);
         }
         let head_w = if show_pl_refresh {
