@@ -1898,8 +1898,20 @@ impl Default for VisualizerState {
 
 pub const INSPECTOR_HEADER_FONT_SIZE: f32 = 11.0;
 
+/// Widths of the buttons on the card of the measured quality: automatic, freeze, measure again.
+fn inspector_button_widths() -> [f32; 3] {
+    use crate::i18n::ResolvedLang;
+    match crate::i18n::active_resolved_language() {
+        ResolvedLang::ZhCn | ResolvedLang::ZhTw => [56.0, 40.0, 40.0],
+        ResolvedLang::En => [74.0, 50.0, 46.0],
+        ResolvedLang::Ja => [82.0, 60.0, 58.0],
+        ResolvedLang::Ko => [78.0, 44.0, 50.0],
+    }
+}
+
 pub fn inspector_detected_header_avail_w(det_card_w: f32) -> f32 {
-    (det_card_w - 154.0 - 14.0 - 6.0).max(56.0)
+    let buttons = inspector_button_widths().iter().sum::<f32>() + 18.0;
+    (det_card_w - buttons - 14.0 - 6.0).max(56.0)
 }
 
 pub fn format_inspector_detected_header(
@@ -4860,9 +4872,10 @@ impl VisualizerState {
         let det_card = RectF::new(exp_card.right() + gap, body.y, half_w, top_cards_h);
         r.fill_rounded_rect(det_card, VIZ_CARD_RADIUS, Theme::BG_ELEVATED);
 
-        let rst_btn = RectF::new(det_card.right() - 52.0, det_card.y + 7.0, 40.0, 24.0);
-        let frz_btn = RectF::new(rst_btn.x - 43.0, det_card.y + 7.0, 40.0, 24.0);
-        let auto_btn = RectF::new(frz_btn.x - 59.0, det_card.y + 7.0, 56.0, 24.0);
+        let [auto_w, frz_w, rst_w] = inspector_button_widths();
+        let rst_btn = RectF::new(det_card.right() - 12.0 - rst_w, det_card.y + 7.0, rst_w, 24.0);
+        let frz_btn = RectF::new(rst_btn.x - 3.0 - frz_w, det_card.y + 7.0, frz_w, 24.0);
+        let auto_btn = RectF::new(frz_btn.x - 3.0 - auto_w, det_card.y + 7.0, auto_w, 24.0);
 
         let hdr_avail_w = inspector_detected_header_avail_w(det_card.w);
         let status_hdr =
@@ -5499,14 +5512,18 @@ impl VisualizerState {
         panel: RectF,
         snap: &LiveVisualizerSnapshot,
     ) {
-        draw_viz_card(r, panel, "频谱与示波", panel.w - 150.0);
+        let peak = snap.peak_db_l.max(snap.peak_db_r);
+        // The card is narrow in a small window: then the range is left out.
+        let (value, value_w) = if panel.w >= 350.0 {
+            let range = snap.dynamic_range_db;
+            (format!("峰值 {peak:.1} · 动态范围 {range:.1} dB"), (panel.w - 160.0).min(240.0))
+        } else {
+            (format!("峰值 {peak:.1} dB"), 100.0)
+        };
+        draw_viz_card(r, panel, "频谱与示波", panel.w - value_w - 28.0);
         r.draw_mono_text(
-            &format!(
-                "峰值 {:.1} · 动态范围 {:.1} dB",
-                snap.peak_db_l.max(snap.peak_db_r),
-                snap.dynamic_range_db
-            ),
-            RectF::new(panel.right() - 150.0, panel.y + 7.0, 136.0, 20.0),
+            &value,
+            RectF::new(panel.right() - 14.0 - value_w, panel.y + 7.0, value_w, 20.0),
             10.5,
             500,
             Theme::TEXT_MUTED,

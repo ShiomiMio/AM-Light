@@ -163,6 +163,15 @@ impl LyricsControlFx {
         }
     }
 
+    /// The red of the button that closes the window, as on every window of the system.
+    pub(super) fn draw_close_plate(&self, r: &D2DRenderer, rect: RectF, alpha: f32) {
+        let hov = self.hover(LyricsControl::WinClose);
+        if hov > 0.004 {
+            let red = (0.80 * hov + 0.12 * self.press(LyricsControl::WinClose)) * alpha;
+            r.fill_rounded_rect(rect, rect.h * 0.5, Color::rgba(232, 17, 35, red));
+        }
+    }
+
     pub(super) fn is_moving(&self) -> bool {
         !self.playing.is_settled_norm()
             || self.states.iter().any(|s| {
@@ -784,12 +793,10 @@ impl LyricsViewState {
     ) -> Color {
         let hov = self.controls.hover(control);
         let held = self.controls.press(control);
-        if hov > 0.004 {
-            let plate = if control == LyricsControl::WinClose {
-                Color::rgba(232, 17, 35, 0.80 * hov + 0.12 * held)
-            } else {
-                Color::rgba(255, 255, 255, 0.14 * hov + 0.16 * held)
-            };
+        if control == LyricsControl::WinClose {
+            self.controls.draw_close_plate(r, rect, 1.0);
+        } else if hov > 0.004 {
+            let plate = Color::rgba(255, 255, 255, 0.14 * hov + 0.16 * held);
             r.fill_rounded_rect(rect, rect.h * 0.5, plate);
         }
         Color::rgba(255, 255, 255, 0.90 + 0.10 * hov)
