@@ -64,7 +64,7 @@ use windows::Win32::Graphics::Direct2D::{
     D2D1_INTERPOLATION_MODE_MULTI_SAMPLE_LINEAR, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
     D2D1_LAYER_OPTIONS1_NONE, D2D1_LAYER_PARAMETERS1, D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES,
     D2D1_LINE_JOIN_ROUND, D2D1_PRIMITIVE_BLEND_COPY, D2D1_PRIMITIVE_BLEND_SOURCE_OVER,
-    D2D1_PROPERTY_PRECISION, D2D1_PROPERTY_TYPE_BLOB, D2D1_PROPERTY_TYPE_BOOL,
+    D2D1_PROPERTY_PRECISION, D2D1_PROPERTY_TYPE_BOOL,
     D2D1_PROPERTY_TYPE_ENUM, D2D1_PROPERTY_TYPE_FLOAT, D2D1_PROPERTY_TYPE_MATRIX_3X2,
     D2D1_PROPERTY_TYPE_MATRIX_5X4, D2D1_PROPERTY_TYPE_VECTOR4, D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES,
     D2D1_STROKE_STYLE_PROPERTIES, D2D1_TEXT_ANTIALIAS_MODE_ALIASED,
@@ -456,12 +456,10 @@ pub struct D2DRenderer {
     pub round_stroke: windows::Win32::Graphics::Direct2D::ID2D1StrokeStyle,
     pub blur_effect: Option<ID2D1Effect>,
     pub glass_crop_effect: Option<ID2D1Effect>,
-    pub glass_vibrancy_effect: Option<ID2D1Effect>,
     glass_top_downscale_effect: Option<ID2D1Effect>,
     glass_bot_downscale_effect: Option<ID2D1Effect>,
     glass_local_downscale_effect: Option<ID2D1Effect>,
     glass_bot_blur_effect: Option<ID2D1Effect>,
-    glass_bot_vibrancy_effect: Option<ID2D1Effect>,
     glass_border_effect: Option<ID2D1Effect>,
     glass_bot_bg_scale_effect: Option<ID2D1Effect>,
     glass_bot_border_effect: Option<ID2D1Effect>,
@@ -479,8 +477,6 @@ pub struct D2DRenderer {
     pub trans_fg_blur_effect: Option<ID2D1Effect>,
     pub glow_blur_effect: Option<ID2D1Effect>,
     pub glow_inner_blur_effect: Option<ID2D1Effect>,
-    pub glow_outer_alpha_effect: Option<ID2D1Effect>,
-    pub glow_inner_alpha_effect: Option<ID2D1Effect>,
     pub mesh_blur_effect: Option<ID2D1Effect>,
     mesh_vibrancy_effect: Option<ID2D1Effect>,
     mesh_upscale_effect: Option<ID2D1Effect>,
@@ -652,7 +648,6 @@ pub struct D2DRenderer {
     sidebar_reflect_crop_effect: Option<ID2D1Effect>,
     sidebar_reflect_down_effect: Option<ID2D1Effect>,
     sidebar_reflect_blur_effect: Option<ID2D1Effect>,
-    sidebar_reflect_vibrancy_effect: Option<ID2D1Effect>,
     sidebar_reflect_mask_brush: Option<ID2D1LinearGradientBrush>,
     sidebar_reflect_cap_bmp: Option<ID2D1Bitmap1>,
     sidebar_reflect_cap_w: u32,
@@ -1045,8 +1040,6 @@ impl Drop for D2DRenderer {
                 for eff in [
                     &slot.outer_blur_effect,
                     &slot.inner_blur_effect,
-                    &slot.outer_alpha_effect,
-                    &slot.inner_alpha_effect,
                 ] {
                     if let Some(ref e) = eff {
                         e.SetInput(0, None::<&ID2D1Image>, true);
@@ -1055,8 +1048,6 @@ impl Drop for D2DRenderer {
             }
             slot.outer_blur_effect = None;
             slot.inner_blur_effect = None;
-            slot.outer_alpha_effect = None;
-            slot.inner_alpha_effect = None;
         }
         // Release all DirectWrite formats/layouts/collections referencing our in-memory font loader
         // before unregistering it from the shared DirectWrite factory!
@@ -1076,7 +1067,6 @@ impl Drop for D2DRenderer {
         self.sidebar_reflect_crop_effect = None;
         self.sidebar_reflect_down_effect = None;
         self.sidebar_reflect_blur_effect = None;
-        self.sidebar_reflect_vibrancy_effect = None;
         self.ellipsis_cache.clear();
         self.font_cache.clear();
         self.lyrics_font_fallback = None;

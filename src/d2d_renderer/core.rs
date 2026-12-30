@@ -616,9 +616,7 @@ impl D2DRenderer {
 
             let blur_effect = dc.CreateEffect(&CLSID_D2D1GaussianBlur).ok();
             let glass_crop_effect = dc.CreateEffect(&CLSID_D2D1Crop).ok();
-            let glass_vibrancy_effect = dc.CreateEffect(&CLSID_D2D1ColorMatrix).ok();
             let glass_bot_blur_effect = dc.CreateEffect(&CLSID_D2D1GaussianBlur).ok();
-            let glass_bot_vibrancy_effect = dc.CreateEffect(&CLSID_D2D1ColorMatrix).ok();
             let init_border_clamp = |eff: &ID2D1Effect| {
                 let clamp_mode = (D2D1_BORDER_EDGE_MODE_CLAMP.0 as u32).to_le_bytes();
                 let _ = eff.SetValue(
@@ -711,13 +709,9 @@ impl D2DRenderer {
             let trans_fg_blur_effect = dc.CreateEffect(&CLSID_D2D1GaussianBlur).ok();
             let glow_blur_effect = dc.CreateEffect(&CLSID_D2D1GaussianBlur).ok();
             let glow_inner_blur_effect = dc.CreateEffect(&CLSID_D2D1GaussianBlur).ok();
-            let glow_outer_alpha_effect = dc.CreateEffect(&CLSID_D2D1ColorMatrix).ok();
-            let glow_inner_alpha_effect = dc.CreateEffect(&CLSID_D2D1ColorMatrix).ok();
             let make_glow_slot = || ActiveGlowSlot {
                 outer_blur_effect: dc.CreateEffect(&CLSID_D2D1GaussianBlur).ok(),
                 inner_blur_effect: dc.CreateEffect(&CLSID_D2D1GaussianBlur).ok(),
-                outer_alpha_effect: dc.CreateEffect(&CLSID_D2D1ColorMatrix).ok(),
-                inner_alpha_effect: dc.CreateEffect(&CLSID_D2D1ColorMatrix).ok(),
                 ..ActiveGlowSlot::default()
             };
             let active_glow_slots = [make_glow_slot(), make_glow_slot()];
@@ -1174,10 +1168,6 @@ impl D2DRenderer {
                 .CreateEffect(&CLSID_D2D1GaussianBlur)
                 .ok()
                 .inspect(set_fp16_precision);
-            let sidebar_reflect_vibrancy_effect = dc
-                .CreateEffect(&CLSID_D2D1ColorMatrix)
-                .ok()
-                .inspect(set_fp16_precision);
             let sidebar_reflect_stops = [
                 D2D1_GRADIENT_STOP {
                     position: 0.00,
@@ -1281,12 +1271,10 @@ impl D2DRenderer {
                 round_stroke,
                 blur_effect,
                 glass_crop_effect,
-                glass_vibrancy_effect,
                 glass_top_downscale_effect,
                 glass_bot_downscale_effect,
                 glass_local_downscale_effect,
                 glass_bot_blur_effect,
-                glass_bot_vibrancy_effect,
                 glass_border_effect,
                 glass_bot_bg_scale_effect,
                 glass_bot_border_effect,
@@ -1304,8 +1292,6 @@ impl D2DRenderer {
                 trans_fg_blur_effect,
                 glow_blur_effect,
                 glow_inner_blur_effect,
-                glow_outer_alpha_effect,
-                glow_inner_alpha_effect,
                 mesh_blur_effect,
                 mesh_vibrancy_effect,
                 mesh_upscale_effect,
@@ -1469,7 +1455,6 @@ impl D2DRenderer {
                 sidebar_reflect_crop_effect,
                 sidebar_reflect_down_effect,
                 sidebar_reflect_blur_effect,
-                sidebar_reflect_vibrancy_effect,
                 sidebar_reflect_mask_brush,
                 sidebar_reflect_cap_bmp: None,
                 sidebar_reflect_cap_w: 0,
@@ -2480,12 +2465,10 @@ impl D2DRenderer {
             for eff in [
                 &self.blur_effect,
                 &self.glass_crop_effect,
-                &self.glass_vibrancy_effect,
                 &self.glass_top_downscale_effect,
                 &self.glass_bot_downscale_effect,
                 &self.glass_local_downscale_effect,
                 &self.glass_bot_blur_effect,
-                &self.glass_bot_vibrancy_effect,
                 &self.glass_border_effect,
                 &self.glass_bot_bg_scale_effect,
                 &self.glass_bot_border_effect,
@@ -2498,7 +2481,6 @@ impl D2DRenderer {
                 &self.sidebar_reflect_crop_effect,
                 &self.sidebar_reflect_down_effect,
                 &self.sidebar_reflect_blur_effect,
-                &self.sidebar_reflect_vibrancy_effect,
             ] {
                 if let Some(ref e) = eff {
                     e.SetInput(0, None::<&ID2D1Image>, true);
@@ -2772,8 +2754,6 @@ impl D2DRenderer {
                 &self.trans_fg_blur_effect,
                 &self.glow_blur_effect,
                 &self.glow_inner_blur_effect,
-                &self.glow_outer_alpha_effect,
-                &self.glow_inner_alpha_effect,
                 &self.mesh_blur_effect,
                 &self.mesh_vibrancy_effect,
                 &self.mesh_upscale_effect,
@@ -2792,8 +2772,6 @@ impl D2DRenderer {
                 for eff in [
                     &slot.outer_blur_effect,
                     &slot.inner_blur_effect,
-                    &slot.outer_alpha_effect,
-                    &slot.inner_alpha_effect,
                 ] {
                     if let Some(ref e) = eff {
                         e.SetInput(0, None::<&ID2D1Image>, true);

@@ -1911,8 +1911,6 @@ pub struct ActiveGlowSlot {
     pub pad_dip: f32,
     pub(in crate::d2d_renderer) outer_blur_effect: Option<ID2D1Effect>,
     pub(in crate::d2d_renderer) inner_blur_effect: Option<ID2D1Effect>,
-    pub(in crate::d2d_renderer) outer_alpha_effect: Option<ID2D1Effect>,
-    pub(in crate::d2d_renderer) inner_alpha_effect: Option<ID2D1Effect>,
 }
 
 impl Default for ActiveGlowSlot {
@@ -1927,8 +1925,6 @@ impl Default for ActiveGlowSlot {
             pad_dip: 56.0,
             outer_blur_effect: None,
             inner_blur_effect: None,
-            outer_alpha_effect: None,
-            inner_alpha_effect: None,
         }
     }
 }
