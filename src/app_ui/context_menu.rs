@@ -2022,7 +2022,8 @@ impl AppUi {
             // Opened from the keyboard, it starts on its first row.
             self.menu_nav.hot = self.key_focus.visible.then_some((false, 0));
         }
-        self.menu_nav.rows.clear();
+        // While it fades out the keyboard may already belong to another menu.
+        let others = std::mem::take(&mut self.menu_nav.rows);
 
         // Context menus invoked from Lyrics Overlay stay Dark Mode to match the dark artwork backdrop.
         let prev_r_light = r.is_light_mode();
@@ -3430,6 +3431,7 @@ impl AppUi {
             }
             if is_closing {
                 self.hit_regions.truncate(hit_mark);
+                self.menu_nav.rows = others;
                 self.closing_context_menu = Some(cm);
             } else {
                 self.context_menu = Some(cm);
@@ -3847,8 +3849,10 @@ impl AppUi {
         }
         if is_closing {
             self.hit_regions.truncate(hit_mark);
+            self.menu_nav.rows = others;
             self.closing_context_menu = Some(cm);
         } else {
+            self.menu_nav.follow_hot();
             self.context_menu = Some(cm);
         }
     }
@@ -4256,25 +4260,26 @@ impl AppUi {
                     disabled,
                     chevron,
                 } => {
+                    let rr = RectF::new(
+                        sub_r.x + 8.0,
+                        cy,
+                        (sub_r.w - 8.0 - right_pad).max(48.0),
+                        row_h - 2.0,
+                    );
+                    let rr_hit = if *disabled { None } else { hit_of(rr) };
+                    let under_pointer = emit_hits
+                        && rr_hit.is_some_and(|hr| hr.contains(self.mouse_pos.0, self.mouse_pos.1));
+                    let hov =
+                        emit_hits && !*disabled && self.menu_nav.next_is_hot(true, under_pointer);
+                    // Rows out of view count as well: the keyboard goes by their number.
+                    if !*disabled {
+                        self.menu_nav.sub_rows.push(menu_nav::MenuRow {
+                            rect: rr,
+                            action: action.clone(),
+                            label: i18n::translate_ui_text(label).into_owned(),
+                        });
+                    }
                     if !clipped || (cy + row_h >= clip_r.y && cy <= clip_r.bottom()) {
-                        let rr = RectF::new(
-                            sub_r.x + 8.0,
-                            cy,
-                            (sub_r.w - 8.0 - right_pad).max(48.0),
-                            row_h - 2.0,
-                        );
-                        let rr_hit = if *disabled { None } else { hit_of(rr) };
-                        let under_pointer = emit_hits
-                            && !*disabled
-                            && rr_hit.is_some_and(|hr| hr.contains(self.mouse_pos.0, self.mouse_pos.1));
-                        let hov = emit_hits && !*disabled && self.menu_nav.next_is_hot(true, under_pointer);
-                        if !*disabled {
-                            self.menu_nav.sub_rows.push(menu_nav::MenuRow {
-                                rect: rr,
-                                action: action.clone(),
-                                label: i18n::translate_ui_text(label).into_owned(),
-                            });
-                        }
                         let hov_t = if *disabled {
                             0.0
                         } else {
@@ -4350,7 +4355,6 @@ impl AppUi {
                     action,
                     selected,
                 } => {
-                    if !clipped || (cy + row_h >= clip_r.y && cy <= clip_r.bottom()) {
                     let rr = RectF::new(
                         sub_r.x + 6.0,
                         cy,
@@ -4366,6 +4370,10 @@ impl AppUi {
                         action: action.clone(),
                         label: i18n::translate_ui_text(label).into_owned(),
                     });
+                    cy += row_h;
+                    let Some(hr) = rr_hit else {
+                        continue;
+                    };
                     let hov_t = self.eval_hover_alpha(
                         fnv1a_hover_key(key_prefix, label) ^ (idx as u64),
                         hov,
@@ -4398,15 +4406,11 @@ impl AppUi {
                         false,
                     );
                     if emit_hits {
-                        if let Some(hr) = rr_hit {
-                            self.hit_regions.push(HitRegion {
-                                rect: hr,
-                                action: action.clone(),
-                            });
-                        }
+                        self.hit_regions.push(HitRegion {
+                            rect: hr,
+                            action: action.clone(),
+                        });
                     }
-                    }
-                    cy += row_h;
                 }
             }
         }
@@ -4490,32 +4494,6 @@ impl AppUi {
             row(output_device_icon(&d.name), &d.name, action, selected)
         }));
         items
-    }
-
-    pub(in crate::app_ui) fn update_cascading_submenu_hover(&mut self, x: f32, y: f32) {
-        if self.context_menu.is_some() {
-            self.hover_context_menu(x, y);
-            return;
-        }
-        if self.show_more_popover {
-            let (artists, devices) =
-                (self.more_popover_artist_row_rect, self.more_popover_devices_row_rect);
-            let over = |row: RectF| row.w > 1.0 && row.contains(x, y);
-            let open_row = if self.more_popover_submenu_devices { devices } else { artists };
-            if over(artists) || over(devices) {
-                let wants_devices = over(devices);
-                if !self.more_popover_artist_submenu_open
-                    || self.more_popover_submenu_devices != wants_devices
-                {
-                    self.open_more_popover_submenu(wants_devices);
-                }
-            } else if self.more_popover_artist_submenu_open
-                && !is_in_submenu_hover_corridor((x, y), open_row, self.more_popover_submenu_rect)
-                && self.more_popover_rect.contains(x, y)
-            {
-                self.more_popover_artist_submenu_open = false;
-            }
-        }
     }
 
     /// Renders optional subtle `StatusPill` chips registered by enabled `ExtensionHooks` plugins.

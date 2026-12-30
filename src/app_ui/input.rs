@@ -1004,7 +1004,7 @@ impl AppUi {
             && !self.comments_modal.open
             && !self.bili_video_stage.open
         {
-            self.update_cascading_submenu_hover(x, y);
+            self.hover_menu(x, y);
         }
 
         let was_in_banner = self.banner_hovered;
