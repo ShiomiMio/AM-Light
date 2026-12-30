@@ -178,6 +178,14 @@ pub(in crate::app_ui) fn is_destructive(action: &UiAction) -> bool {
     }
 }
 
+pub(in crate::app_ui) fn destructive_ink() -> Color {
+    if Theme::is_light() {
+        Color::rgb(215, 0, 21)
+    } else {
+        Theme::signal_red()
+    }
+}
+
 /// Which part of a song, album or playlist menu a row belongs to. Parts are drawn in this order
 /// with a line between them, so what cannot be undone always comes last.
 pub(in crate::app_ui) fn group(action: &UiAction) -> u8 {
@@ -188,6 +196,7 @@ pub(in crate::app_ui) fn group(action: &UiAction) -> u8 {
         | UiAction::PlayNextTrack(_)
         | UiAction::QueueNextContainer { .. }
         | UiAction::QueueNextContainerTracks { .. }
+        | UiAction::RemoveQueueIndex(_)
         | UiAction::PlayDetailTracks { .. }
         | UiAction::PlayContainer { .. } => 1,
         UiAction::ToggleContextPlaylistSubmenu
@@ -221,6 +230,7 @@ pub(in crate::app_ui) fn icon(action: &UiAction) -> Option<SfIcon> {
         UiAction::PlayNextTrack(_)
         | UiAction::QueueNextContainer { .. }
         | UiAction::QueueNextContainerTracks { .. } => SfIcon::QueueList,
+        UiAction::RemoveQueueIndex(_) => SfIcon::WinClose,
         UiAction::PlayDetailTracks { shuffle: true, .. }
         | UiAction::PlayContainer { shuffle: true, .. } => SfIcon::Shuffle,
         UiAction::PlayDetailTracks { .. } | UiAction::PlayContainer { .. } => SfIcon::Play,
@@ -632,6 +642,33 @@ mod tests {
         ui.menu_nav.rows.pop();
         ui.menu_nav.follow_hot();
         assert_eq!(ui.menu_nav.hot, None, "its command is gone");
+    }
+
+    #[test]
+    fn a_menu_does_not_lead_to_the_page_it_is_on() {
+        let _sandbox = crate::paths::ScopedTestDataDir::temp_unique("menu_page");
+        let mut ui = AppUi::new(0);
+        let is_album = |kind: &str| kind.contains("album");
+        ui.detail_data = Some(ContainerDetailData {
+            id: "7".into(),
+            kind: "library-albums".into(),
+            title: "GNX".into(),
+            subtitle: String::new(),
+            description: String::new(),
+            artwork_url: None,
+            motion_video_url: None,
+            tracks: Vec::new(),
+            related_albums: Vec::new(),
+            release_sections: Vec::new(),
+        });
+        assert!(!ui.is_page_of(is_album, "GNX"), "another page is open");
+        ui.route = PageRoute::ContainerDetail {
+            kind: "library-albums".into(),
+            id: "7".into(),
+            title_hint: String::new(),
+        };
+        assert!(ui.is_page_of(is_album, "gnx ") && !ui.is_page_of(is_album, "DAMN."));
+        assert!(!ui.is_page_of(is_artist_media_kind, "GNX"));
     }
 
     #[test]

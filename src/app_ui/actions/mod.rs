@@ -925,7 +925,10 @@ impl AppUi {
                     }
                 }
             }
-            UiAction::RemoveQueueIndex(idx) => self.remove_queue_row(idx),
+            UiAction::RemoveQueueIndex(idx) => {
+                self.context_menu = None;
+                self.remove_queue_row(idx);
+            }
             UiAction::ClearUpcomingQueue => self.clear_upcoming_queue(),
             UiAction::RefreshCurrentView => {
                 self.failed_art.clear();

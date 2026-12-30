@@ -20168,8 +20168,11 @@ fn detail_sort_and_cascading_floating_submenus_offscreen_proof() {
     ui.step_and_render_ex(&mut renderer, 0.016, false);
     let art_row = ui.context_menu.as_ref().unwrap().artist_row_rect;
     assert!(art_row.w > 40.0);
-    // Hover trigger row opens cascading artist submenu automatically
+    // Resting on the row opens the artist submenu, passing over it does not.
     ui.on_mouse_move(art_row.center_x(), art_row.center_y());
+    assert!(!ui.context_menu.as_ref().is_some_and(|c| c.show_artist_submenu));
+    std::thread::sleep(std::time::Duration::from_millis(120));
+    ui.step_and_render_ex(&mut renderer, 0.016, false);
     assert!(ui.context_menu.as_ref().is_some_and(|c| c.show_artist_submenu));
     ui.step_and_render_ex(&mut renderer, 0.016, false);
     {

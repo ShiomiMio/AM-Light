@@ -951,7 +951,6 @@ static ROWS: &[Row] = &[
     ("关闭自动检查", ["關閉自動檢查", "Turn Off Auto-Check", "自動確認をオフ", "자동 확인 끄기"]),
     ("兼容模式", ["相容模式", "Compatibility mode", "互換モード", "호환 모드"]),
     ("删除播放列表", ["刪除播放列表", "Delete Playlist", "プレイリストを削除", "플레이리스트 삭제"]),
-    ("删除播放列表…", ["刪除播放列表…", "Delete Playlist…", "プレイリストを削除…", "플레이리스트 삭제…"]),
     ("新建播放列表", ["新增播放列表", "New Playlist", "新規プレイリスト", "새 플레이리스트"]),
     ("新建播放列表…", ["新增播放列表…", "New Playlist…", "新規プレイリスト…", "새 플레이리스트…"]),
     ("+ 新建播放列表…", ["+ 新增播放列表…", "+ New Playlist…", "+ 新規プレイリスト…", "+ 새 플레이리스트…"]),
@@ -2842,6 +2841,11 @@ static ROWS: &[Row] = &[
     ("锁词", ["鎖詞", "Lock", "固定", "잠금"]),
     ("迷你", ["迷你", "Mini", "ミニ", "미니"]),
     ("全屏词", ["全螢幕詞", "Lyrics", "全画面", "전체가사"]),
+    // --- Menus (context_menu.rs, menu_nav.rs) ---
+    ("歌词设置…", ["歌詞設定…", "Lyrics Settings…", "歌詞設定…", "가사 설정…"]),
+    ("导出曲目列表…", ["匯出曲目清單…", "Export Track List…", "曲目リストを書き出す…", "곡 목록 내보내기…"]),
+    ("删除播放列表？", ["刪除播放列表？", "Delete Playlist?", "プレイリストを削除しますか？", "플레이리스트를 삭제할까요?"]),
+    ("删除后无法恢复，Apple Music 中的歌曲不受影响。", ["刪除後無法復原，Apple Music 中的歌曲不受影響。", "This can't be undone. The songs in Apple Music are not affected.", "この操作は取り消せません。Apple Music の曲には影響しません。", "이 작업은 취소할 수 없습니다. Apple Music의 노래에는 영향을 주지 않습니다."]),
 ];
 
 /// Everyday words that are also real song, album or creator names. `draw_text` translates every

@@ -255,6 +255,28 @@ impl AppUi {
         })
     }
 
+    /// Small buttons that would show no name, for the gallery.
+    #[cfg(test)]
+    pub(in crate::app_ui) fn buttons_without_tip(&self) -> Vec<String> {
+        let small = |r: RectF| r.w <= MAX_BUTTON && r.h <= MAX_BUTTON && r.w < r.h * 1.5;
+        let line = |r: RectF, action: String| {
+            let action: String = action.chars().take(60).collect();
+            format!("{action} {:.0},{:.0} {:.0}x{:.0}", r.x, r.y, r.w, r.h)
+        };
+        if self.show_lyrics_overlay && !self.bili_video_stage.open {
+            let zones = self.lyrics_view.hit_zones.iter();
+            return zones
+                .filter(|z| small(z.rect) && self.tip_for_lyrics(&z.action).is_none())
+                .map(|z| line(z.rect, format!("{:?}", z.action)))
+                .collect();
+        }
+        self.hit_regions
+            .iter()
+            .filter(|h| small(h.rect) && self.tip_for_action(&h.action).is_none())
+            .map(|h| line(h.rect, format!("{:?}", h.action)))
+            .collect()
+    }
+
     fn tip_play_pause(&self) -> Tip {
         if self.smtc.status == "Playing" {
             ("暂停", "空格键")
