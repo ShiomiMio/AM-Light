@@ -855,6 +855,12 @@ pub enum AsyncMsg {
         id: String,
         title: String,
     },
+    /// `liked` is what was asked for.
+    SongLikeFinished {
+        track: String,
+        liked: bool,
+        res: Result<(), String>,
+    },
     TrackRemovedFromPlaylist {
         backend: PlaybackBackend,
         playlist_kind: String,

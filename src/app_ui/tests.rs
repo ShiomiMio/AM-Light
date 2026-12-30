@@ -25417,3 +25417,33 @@ fn a_damaged_listening_history_loses_only_what_is_damaged() {
     let copies = fs::read_dir(dir.root()).unwrap().flatten();
     assert_eq!(copies.filter(|f| f.file_name().to_string_lossy().contains("corrupt")).count(), 1);
 }
+
+#[test]
+fn a_like_that_was_not_saved_is_taken_back() {
+    use windows::core::w;
+
+    let (hwnd, com_init, mut renderer) = create_offscreen_test_renderer(w!("AMLightLikeTest"));
+    let mut ui = AppUi::new(0);
+    ui.settings.netease_cookie = "MUSIC_U=ne_tok_1".to_string();
+    ui.smtc.adam_id = Some("ne:7".to_string());
+    let answer = |ui: &AppUi, liked: bool, res: Result<(), String>| {
+        let _ = ui.tx.send(AsyncMsg::SongLikeFinished { track: "7".to_string(), liked, res });
+    };
+    ui.toggle_like_current_track();
+    assert!(ui.is_current_track_liked());
+    answer(&ui, true, Err("offline".to_string()));
+    ui.drain_messages(&mut renderer);
+    assert!(!ui.is_current_track_liked());
+
+    // The first answer comes when the user has already changed their mind.
+    ui.toggle_like_current_track();
+    ui.toggle_like_current_track();
+    answer(&ui, true, Err("offline".to_string()));
+    answer(&ui, false, Ok(()));
+    ui.drain_messages(&mut renderer);
+    assert!(!ui.is_current_track_liked());
+
+    drop(ui);
+    drop(renderer);
+    destroy_offscreen_test_window(hwnd, com_init);
+}

@@ -1334,14 +1334,11 @@ impl AppUi {
         let tx = self.tx.clone();
         let hwnd = self.wake_hwnd;
         self.rt.spawn(async move {
-            match am_api::add_to_library(&kind, &id, Some(utok), Some(sf)).await {
-                Ok(()) => {
-                    let _ = tx.send(AsyncMsg::AmLibraryItemAdded);
-                }
-                Err(e) => {
-                    let _ = tx.send(AsyncMsg::BannerError(e));
-                }
-            }
+            let msg = match am_api::add_to_library(&kind, &id, Some(utok), Some(sf)).await {
+                Ok(()) => AsyncMsg::AmLibraryItemAdded,
+                Err(e) => AsyncMsg::SongLikeFinished { track: id, liked: true, res: Err(e) },
+            };
+            let _ = tx.send(msg);
             Self::post_ui_wake(hwnd);
         });
     }
@@ -1401,15 +1398,8 @@ impl AppUi {
             let tx = self.tx.clone();
             let hwnd = self.wake_hwnd;
             self.rt.spawn(async move {
-                match netease_api::set_song_liked(&clean, next_liked, &cookie).await {
-                    Ok(()) => {
-                        let msg = if next_liked { "已喜欢" } else { "已取消喜欢" };
-                        let _ = tx.send(AsyncMsg::BannerNotice(msg.to_string()));
-                    }
-                    Err(e) => {
-                        let _ = tx.send(AsyncMsg::BannerError(e));
-                    }
-                }
+                let res = netease_api::set_song_liked(&clean, next_liked, &cookie).await;
+                let _ = tx.send(AsyncMsg::SongLikeFinished { track: clean, liked: next_liked, res });
                 Self::post_ui_wake(hwnd);
             });
             return;

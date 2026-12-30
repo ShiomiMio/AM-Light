@@ -2590,6 +2590,24 @@ impl AppUi {
                     }
                     self.set_banner("已添加到资料库".to_string(), false);
                 }
+                AsyncMsg::SongLikeFinished { track, liked, res } => match res {
+                    Ok(()) => {
+                        self.forget_liked_songs_page();
+                        let msg = if liked { "已喜欢" } else { "已取消喜欢" };
+                        self.set_banner(msg.to_string(), false);
+                    }
+                    Err(e) => {
+                        // Unless it was changed once more since.
+                        if self.liked_track_ids_optimistic.contains(&track) == liked {
+                            if liked {
+                                self.liked_track_ids_optimistic.remove(&track);
+                            } else {
+                                self.liked_track_ids_optimistic.insert(track);
+                            }
+                        }
+                        self.set_banner(e, true);
+                    }
+                },
                 AsyncMsg::TrackRemovedFromPlaylist {
                     backend,
                     playlist_kind,

@@ -4959,6 +4959,20 @@ impl AppUi {
         self.save_playlist_cache_async();
     }
 
+    /// NetEase's liked songs are read again the next time they are opened.
+    pub(in crate::app_ui) fn forget_liked_songs_page(&mut self) {
+        let backend = PlaybackBackend::NetEase;
+        self.lib_route_fetched_at.remove(&Self::lib_route_cache_key(backend, "songs"));
+        let liked = self
+            .sidebar_playlists
+            .iter()
+            .find(|c| c.kind == "ne-playlist" && netease_api::is_liked_music_playlist(&c.title, None))
+            .map(|c| (c.kind.clone(), c.id.clone()));
+        if let Some((kind, id)) = liked {
+            self.invalidate_container_detail_cache(backend, &kind, &id);
+        }
+    }
+
     /// Drops the pages that were loaded for an account that has signed out or was replaced. They
     /// would otherwise be shown to the next one for as long as they count as fresh. The page on
     /// screen is loaded again, except Home after a sign-in, which every sign-in loads by itself.
@@ -4969,6 +4983,7 @@ impl AppUi {
     ) {
         self.clear_source_playlist_cache(backend);
         self.search_cache.clear();
+        self.liked_track_ids_optimistic.clear();
         let is_same = |be: PlaybackBackend| {
             be == backend || (be.is_apple_music() && backend.is_apple_music())
         };
