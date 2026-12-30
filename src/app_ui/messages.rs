@@ -2590,6 +2590,15 @@ impl AppUi {
                     }
                     self.set_banner("已添加到资料库".to_string(), false);
                 }
+                AsyncMsg::PlaylistTracksAdded { backend, playlist_id, notice } => {
+                    self.forget_playlist_page(backend, &playlist_id);
+                    self.set_banner(notice, false);
+                    if let PageRoute::ContainerDetail { kind, id, title_hint } = self.route.clone() {
+                        if id == playlist_id && backend == self.settings.playback_backend {
+                            self.fetch_container_detail_ex(kind, id, title_hint, true);
+                        }
+                    }
+                }
                 AsyncMsg::SongLikeFinished { track, liked, res } => match res {
                     Ok(()) => {
                         self.forget_liked_songs_page();
