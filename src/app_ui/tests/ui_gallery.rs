@@ -35,6 +35,16 @@ const SCENES: &[(&str, SceneFn)] = &[
         s.hover(|a| matches!(a, UiAction::OpenContainerFromCard { .. }));
     }),
     ("home_loading", |s| s.route(PageRoute::Home)),
+    ("home_placeholders", |s| s.placeholders(PageRoute::Home)),
+    ("discover_placeholders", |s| s.placeholders(PageRoute::Browse)),
+    ("radio_placeholders", |s| s.placeholders(PageRoute::Radio)),
+    ("home_charts", |s| {
+        s.ui.home_sections = vec![
+            section("chart", "热歌榜", HomeSectionLayout::RankedTracks, 0, 24),
+            section("quick", "快速开始", HomeSectionLayout::QuickActionGrid, 3, 6),
+        ];
+        s.route(PageRoute::Home);
+    }),
     ("discover", |s| {
         s.ui.browse_shelves = s.shelves();
         s.route(PageRoute::Browse);
@@ -445,6 +455,14 @@ const STRIPS: &[(&str, SceneFn, SceneFn)] = &[
     ("move_sidebar", |s| s.home(), |s| s.act(UiAction::ToggleSidebar)),
     ("move_settings_window", |s| s.home(), |s| s.ui.open_settings_overlay(None)),
     ("move_toast", |s| s.home(), |s| s.toast("已添加到资料库", false)),
+    ("move_shelf", |s| s.home(), |s| {
+        let next = |a: &UiAction| matches!(a, UiAction::PageShelf { forward: true, .. });
+        s.at(700.0, 250.0);
+        s.frames(4);
+        s.hover(next);
+        let action = s.ui.hit_regions.iter().find(|h| next(&h.action)).map(|h| h.action.clone());
+        s.act(action.expect("the first shelf scrolls"));
+    }),
     ("move_wheel", |s| s.home(), |s| {
         s.at(700.0, 400.0);
         s.ui.on_wheel(-3.0);
@@ -514,6 +532,14 @@ impl Stage {
 
     fn tracks(&self, range: std::ops::Range<usize>) -> Vec<AgentTrackInput> {
         range.map(track).collect()
+    }
+
+    /// An online page before anything has arrived.
+    fn placeholders(&mut self, route: PageRoute) {
+        for counter in [&self.ui.home_in_flight, &self.ui.browse_in_flight, &self.ui.radio_in_flight] {
+            counter.store(1, std::sync::atomic::Ordering::Release);
+        }
+        self.route(route);
     }
 
     fn home(&mut self) {
@@ -897,10 +923,10 @@ fn platform_card(i: usize, kind: &str) -> PlatformCard {
 }
 
 fn section(id: &str, title: &str, layout: HomeSectionLayout, from: usize, n: usize) -> HomeSection {
-    let songs = matches!(layout, HomeSectionLayout::TrackGrid);
+    let songs = matches!(layout, HomeSectionLayout::TrackGrid | HomeSectionLayout::RankedTracks);
     let kind = match layout {
         HomeSectionLayout::CircularArtists => "artists",
-        HomeSectionLayout::TrackGrid => "songs",
+        HomeSectionLayout::TrackGrid | HomeSectionLayout::RankedTracks => "songs",
         HomeSectionLayout::RadioStationRow => "stations",
         _ => "albums",
     };

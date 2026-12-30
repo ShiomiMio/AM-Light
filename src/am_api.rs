@@ -5402,7 +5402,7 @@ pub async fn fetch_apple_music_web_shelves(
     fetch_apple_music_web_path_shelves(storefront, clean_page).await
 }
 
-fn extract_replay_year_sort_key(name: &str) -> u32 {
+pub(crate) fn replay_year_in(name: &str) -> u32 {
     let bytes = name.as_bytes();
     for i in 0..bytes.len().saturating_sub(3) {
         if bytes[i..i + 4].iter().all(|b| b.is_ascii_digit()) {
@@ -5508,7 +5508,7 @@ pub async fn fetch_apple_music_discover_shelves(
                 if it.subtitle.is_empty() {
                     it.subtitle = "Apple Music".to_string();
                 }
-                replay_items.push((extract_replay_year_sort_key(name), it));
+                replay_items.push((replay_year_in(name), it));
             }
         }
         if replay_items.is_empty() {

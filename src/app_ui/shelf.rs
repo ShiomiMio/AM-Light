@@ -6,6 +6,8 @@ use super::*;
 const SNAP_AFTER_SEC: f32 = 0.14;
 /// Sideways travel of one wheel notch reported in fractions (touchpads).
 const FREE_NOTCH_DIP: f32 = 110.0;
+/// Content width up to which the column counts below were chosen by hand.
+const WIDE_PAGE: f32 = 1440.0;
 /// Fade from the loading placeholders to the content.
 const REVEAL_SEC: f32 = 0.24;
 
@@ -240,6 +242,10 @@ impl ShelfGrid {
         let fit = |min_w: f32, gap: f32, lo: f32, hi: f32| {
             (((w + gap) / (min_w + gap)).floor().clamp(lo, hi) as usize, gap)
         };
+        // Windows wider than a laptop screen get more cards, not larger ones.
+        let wide = |min_w: f32, gap: f32| {
+            if w > WIDE_PAGE { ((w + gap) / (min_w + gap)).floor() as usize } else { 0 }
+        };
         let (cols, gap) = match layout {
             HomeSectionLayout::HomeTopPicks => {
                 (if w >= 1220.0 { 4 } else if w >= 720.0 { 3 } else { 2 }, 18.0)
@@ -254,11 +260,29 @@ impl ShelfGrid {
                 (if w >= 1180.0 { 4 } else if w >= 720.0 { 3 } else { 2 }, 14.0)
             }
             HomeSectionLayout::TrackGrid => fit(306.0, 14.0, 1.0, 3.0),
-            HomeSectionLayout::RankedTracks => (1, 0.0),
+            // Two columns once the length would stand far away from the name.
+            HomeSectionLayout::RankedTracks => (if w >= 1080.0 { 2 } else { 1 }, 28.0),
             HomeSectionLayout::CircularArtists => fit(150.0, 18.0, 3.0, 7.0),
             HomeSectionLayout::SquareShelf | HomeSectionLayout::RadioStationRow => {
                 fit(170.0, 18.0, 2.0, 6.0)
             }
+        };
+        let cols = cols.max(match layout {
+            HomeSectionLayout::HomeTopPicks => wide(290.0, gap),
+            HomeSectionLayout::NewFeatureHero => wide(480.0, gap),
+            HomeSectionLayout::HeroFlowcase => wide(380.0, gap),
+            HomeSectionLayout::QuickActionGrid => wide(300.0, gap),
+            HomeSectionLayout::TrackGrid => wide(400.0, gap),
+            HomeSectionLayout::RankedTracks => wide(620.0, gap),
+            HomeSectionLayout::CircularArtists => wide(190.0, gap),
+            HomeSectionLayout::SquareShelf | HomeSectionLayout::RadioStationRow => wide(205.0, gap),
+        });
+        // Songs that end before the last column of a wide window share its width instead.
+        let cols = if layout == HomeSectionLayout::TrackGrid && cols > 3 && n > 0 {
+            let rows = n.div_ceil(cols).min(if expanded { n } else { max_rows.max(1) });
+            cols.min(n.div_ceil(rows)).max(3)
+        } else {
+            cols
         };
         let card_w = (w - gap * (cols - 1) as f32) / cols as f32;
         let (card_h, row_gap) = match layout {
@@ -328,6 +352,9 @@ struct ShelfView {
     key: u64,
     /// Full width of the content area: the wheel also works on the margins.
     band: RectF,
+    /// Left and right margin of the cards.
+    left: f32,
+    right: f32,
     pitch: f32,
     cols: usize,
     max: f32,
@@ -445,7 +472,7 @@ impl Shelves {
     }
 
     /// Registers a shelf for wheel and paging. Returns how far it is scrolled.
-    pub fn place(&mut self, key: u64, band: RectF, grid: &ShelfGrid) -> f32 {
+    pub fn place(&mut self, key: u64, band: RectF, left: f32, grid: &ShelfGrid) -> f32 {
         if !grid.scrolls() {
             self.moved.remove(&key);
             return 0.0;
@@ -455,6 +482,8 @@ impl Shelves {
         self.views.push(ShelfView {
             key,
             band,
+            left,
+            right: left + grid.cols as f32 * pitch - grid.gap,
             pitch,
             cols: grid.cols,
             max,
@@ -501,6 +530,22 @@ impl Shelves {
         let m = self.moved.entry(v.key).or_insert_with(|| ShelfMotion::new(page, v.pitch));
         let to = ((m.spring.target / v.pitch).round() + cards) * v.pitch;
         m.aim(to.clamp(0.0, v.max), false);
+    }
+
+    /// Moves on by one card when the card at `rect` is cut off at a margin.
+    pub fn bring_into_view(&mut self, rect: RectF) {
+        let (x, y) = (rect.center_x(), rect.center_y());
+        let Some(v) = self.views.iter().rev().copied().find(|v| v.band.contains(x, y)) else {
+            return;
+        };
+        // The highlight of a song row reaches a little past the margins.
+        const SLACK: f32 = 8.0;
+        let ahead = self.moved.get(&v.key).map_or(0.0, |m| m.spring.value - m.spring.target);
+        if rect.right() + ahead > v.right + SLACK {
+            self.glide(v, 1.0);
+        } else if rect.x + ahead < v.left - SLACK {
+            self.glide(v, -1.0);
+        }
     }
 
     /// Positive `notches` move towards the end. `false` when there is no shelf at the point.
@@ -652,6 +697,63 @@ mod tests {
     }
 
     #[test]
+    fn a_wide_window_shows_more_cards_not_larger_ones() {
+        for (layout, laptop, ultra_wide) in [
+            (HomeSectionLayout::HomeTopPicks, 4, 6),
+            (HomeSectionLayout::NewFeatureHero, 2, 4),
+            (HomeSectionLayout::HeroFlowcase, 3, 5),
+            (HomeSectionLayout::QuickActionGrid, 4, 6),
+            (HomeSectionLayout::TrackGrid, 3, 5),
+            (HomeSectionLayout::RankedTracks, 2, 3),
+            (HomeSectionLayout::CircularArtists, 7, 10),
+            (HomeSectionLayout::SquareShelf, 6, 9),
+        ] {
+            let cols = |w: f32| ShelfGrid::new(layout, w, 40, 1, false).cols;
+            assert_eq!((cols(1432.0), cols(2090.0)), (laptop, ultra_wide), "{layout:?}");
+            let mut last = 0;
+            for w in 60..380 {
+                let n = cols(w as f32 * 10.0);
+                assert!(n >= last, "{layout:?}: fewer columns at {}", w * 10);
+                last = n;
+            }
+        }
+    }
+
+    #[test]
+    fn a_dozen_songs_fill_a_wide_window() {
+        for expanded in [false, true] {
+            let g = ShelfGrid::new(HomeSectionLayout::TrackGrid, 2090.0, 12, 4, expanded);
+            assert_eq!((g.cols, g.rows, g.scrolls()), (4, 3, false));
+        }
+        let g = ShelfGrid::new(HomeSectionLayout::TrackGrid, 2090.0, 30, 4, false);
+        assert_eq!((g.cols, g.rows, g.scrolls()), (5, 4, true));
+    }
+
+    #[test]
+    fn a_card_that_only_peeks_in_moves_into_view() {
+        let (mut s, key, grid) = placed(12);
+        let band = RectF::new(264.0, 100.0, 1080.0, 230.0);
+        let card = |i: usize, offset: f32| {
+            let c = grid.rect(i);
+            let card = RectF::new(296.0 + c.x - offset, 100.0, c.w, c.h);
+            intersect_rect(band, card).expect("some of the card is in view")
+        };
+        s.bring_into_view(card(4, 0.0));
+        assert!(!s.is_animating(), "the last whole card is in view already");
+        // Asking again while it glides must not move it on.
+        for _ in 0..4 {
+            let offset = s.place(key, band, 296.0, &grid);
+            s.bring_into_view(card(5, offset));
+            s.step(1.0 / 60.0, 1.0 / 60.0, false);
+        }
+        settle(&mut s, 1.0 / 60.0);
+        assert_eq!(s.place(key, band, 296.0, &grid), grid.pitch());
+        s.bring_into_view(card(0, grid.pitch()));
+        settle(&mut s, 1.0 / 60.0);
+        assert_eq!(s.place(key, band, 296.0, &grid), 0.0);
+    }
+
+    #[test]
     fn quick_actions_form_one_paging_row_with_overflow_folded_to_the_right() {
         assert_eq!(
             AppUi::shelf_rows(HomeSectionLayout::QuickActionGrid, 5),
@@ -690,7 +792,7 @@ mod tests {
         let area = RectF::new(264.0, 0.0, 1080.0, 800.0);
         s.begin_frame(&PageRoute::Home, area, false);
         let key = s.key("recent", 1);
-        s.place(key, RectF::new(264.0, 100.0, 1080.0, 230.0), &grid);
+        s.place(key, RectF::new(264.0, 100.0, 1080.0, 230.0), 296.0, &grid);
         (s, key, grid)
     }
 
@@ -713,18 +815,18 @@ mod tests {
             s.page_by(key, true);
             let frames = settle(&mut s, 1.0 / hz);
             assert!((0.2..0.9).contains(&(frames as f32 / hz)), "{frames} frames at {hz} Hz");
-            assert_eq!(s.place(key, band, &grid), 5.0 * grid.pitch());
+            assert_eq!(s.place(key, band, 296.0, &grid), 5.0 * grid.pitch());
             assert_eq!(s.can_page(key), (true, true));
             s.page_by(key, true);
             settle(&mut s, 1.0 / hz);
-            assert_eq!(s.place(key, band, &grid), 7.0 * grid.pitch());
+            assert_eq!(s.place(key, band, 296.0, &grid), 7.0 * grid.pitch());
             assert_eq!(s.can_page(key), (true, false));
             // A second click while still moving adds up.
             s.page_by(key, false);
             s.step(1.0 / hz, 1.0 / hz, false);
             s.page_by(key, false);
             settle(&mut s, 1.0 / hz);
-            assert_eq!(s.place(key, band, &grid), 0.0);
+            assert_eq!(s.place(key, band, 296.0, &grid), 0.0);
             assert!(s.moved.is_empty(), "a shelf at its start keeps no state");
         }
     }
@@ -738,10 +840,10 @@ mod tests {
             s.step(1.0 / 60.0, 1.0 / 60.0, false);
         }
         let band = RectF::new(264.0, 100.0, 1080.0, 230.0);
-        let mid = s.place(key, band, &grid);
+        let mid = s.place(key, band, 296.0, &grid);
         assert!(mid > 80.0 && mid < 270.0, "{mid}");
         settle(&mut s, 1.0 / 60.0);
-        let rest = s.place(key, band, &grid) / grid.pitch();
+        let rest = s.place(key, band, 296.0, &grid) / grid.pitch();
         assert!((rest - rest.round()).abs() < 1e-3 && rest >= 1.0, "{rest}");
     }
 
@@ -753,7 +855,7 @@ mod tests {
         let wide = square(1400.0, 20, 1);
         let area = RectF::new(264.0, 0.0, 1464.0, 800.0);
         s.begin_frame(&PageRoute::Home, area, false);
-        assert!((s.place(key, area, &wide) - 5.0 * wide.pitch()).abs() < 0.01);
+        assert!((s.place(key, area, 296.0, &wide) - 5.0 * wide.pitch()).abs() < 0.01);
         assert_ne!(s.fingerprint(), 0);
         s.forget(&PageRoute::Browse);
         assert!(!s.moved.is_empty());

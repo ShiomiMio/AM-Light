@@ -157,6 +157,45 @@ fn a_shelf_pages_with_its_arrows_and_lines_up_again() {
 }
 
 #[test]
+fn arrow_keys_bring_a_peeking_card_into_view() {
+    const TAB: u16 = 0x09;
+    const RIGHT: u16 = 0x27;
+    const LEFT: u16 = 0x25;
+    let mut p = Page::new(PageRoute::Home);
+    p.ui.home_shelves = ["recent", "b", "c", "d"]
+        .map(|title| shelf(title, EditorialShelfKind::SquareShelf, 12))
+        .to_vec();
+    p.settle();
+    let first = p.card("recent-0").expect("first card");
+    let focused = |p: &Page, want: &str| {
+        matches!(p.ui.focused_action(), Some(UiAction::OpenContainerFromCard { id, .. }) if id == want)
+    };
+    for _ in 0..12 {
+        if focused(&p, "recent-0") {
+            break;
+        }
+        p.ui.on_focus_key(TAB, false, false, false, false);
+        p.settle();
+    }
+    for i in 1..=6 {
+        p.ui.on_focus_key(RIGHT, false, false, false, false);
+        p.settle();
+        let id = format!("recent-{i}");
+        assert!(focused(&p, &id), "{id} is next");
+        let card = p.card(&id).expect("in view");
+        assert!((card.w - first.w).abs() < 0.5, "{id} is cut off: {card:?}");
+        assert!(card.right() <= 1280.0 - 32.0 + 0.5, "{id} ends at {}", card.right());
+    }
+    for _ in 0..6 {
+        p.ui.on_focus_key(LEFT, false, false, false, false);
+        p.settle();
+    }
+    assert!(focused(&p, "recent-0"));
+    assert!((p.card("recent-0").expect("back").x - first.x).abs() < 0.5);
+    p.close();
+}
+
+#[test]
 fn a_heading_opens_the_full_shelf_when_cards_are_hidden() {
     let mut p = Page::new(PageRoute::Home);
     p.ui.home_shelves = vec![
