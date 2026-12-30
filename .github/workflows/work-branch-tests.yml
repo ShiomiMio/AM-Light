@@ -1,0 +1,61 @@
+name: Work branch tests
+
+# Throwaway: runs the tests of a work branch on real Windows and leaves the logs on ci/round2-results.
+on:
+  push:
+    branches: [ci/round2]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: work-branch-tests
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: work-branch
+          cache-on-failure: true
+      - name: Build
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cargo test --no-run 2>&1 | Tee-Object out/build.txt
+          exit $LASTEXITCODE
+      - name: Unit tests
+        shell: pwsh
+        continue-on-error: true
+        timeout-minutes: 45
+        run: cargo test --lib -- --test-threads=1 2>&1 | Out-File -Encoding utf8 out/lib.txt
+      - name: Regression tests
+        shell: pwsh
+        continue-on-error: true
+        timeout-minutes: 30
+        run: cargo test --test regression -- --test-threads=1 2>&1 | Out-File -Encoding utf8 out/regression.txt
+      - name: Leave the logs on a branch
+        if: always()
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $sha = "${{ github.sha }}".Substring(0,8)
+          git init -q res; cd res
+          git config user.name ci; git config user.email ci@users.noreply.github.com
+          git config core.autocrlf false
+          New-Item -ItemType Directory -Force $sha | Out-Null
+          Copy-Item ../out/* $sha -Recurse
+          "${{ github.sha }} run ${{ github.run_id }}" | Out-File latest.txt
+          git add -A; git commit -qm "results of $sha"
+          git push -f "https://x-access-token:$env:GH_TOKEN@github.com/${{ github.repository }}.git" HEAD:refs/heads/ci/round2-results
