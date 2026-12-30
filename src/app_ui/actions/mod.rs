@@ -840,6 +840,7 @@ impl AppUi {
                         self.settings.reduce_motion,
                     );
                     self.queue_fx = QueueFx::default();
+                    self.cleared_queue = None;
                 }
             }
             UiAction::ToggleMorePopover => {
@@ -925,8 +926,12 @@ impl AppUi {
                     }
                 }
             }
-            UiAction::RemoveQueueIndex(idx) => self.remove_queue_row(idx),
+            UiAction::RemoveQueueIndex(idx) => {
+                self.context_menu = None;
+                self.remove_queue_row(idx);
+            }
             UiAction::ClearUpcomingQueue => self.clear_upcoming_queue(),
+            UiAction::RestoreClearedQueue => self.restore_cleared_queue(),
             UiAction::RefreshCurrentView => {
                 self.failed_art.clear();
                 let cur = self.route.clone();

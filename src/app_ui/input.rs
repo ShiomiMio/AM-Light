@@ -2472,6 +2472,9 @@ impl AppUi {
         if self.recording_global_hotkey.is_some() {
             return false;
         }
+        if alt && self.on_queue_key(vk, ctrl, alt, shift) {
+            return true;
+        }
         match (vk, ctrl, alt, shift) {
             (BROWSER_BACK, ..) | (OEM_LBRACKET, true, false, false) => {
                 self.trigger_back_navigation();
@@ -2669,7 +2672,6 @@ impl AppUi {
         if self.show_lyrics_overlay
             || self.show_settings_overlay
             || self.bili_video_stage.open
-            || self.show_queue_popover
             || self.show_more_popover
             || self.show_output_device_popover
             || self.show_sidebar_footer_popover
@@ -2678,6 +2680,9 @@ impl AppUi {
             || (self.route == PageRoute::LocalMusic && self.local_batch.active)
         {
             return false;
+        }
+        if self.show_queue_popover {
+            return self.open_queue_row_menu(x, y);
         }
         match self.context_menu_action_at(x, y) {
             Some(act) => {
@@ -3335,6 +3340,9 @@ impl AppUi {
     /// 5. Sidebar edit mode / Minimal Mode subpage back / Cover Flow / Settings docked overview
     /// 6. The keyboard focus ring
     pub fn handle_escape_key(&mut self) -> bool {
+        if self.cancel_queue_row_drag() {
+            return true;
+        }
         if self.route == PageRoute::Settings && self.settings_nav.lyrics_font_language_picker_open {
             self.execute_action(UiAction::ToggleLyricsLanguageFontPicker);
             return true;

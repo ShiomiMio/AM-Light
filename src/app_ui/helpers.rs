@@ -1973,6 +1973,7 @@ pub(in crate::app_ui) fn ui_action_label(act: &UiAction) -> &'static str {
         UiAction::JumpQueueIndex(_) => "JumpQueueIndex",
         UiAction::RemoveQueueIndex(_) => "RemoveQueueIndex",
         UiAction::ClearUpcomingQueue => "ClearUpcomingQueue",
+        UiAction::RestoreClearedQueue => "RestoreClearedQueue",
         UiAction::RefreshCurrentView => "RefreshCurrentView",
         UiAction::RefreshPlaylistsManual => "RefreshPlaylistsManual",
         UiAction::ClearSourcePlaylistCacheAndRefresh => "ClearSourcePlaylistCacheAndRefresh",

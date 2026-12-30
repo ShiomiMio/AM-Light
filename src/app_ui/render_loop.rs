@@ -2742,7 +2742,12 @@ impl AppUi {
             || self.queue_popover_open_spring.value > 0.012
             || self.queue_popover_anim_t > 0.008
         {
+            if self.context_menu.is_some() {
+                self.mouse_pos = (-9999.0, -9999.0);
+                self.mouse_down = false;
+            }
             self.draw_queue_popover(r, content_area);
+            (self.mouse_pos, self.mouse_down) = bg_real_mouse;
         }
         if !self.bar_volume_visible {
             self.show_volume_popover = false;

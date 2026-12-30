@@ -2367,6 +2367,16 @@ impl AppUi {
                         },
                     });
                 }
+                // The list may have moved on while the menu is open.
+                if let Some(row) = cm.queue_row.filter(|&i| {
+                    self.queue_row_editable(i, self.cached_queue_upcoming_at)
+                        && self.cached_queue_tracks.get(i) == Some(tr)
+                }) {
+                    items.push(CtxMenuItem::Action {
+                        label: "从待播清单中移除".to_string(),
+                        action: UiAction::RemoveQueueIndex(row),
+                    });
+                }
             }
             ContextMenuTarget::Container {
                 kind,

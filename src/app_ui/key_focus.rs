@@ -1094,6 +1094,9 @@ impl AppUi {
             self.key_focus.held = is_repeat;
             return false;
         }
+        if self.on_queue_key(vk, ctrl, alt, shift) {
+            return true;
+        }
         if ctrl
             || alt
             || self.recording_global_hotkey.is_some()
@@ -1155,6 +1158,22 @@ impl AppUi {
     fn settings_own_the_keyboard(&self) -> bool {
         self.settings_window_view
             || (self.show_settings_overlay && !self.settings_overlay_has_child_modal())
+    }
+
+    /// Row of the queue popover that has the keyboard focus.
+    pub(in crate::app_ui) fn focused_queue_row(&self) -> Option<usize> {
+        if !self.show_queue_popover || !self.key_focus.visible || self.key_focus.key == 0 {
+            return None;
+        }
+        self.hit_regions.iter().find_map(|h| match h.action {
+            UiAction::JumpQueueIndex(i) if action_key(&h.action) == self.key_focus.key => Some(i),
+            _ => None,
+        })
+    }
+
+    /// Keeps the focus on a song that is now in row `row`.
+    pub(in crate::app_ui) fn focus_queue_row(&mut self, row: usize) {
+        self.key_focus.key = action_key(&UiAction::JumpQueueIndex(row));
     }
 
     #[cfg(test)]

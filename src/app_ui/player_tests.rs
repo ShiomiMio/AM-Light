@@ -374,6 +374,66 @@ fn the_queue_shows_covers_and_makes_room_while_a_song_is_dragged() {
 }
 
 #[test]
+fn queue_rows_answer_esc_the_right_button_and_the_keyboard() {
+    const TAB: u16 = 0x09;
+    const DOWN: u16 = 0x28;
+    const DELETE: u16 = 0x2E;
+    let (mut st, mut ui) = stage_with(false, 8);
+    ui.hybrid_queue_index = 0;
+    play(&mut ui, 0);
+    st.r.resize(1280, 760, 1.0);
+    ui.execute_action(UiAction::ToggleQueuePopover);
+    st.settle(&mut ui);
+    let ids = |ui: &AppUi| ui.hybrid_queue.iter().map(|t| t.id.clone()).collect::<Vec<_>>();
+    let before = ids(&ui);
+    let x = ui.queue_popover_rect.x + 120.0;
+
+    // Esc puts a dragged song back; letting go then is no click and the list stays open.
+    ui.on_mouse_down(x, ui.queue_row_y(2) + 20.0);
+    ui.on_mouse_move(x, ui.queue_row_y(4) + 20.0);
+    st.frames(&mut ui, 8);
+    assert!(ui.handle_escape_key());
+    ui.on_mouse_up(x, ui.queue_row_y(4) + 20.0);
+    st.settle(&mut ui);
+    assert!(ui.show_queue_popover);
+    assert_eq!(ids(&ui), before);
+
+    // The right button opens the song's menu above the list.
+    assert!(ui.on_right_click(x, ui.queue_row_y(3) + 20.0));
+    st.settle(&mut ui);
+    assert!(ui.show_queue_popover);
+    assert_eq!(ui.context_menu.as_ref().and_then(|m| m.queue_row), Some(3));
+    let remove = hit(&ui, |a| matches!(a, UiAction::RemoveQueueIndex(3))).expect("remove");
+    ui.on_mouse_down(remove.center_x(), remove.center_y());
+    ui.on_mouse_up(remove.center_x(), remove.center_y());
+    st.settle(&mut ui);
+    assert!(ui.show_queue_popover && ui.context_menu.is_none());
+    assert_eq!(ui.hybrid_queue.len(), before.len() - 1);
+    assert_eq!(ui.hybrid_queue[3].id, before[4]);
+
+    // Alt with an arrow moves the focused song, Delete removes it.
+    ui.on_focus_key(TAB, false, false, false, false);
+    for _ in 0..12 {
+        if ui.focused_queue_row() == Some(1) {
+            break;
+        }
+        ui.on_focus_key(DOWN, false, false, false, false);
+        st.settle(&mut ui);
+    }
+    assert_eq!(ui.focused_queue_row(), Some(1));
+    let list = ids(&ui);
+    assert!(ui.on_app_shortcut(DOWN, false, true, false, false));
+    st.settle(&mut ui);
+    assert_eq!(ui.focused_queue_row(), Some(2), "the focus stays on the song");
+    assert_eq!([&ids(&ui)[1], &ids(&ui)[2]], [&list[2], &list[1]]);
+    assert!(ui.on_focus_key(DELETE, false, false, false, false));
+    st.settle(&mut ui);
+    assert!(!ids(&ui).contains(&list[1]));
+    assert_eq!(ui.focused_queue_row(), Some(2), "and goes on to the next one");
+    st.done();
+}
+
+#[test]
 fn an_empty_queue_says_what_belongs_there() {
     let (mut st, mut ui) = stage_with(true, 0);
     st.r.resize(1100, 700, 1.0);

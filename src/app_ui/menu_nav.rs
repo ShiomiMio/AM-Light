@@ -91,6 +91,7 @@ pub(in crate::app_ui) fn group(action: &UiAction) -> u8 {
         UiAction::Navigate(_)
         | UiAction::MinimalOpenRoute(_)
         | UiAction::PlayNextTrack(_)
+        | UiAction::RemoveQueueIndex(_)
         | UiAction::QueueNextContainer { .. }
         | UiAction::QueueNextContainerTracks { .. }
         | UiAction::PlayDetailTracks { .. }
@@ -126,6 +127,7 @@ pub(in crate::app_ui) fn icon(action: &UiAction) -> Option<SfIcon> {
         UiAction::PlayNextTrack(_)
         | UiAction::QueueNextContainer { .. }
         | UiAction::QueueNextContainerTracks { .. } => SfIcon::QueueList,
+        UiAction::RemoveQueueIndex(_) => SfIcon::WinClose,
         UiAction::PlayDetailTracks { shuffle: true, .. }
         | UiAction::PlayContainer { shuffle: true, .. } => SfIcon::Shuffle,
         UiAction::PlayDetailTracks { .. } | UiAction::PlayContainer { .. } => SfIcon::Play,
