@@ -1883,7 +1883,7 @@ impl D2DRenderer {
             return true;
         }
         self.mesh_last_bake_at
-            .map(|t| t.elapsed() >= std::time::Duration::from_millis(33))
+            .map(|t| t.elapsed() >= super::aurora_and_media::LYRICS_BAKE_INTERVAL)
             .unwrap_or(true)
     }
 
