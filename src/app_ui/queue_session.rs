@@ -228,7 +228,7 @@ impl AppUi {
     }
 
     /// Last save, when the window is being destroyed.
-    pub(in crate::app_ui) fn save_queue_on_exit(&self) {
+    pub fn save_queue_on_exit(&self) {
         let Some((saved, engine, current)) = self.queue_snapshot() else {
             return;
         };

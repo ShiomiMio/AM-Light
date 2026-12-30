@@ -3542,6 +3542,10 @@ pub struct PlaylistDiskCache {
     pub last_sync_unix_sec: u64,
 }
 
+static PLAYLIST_CACHE_READ_AHEAD: std::sync::Mutex<
+    Option<std::thread::JoinHandle<PlaylistDiskCache>>,
+> = std::sync::Mutex::new(None);
+
 impl PlaylistDiskCache {
     pub fn backend_key(backend: PlaybackBackend) -> Option<&'static str> {
         match backend {
@@ -3580,7 +3584,24 @@ impl PlaylistDiskCache {
         }
     }
 
+    /// Starts [`Self::load`] on another thread, to be collected by it. With some long playlists
+    /// the file has several megabytes, and the window and its GPU device take time to make anyway.
+    pub fn read_ahead() {
+        let read = std::thread::Builder::new()
+            .name("am-playlist-cache".to_string())
+            .spawn(Self::load_now);
+        *PLAYLIST_CACHE_READ_AHEAD.lock().unwrap_or_else(|e| e.into_inner()) = read.ok();
+    }
+
     pub fn load() -> Self {
+        let ahead = PLAYLIST_CACHE_READ_AHEAD.lock().unwrap_or_else(|e| e.into_inner()).take();
+        match ahead {
+            Some(read) => read.join().unwrap_or_default(),
+            None => Self::load_now(),
+        }
+    }
+
+    fn load_now() -> Self {
         Self::cache_path()
             .map(|p| Self::load_from_path(&p))
             .unwrap_or_default()
