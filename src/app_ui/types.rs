@@ -92,6 +92,8 @@ pub enum ContextMenuTarget {
     NowPlaying,
     LyricsTranslate,
     MinimalNowPlaying,
+    /// Where the music goes, chosen at the volume button.
+    OutputDevices,
 }
 
 #[derive(Clone, Debug)]
@@ -1983,6 +1985,7 @@ pub enum UiAction {
     SelectOutputDevice(String),
     ToggleOutputDevicePopover,
     CloseOutputDevicePopover,
+    OpenOutputDeviceMenu,
     SelectFollowSystemDefaultOutput,
     SetCloseWindowAction(CloseWindowAction),
     ClosePromptToggleRemember,

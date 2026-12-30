@@ -4774,6 +4774,13 @@ impl D2DRenderer {
                 let sw_l = (s * 0.155).clamp(1.20, 1.85);
                 self.stroke_cached_icon_geom(IconGeomKind::LayersStrokes, cx, cy, s, color, sw_l);
             }
+            SfIcon::SpeakerBox => {
+                let sw = (s * 0.155).clamp(1.20, 1.85);
+                let cabinet = RectF::new(cx - s * 0.50, cy - s * 0.76, s, s * 1.52);
+                self.stroke_rounded_rect(cabinet, s * 0.24, color, sw);
+                self.stroke_circle(cx, cy + s * 0.26, s * 0.22, color, sw);
+                self.fill_circle(cx, cy - s * 0.36, s * 0.115, color);
+            }
             SfIcon::SquareBox => {
                 let sw_sq = (s * 0.165).clamp(1.25, 1.90);
                 let box_r = RectF::new(cx - s * 0.62, cy - s * 0.62, s * 1.24, s * 1.24);

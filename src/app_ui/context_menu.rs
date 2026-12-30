@@ -138,7 +138,7 @@ pub(in crate::app_ui) fn output_device_icon(name: &str) -> SfIcon {
     } else if is(&["hdmi", "display", "monitor", "显示", "顯示", "ディスプレイ", "디스플레이"]) {
         SfIcon::Monitor
     } else {
-        SfIcon::Speaker
+        SfIcon::SpeakerBox
     }
 }
 
@@ -1079,7 +1079,7 @@ impl AppUi {
             return None;
         }
         let pop_w = 38.0f32;
-        let pop_h = 132.0f32;
+        let pop_h = 144.0f32;
         let min_x = area.x + 12.0;
         let max_x = (area.right() - pop_w - 12.0).max(min_x);
         let anchor_cx = if anchor.w > 4.0 {
@@ -1215,20 +1215,15 @@ impl AppUi {
         };
 
         let track_w = 5.0f32;
-        let track_h = 88.0f32;
+        let track_h = 74.0f32;
         let track = RectF::new(
             pop.center_x() - track_w * 0.5,
             pop.y + 30.0,
             track_w,
             track_h,
         );
-        let track_hit_y = track.y - 8.0;
-        let track_hit = RectF::new(
-            pop.x,
-            track_hit_y,
-            pop.w,
-            (track.h + 16.0).min((pop.bottom() - track_hit_y).max(0.0)),
-        );
+        let track_hit = RectF::new(pop.x, track.y - 8.0, pop.w, track.h + 14.0);
+        let device_btn = RectF::new(pop.center_x() - 14.0, pop.bottom() - 33.0, 28.0, 28.0);
         if !is_closing {
             self.hit_regions.push(HitRegion {
                 rect: pop,
@@ -1237,6 +1232,10 @@ impl AppUi {
             self.hit_regions.push(HitRegion {
                 rect: track_hit,
                 action: UiAction::ScrubVerticalVolume(track),
+            });
+            self.hit_regions.push(HitRegion {
+                rect: device_btn,
+                action: UiAction::OpenOutputDeviceMenu,
             });
         }
 
@@ -1317,6 +1316,17 @@ impl AppUi {
             );
         }
 
+        // Where the music goes; a press opens the list of devices.
+        let hov = !dragging && device_btn.contains(self.mouse_pos.0, self.mouse_pos.1);
+        let hov_t = self.eval_hover_alpha(fnv1a_hover_key("mini_btn", "volume_device"), hov);
+        let fill = Theme::control_fill_hover();
+        r.fill_rounded_rect(device_btn, 14.0, fill.with_alpha(fill.a * hov_t));
+        r.draw_icon(
+            self.current_output_device().0,
+            device_btn.inset(6.5, 6.5),
+            Theme::text_secondary().lerp(Theme::text_primary(), hov_t),
+        );
+
         Self::end_popover_morph_content(r, morph_guard);
     }
 
@@ -1330,7 +1340,7 @@ impl AppUi {
         if open_t <= 0.012 {
             return;
         }
-        let ios_blue = Color::rgb(10, 132, 255);
+        let accent = Theme::accent();
         let pop_w = 376.0f32.min((win_rect.w - 32.0).max(260.0));
         let follow_h = 52.0f32;
         let div_h = 9.0f32;
@@ -1502,15 +1512,15 @@ impl AppUi {
                 !follow_active && hov,
             );
             if follow_active {
-                r.fill_rounded_rect(follow_row, 10.0, ios_blue.with_alpha(0.16));
+                r.fill_rounded_rect(follow_row, 10.0, accent.with_alpha(0.16));
             } else if hov_t > 0.005 {
                 let rh = Theme::row_hover();
                 r.fill_rounded_rect(follow_row, 10.0, rh.with_alpha(rh.a * hov_t));
             }
             r.draw_icon(
-                SfIcon::Speaker,
+                SfIcon::SpeakerBox,
                 RectF::new(follow_row.x + 13.0, follow_row.center_y() - 9.0, 18.0, 18.0),
-                if follow_active { ios_blue } else { Theme::text_secondary() },
+                if follow_active { accent } else { Theme::text_secondary() },
             );
             r.draw_text(
                 "跟随系统默认",
@@ -1518,7 +1528,7 @@ impl AppUi {
                 13.4,
                 600,
                 if follow_active {
-                    ios_blue
+                    accent
                 } else {
                     Theme::text_primary()
                 },
@@ -1543,7 +1553,7 @@ impl AppUi {
                 r.draw_icon(
                     SfIcon::Check,
                     RectF::new(follow_row.right() - 26.0, follow_row.center_y() - 7.0, 14.0, 14.0),
-                    ios_blue,
+                    accent,
                 );
             }
             if follow_hit.h > 2.0 {
@@ -1606,7 +1616,7 @@ impl AppUi {
                     !is_selected && hov,
                 );
                 if is_selected {
-                    r.fill_rounded_rect(row, 10.0, ios_blue.with_alpha(0.16));
+                    r.fill_rounded_rect(row, 10.0, accent.with_alpha(0.16));
                 } else if hov_t > 0.005 {
                     let rh = Theme::row_hover();
                     r.fill_rounded_rect(row, 10.0, rh.with_alpha(rh.a * hov_t));
@@ -1614,7 +1624,7 @@ impl AppUi {
                 r.draw_icon(
                     output_device_icon(&dev_name),
                     RectF::new(row.x + 13.0, row.center_y() - 9.0, 18.0, 18.0),
-                    if is_selected { ios_blue } else { Theme::text_secondary() },
+                    if is_selected { accent } else { Theme::text_secondary() },
                 );
                 r.draw_text_raw(
                     &dev_name,
@@ -1622,7 +1632,7 @@ impl AppUi {
                     13.0,
                     if is_selected { 600 } else { 400 },
                     if is_selected {
-                        ios_blue
+                        accent
                     } else {
                         Theme::text_primary()
                     },
@@ -1664,7 +1674,7 @@ impl AppUi {
                     r.draw_icon(
                         SfIcon::Check,
                         RectF::new(row.right() - 26.0, row.center_y() - 7.0, 14.0, 14.0),
-                        ios_blue,
+                        accent,
                     );
                 }
                 if hit_r.h > 2.0 {
@@ -2077,7 +2087,9 @@ impl AppUi {
         let is_lyrics_translate = matches!(cm.target, ContextMenuTarget::LyricsTranslate);
         let is_now_playing = matches!(
             cm.target,
-            ContextMenuTarget::NowPlaying | ContextMenuTarget::LyricsTranslate
+            ContextMenuTarget::NowPlaying
+                | ContextMenuTarget::LyricsTranslate
+                | ContextMenuTarget::OutputDevices
         );
 
         match &cm.target {
@@ -3069,6 +3081,23 @@ impl AppUi {
                     disabled: false,
                 });
             }
+            ContextMenuTarget::OutputDevices => {
+                for item in self.output_device_submenu_items() {
+                    items.push(match item {
+                        CascadingSubmenuItem::IconOption {
+                            icon, label, action, selected, ..
+                        } => CtxMenuItem::IconAction {
+                            icon,
+                            label,
+                            action: Some(action),
+                            accent: false,
+                            toggle_state: Some(selected),
+                            disabled: false,
+                        },
+                        _ => CtxMenuItem::Divider,
+                    });
+                }
+            }
             ContextMenuTarget::MinimalNowPlaying => {
                 items.push(CtxMenuItem::Action {
                     label: "下一首".to_string(),
@@ -3137,7 +3166,9 @@ impl AppUi {
                         "is_playing": self.smtc.status == "Playing",
                     }),
                 )),
-                ContextMenuTarget::LyricsTranslate | ContextMenuTarget::MinimalNowPlaying => None,
+                ContextMenuTarget::LyricsTranslate
+                | ContextMenuTarget::MinimalNowPlaying
+                | ContextMenuTarget::OutputDevices => None,
             };
             if let Some((target, payload)) = plugin_ctx {
                 let plugin_items = crate::plugins::bridge::cached_menu_items(target);
@@ -3286,6 +3317,8 @@ impl AppUi {
             // Long names may be cut off; keep compact popover width.
             let (min_w, max_w) = if is_lyrics_translate {
                 (180.0f32, 240.0f32)
+            } else if matches!(cm.target, ContextMenuTarget::OutputDevices) {
+                (200.0f32, 340.0f32)
             } else {
                 (222.0f32, 272.0f32)
             };
@@ -4459,6 +4492,19 @@ impl AppUi {
         );
     }
 
+    /// The menu of output devices stands above the whole player bar, not above its button.
+    pub(in crate::app_ui) fn output_device_menu_anchor(&self) -> RectF {
+        let btn = self.volume_popover_anchor;
+        btn.inset(0.0, (btn.h - Theme::MINI_PLAYER_HEIGHT) * 0.5)
+    }
+
+    pub(in crate::app_ui) fn close_output_device_menu(&mut self) {
+        let is_open = |m: &ContextMenuState| matches!(m.target, ContextMenuTarget::OutputDevices);
+        if self.context_menu.as_ref().is_some_and(is_open) {
+            self.context_menu = None;
+        }
+    }
+
     /// Icon and name of the device the music goes to.
     fn current_output_device(&self) -> (SfIcon, String) {
         let chosen = self.settings.preferred_output_device_id.trim();
@@ -4469,7 +4515,7 @@ impl AppUi {
             .or_else(|| self.devices.iter().find(|d| d.is_default));
         match device {
             Some(d) => (output_device_icon(&d.name), d.name.clone()),
-            None => (SfIcon::Speaker, "系统默认".to_string()),
+            None => (SfIcon::SpeakerBox, "系统默认".to_string()),
         }
     }
 
@@ -4486,7 +4532,7 @@ impl AppUi {
             chevron: None,
         };
         let mut items = vec![row(
-            SfIcon::Speaker,
+            SfIcon::SpeakerBox,
             "跟随系统默认",
             UiAction::SelectFollowSystemDefaultOutput,
             follow,

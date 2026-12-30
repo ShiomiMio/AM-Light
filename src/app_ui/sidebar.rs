@@ -447,6 +447,7 @@ impl AppUi {
                     }
                 }
             }
+            ContextMenuTarget::OutputDevices => return self.output_device_menu_anchor(),
             ContextMenuTarget::MinimalNowPlaying => {}
         }
         cm.anchor

@@ -2794,6 +2794,14 @@ impl AppUi {
                 UiAction::OpenDetailContextMenu { .. } => {
                     Some(UiAction::OpenDetailContextMenu { anchor })
                 }
+                // Volume and output device belong together.
+                UiAction::ToggleBiliMute
+                | UiAction::ScrubPopoverVolume(_)
+                | UiAction::ScrubVerticalVolume(_)
+                    if self.bar_volume_visible =>
+                {
+                    Some(UiAction::OpenOutputDeviceMenu)
+                }
                 UiAction::OpenPlaylistCardContextMenu { card, .. } => {
                     Some(UiAction::OpenPlaylistCardContextMenu {
                         card: card.clone(),

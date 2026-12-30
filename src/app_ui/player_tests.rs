@@ -460,10 +460,8 @@ fn the_compact_dock_follows_the_player() {
     }
 }
 
-#[test]
-fn the_output_device_is_chosen_from_the_player_bar() {
-    let (mut st, mut ui) = stage_with(true, 6);
-    ui.devices = [("a", "Speakers (Realtek(R) Audio)", true), ("b", "耳机 (AirPods Pro)", false)]
+fn two_devices() -> Vec<AudioOutputDevice> {
+    [("a", "Speakers (Realtek(R) Audio)", true), ("b", "耳机 (AirPods Pro)", false)]
         .map(|(id, name, is_default)| AudioOutputDevice {
             id: id.to_string(),
             name: name.to_string(),
@@ -472,7 +470,52 @@ fn the_output_device_is_chosen_from_the_player_bar() {
             is_default,
             ..Default::default()
         })
-        .to_vec();
+        .to_vec()
+}
+
+#[test]
+fn the_volume_button_leads_to_the_output_devices() {
+    let (mut st, mut ui) = stage_with(false, 6);
+    ui.devices = two_devices();
+    st.r.resize(1280, 760, 1.0);
+    st.settle(&mut ui);
+    let speaker = ui.volume_popover_anchor;
+    ui.on_mouse_move(speaker.center_x(), speaker.center_y());
+    st.frames(&mut ui, 4);
+    st.settle(&mut ui);
+    st.keep("volume_devices_button");
+    let button = hit(&ui, |a| matches!(a, UiAction::OpenOutputDeviceMenu)).expect("button");
+    let slider = hit(&ui, |a| matches!(a, UiAction::ScrubVerticalVolume(_))).expect("slider");
+    assert!(button.w >= 28.0 && button.h >= 28.0 && slider.bottom() <= button.y, "{button:?}");
+    ui.on_mouse_move(button.center_x(), button.center_y());
+    ui.on_mouse_down(button.center_x(), button.center_y());
+    ui.on_mouse_up(button.center_x(), button.center_y());
+    st.settle(&mut ui);
+    st.keep("volume_devices");
+    let menu = ui.context_menu.as_ref().expect("menu").menu_rect;
+    let bar_top = 760.0 - Theme::MINI_PLAYER_BOTTOM_MARGIN - Theme::MINI_PLAYER_HEIGHT;
+    assert!(menu.bottom() <= bar_top, "{menu:?} covers the player bar at {bar_top}");
+    let device =
+        hit(&ui, |a| matches!(a, UiAction::SelectOutputDevice(id) if id == "b")).expect("device");
+    ui.on_mouse_down(device.center_x(), device.center_y());
+    ui.on_mouse_up(device.center_x(), device.center_y());
+    st.settle(&mut ui);
+    assert_eq!(ui.settings.preferred_output_device_id, "b");
+    assert!(ui.context_menu.is_none());
+    // The right button on the speaker opens the same menu.
+    assert!(ui.on_right_click(speaker.center_x(), speaker.center_y()));
+    assert!(matches!(
+        ui.context_menu.as_ref().map(|m| &m.target),
+        Some(ContextMenuTarget::OutputDevices)
+    ));
+    ui.execute_action(UiAction::SelectFollowSystemDefaultOutput);
+    st.done();
+}
+
+#[test]
+fn the_output_device_is_chosen_from_the_player_bar() {
+    let (mut st, mut ui) = stage_with(true, 6);
+    ui.devices = two_devices();
     st.r.resize(1280, 760, 1.25);
     ui.execute_action(UiAction::ToggleMorePopover);
     st.settle(&mut ui);

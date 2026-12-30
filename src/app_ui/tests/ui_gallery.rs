@@ -217,6 +217,12 @@ const SCENES: &[(&str, SceneFn)] = &[
         let icon = s.ui.volume_popover_anchor;
         s.at(icon.center_x(), icon.center_y());
     }),
+    ("output_device_menu", |s| {
+        s.home();
+        s.ui.devices = devices();
+        s.frames(3);
+        s.act(UiAction::OpenOutputDeviceMenu);
+    }),
     ("output_devices", |s| {
         s.home();
         s.frames(3);
