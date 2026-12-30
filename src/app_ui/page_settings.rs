@@ -1447,7 +1447,7 @@ impl AppUi {
                         // The server answers in terse Chinese only.
                         status: match qr.status_code {
                             800 => "二维码已过期，请点击刷新".to_string(),
-                            801 => "请使用网易云音乐 App 扫码登录".to_string(),
+                            801 => "等待网易云 App 扫码...".to_string(),
                             802 => "已扫码，请在手机端确认登录".to_string(),
                             _ => qr.status_text.clone(),
                         },

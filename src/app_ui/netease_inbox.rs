@@ -582,9 +582,9 @@ impl AppUi {
             } else {
                 (Theme::control_fill(), Theme::text_muted())
             };
-            let text = if inbox.sending { "" } else { "发送" };
+            let text = if inbox.sending { "".into() } else { i18n::ui_label("发送") };
             let action = can_send.then_some(UiAction::NetEaseInboxSend);
-            self.draw_modal_rect_button(r, send_r, 9.0, Some(fill), text, 12.6, 600, label, action);
+            self.draw_modal_rect_button(r, send_r, 9.0, Some(fill), &text, 12.6, 600, label, action);
             if inbox.sending {
                 r.draw_loading_spinner(send_r.center_x(), send_r.center_y(), 7.0, self.spinner_phase, label);
             }

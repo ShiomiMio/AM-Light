@@ -390,7 +390,7 @@ const SCENES: &[(&str, SceneFn)] = &[
     ("ne_browse_category", |s| s.netease_tab(5)),
     ("ne_browse_category_loading", |s| {
         s.netease_tab(5);
-        s.ui.ne_browse_cat_cards.clear();
+        s.ui.ne_browse_cat_cards.values_mut().for_each(Vec::clear);
     }),
     ("ne_radio", |s| s.netease(PageRoute::Radio)),
     ("ne_inbox", |s| s.netease_inbox(0)),

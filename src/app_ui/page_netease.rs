@@ -1184,7 +1184,7 @@ impl AppUi {
                     r.stroke_rounded_rect_inset(art, 10.0, Theme::ink(0.08 + 0.08 * hov_t), 0.9);
                     let item = ShelfItems::Cards(items).get(mi);
                     let current = self.shelf_card_current(&item);
-                    let name = RectF::new(cover.x, cover.bottom() + 6.0, cover.w, 36.0);
+                    let name = RectF::new(cover.x, cover.bottom() + 6.0, cover.w, 32.0);
                     let color = if current.is_some() { Theme::accent() } else { Theme::text_primary() };
                     let title = i18n::translate_ui_text(&card.title);
                     r.draw_text_wrapped_ellipsis(&title, name, 12.0, 500, color, TextAlign::Left);
