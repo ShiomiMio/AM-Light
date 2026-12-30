@@ -1360,6 +1360,7 @@ impl AppUi {
                     } else {
                         0.62 + 0.38 * smoothstep(0.0, 0.88, ease)
                     };
+                    self.flying_cover = Some((anim.from_rect, cur_r));
                     launch_anim_frame = Some((cur_r, cur_rad, anim.artwork_url, behind_smooth));
                 }
             } else {

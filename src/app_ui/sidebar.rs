@@ -8,6 +8,8 @@ const MINIMAL_ROW_STRIDE: f32 = MINIMAL_ROW_H + 2.0;
 const MINI_VOLUME_SLOT_W: f32 = 116.0;
 /// Collapsed speaker trigger button in the player bar (`volume` slot when hover popover is used).
 const MINI_VOLUME_COLLAPSED_SLOT_W: f32 = 36.0;
+/// How far a cover has flown home when it starts to give way to the card under it.
+const COVER_LANDING: f32 = 0.86;
 /// Narrowest title/artist column (and progress line) before the player bar drops extras.
 const MINI_META_MIN_W: f32 = 150.0;
 /// What the player bar still has room for next to a title of `MINI_META_MIN_W`.
@@ -311,6 +313,10 @@ impl AppUi {
         if item_id.is_empty() || card_rect.w <= 10.0 || card_rect.h <= 10.0 {
             return false;
         }
+        let landing = self
+            .cover_return_anim
+            .as_ref()
+            .is_some_and(|anim| self.cover_return_ease(anim).1 >= COVER_LANDING);
         if let Some(ref mut anim) = self.cover_return_anim {
             if anim.target_id == item_id {
                 anim.to_rect = card_rect;
@@ -322,10 +328,29 @@ impl AppUi {
                         ab.origin_radius = card_radius;
                     }
                 }
-                return true;
+                // Close to its place the cover dissolves into the finished card, caption included.
+                return !landing;
             }
         }
         false
+    }
+
+    /// How far a returning cover has come, and whether it has arrived.
+    fn cover_return_ease(&self, anim: &CoverReturnAnimState) -> (bool, f32) {
+        let linked_ab = anim.linked_album_expand
+            && self
+                .album_bg_expand
+                .as_ref()
+                .is_some_and(|ab| ab.is_closing && ab.target_id == anim.target_id);
+        if linked_ab {
+            let et = self.album_bg_expand_spring.value.clamp(0.0, 1.0);
+            let p = (1.0 - (et / anim.start_expand_t.max(0.05))).clamp(0.0, 1.0);
+            (et <= 0.012 || p >= 0.992, p)
+        } else {
+            let raw_t = (anim.started_at.elapsed().as_secs_f32() / anim.duration_sec.max(0.05))
+                .clamp(0.0, 1.0);
+            (raw_t >= 0.996, pace::settle(raw_t))
+        }
     }
 
     /// Renders the reverse flying cover (`detail hero -> origin card`) on `NavigateBack`.
@@ -337,20 +362,7 @@ impl AppUi {
             self.cover_return_anim = None;
             return;
         }
-        let linked_ab = anim.linked_album_expand
-            && self
-                .album_bg_expand
-                .as_ref()
-                .is_some_and(|ab| ab.is_closing && ab.target_id == anim.target_id);
-        let (done, ease) = if linked_ab {
-            let et = self.album_bg_expand_spring.value.clamp(0.0, 1.0);
-            let p = (1.0 - (et / anim.start_expand_t.max(0.05))).clamp(0.0, 1.0);
-            (et <= 0.012 || p >= 0.992, p)
-        } else {
-            let raw_t = (anim.started_at.elapsed().as_secs_f32() / anim.duration_sec.max(0.05))
-                .clamp(0.0, 1.0);
-            (raw_t >= 0.996, pace::settle(raw_t))
-        };
+        let (done, ease) = self.cover_return_ease(&anim);
         if done {
             self.cover_return_anim = None;
             return;
@@ -367,7 +379,9 @@ impl AppUi {
             (anim.from_radius + (anim.to_radius - anim.from_radius) * ease)
                 .clamp(0.0, cur_r.w.min(cur_r.h) * 0.5)
         };
-        let shadow_a = 0.20 * (1.0 - ease * 0.55);
+        self.flying_cover = Some((anim.from_rect, cur_r));
+        let alpha = 1.0 - smoothstep(COVER_LANDING, 0.985, ease);
+        let shadow_a = 0.20 * (1.0 - ease * 0.55) * alpha;
         r.draw_soft_cover_shadow(cur_r, cur_rad, 8.0 * (1.0 - ease * 0.4), 12.0 * (1.0 - ease * 0.4), shadow_a);
         let primary = anim.artwork_url.as_deref();
         let fallback = anim.fallback_artwork_url.as_deref();
@@ -376,9 +390,9 @@ impl AppUi {
         } else if let Some(fb) = fallback.filter(|s| !s.is_empty()) {
             self.request_artwork(r, fb, false);
         }
-        let drew = r.draw_rounded_artwork_with_underlay(primary, fallback, true, cur_r, cur_rad, 1.0);
+        let drew = r.draw_rounded_artwork_with_underlay(primary, fallback, true, cur_r, cur_rad, alpha);
         if !drew {
-            r.fill_rounded_rect(cur_r, cur_rad, Theme::bg_elevated());
+            r.fill_rounded_rect(cur_r, cur_rad, Theme::bg_elevated().with_alpha(alpha));
             r.draw_icon(
                 if anim.is_artist {
                     SfIcon::Mic
@@ -386,13 +400,13 @@ impl AppUi {
                     SfIcon::Albums
                 },
                 cur_r.inset(cur_r.w * 0.32, cur_r.h * 0.32),
-                Theme::text_muted(),
+                Theme::text_muted().with_alpha(Theme::text_muted().a * alpha),
             );
         }
         r.stroke_rounded_rect(
             cur_r,
             cur_rad,
-            Theme::ink(0.16 * (1.0 - ease * 0.45)),
+            Theme::ink(0.16 * (1.0 - ease * 0.45) * alpha),
             1.0,
         );
     }

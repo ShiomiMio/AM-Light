@@ -467,7 +467,13 @@ const STRIPS: &[(&str, SceneFn, SceneFn)] = &[
         s.frames(5);
         s.act(UiAction::Navigate(PageRoute::LibAlbums));
     }),
-    ("move_loaded", |s| s.route(PageRoute::Home), |s| s.home()),
+    ("move_loaded", |s| {
+        s.route(PageRoute::Home);
+        s.ui.home_in_flight.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+    }, |s| {
+        s.ui.home_in_flight.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
+        s.home();
+    }),
     ("move_cover", |s| {
         s.ui.lib_songs = (0..40)
             .map(|i| {

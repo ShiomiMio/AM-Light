@@ -233,6 +233,8 @@ impl AppUi {
             route_trans_dir: 1.0,
             page_fade_t: 0.0,
             page_fade_pending: false,
+            page_view_shown: PageView::default(),
+            flying_cover: None,
             page_stretch: PageStretch::default(),
             scroll_restore: None,
             lyrics_open_spring: lyrics::Spring1D::paced(0.0, pace::SHEET_IN),
