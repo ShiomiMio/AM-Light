@@ -83,12 +83,22 @@ impl PageScrollbarState {
         if is_dragging {
             return (1.0 - self.hover_t).abs() > 0.005 || (1.0 - self.activity_t).abs() > 0.005;
         }
-        if self.hold_remaining_sec > 0.0 {
-            return true;
-        }
-        let act_moving = self.activity_t > 0.005 && self.activity_t < 0.995;
+        // At full strength it only waits: `wake_ms` asks for the frame that starts the fade.
+        let act_moving = self.activity_t < 0.995
+            && (self.activity_t > 0.005 || self.hold_remaining_sec > 0.0);
         let hov_moving = self.hover_t > 0.005 && self.hover_t < 0.995;
         act_moving || hov_moving
+    }
+
+    /// Milliseconds until the highlighted thumb starts to fade.
+    pub fn wake_ms(&self) -> Option<u32> {
+        (self.hold_remaining_sec > 0.0)
+            .then(|| (self.hold_remaining_sec * 1000.0).ceil() as u32 + 1)
+    }
+
+    /// Counts time that went by without frames.
+    pub fn pass_time(&mut self, slept: f32) {
+        self.hold_remaining_sec = (self.hold_remaining_sec - slept.max(0.0)).max(0.0);
     }
 
     /// Advances scrollbar hover & post-scroll opacity animations by `dt` seconds.

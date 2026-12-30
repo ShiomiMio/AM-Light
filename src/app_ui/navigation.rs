@@ -2919,7 +2919,13 @@ impl AppUi {
                     self.settings.reduce_motion,
                 ) {
                     self.backdrop_fp.valid = false;
+                } else {
+                    self.scroll_page_to_top();
                 }
+                return;
+            }
+            // A page that is scrolled goes back to its top first.
+            if record_history && !self.minimal_mode && self.scroll_page_to_top() {
                 return;
             }
             // Clicking sidebar `专辑` again while already on Albums toggles Cover Flow.
@@ -3463,6 +3469,7 @@ impl AppUi {
         self.scroll_restore = ScrollRestore::to(entry.scroll_y);
         self.scroll_y = entry.scroll_y;
         self.scroll_target_y = entry.scroll_y;
+        self.page_scrollbar.reset_for_route(entry.scroll_y);
         true
     }
 }

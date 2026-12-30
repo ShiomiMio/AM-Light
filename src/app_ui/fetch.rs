@@ -1326,6 +1326,8 @@ impl AppUi {
                 .set_global_enabled(self.settings.motion_artwork_enabled && !self.settings.reduce_motion);
         }
 
+        // The sidebar and the page both change under the pointer.
+        self.fade_whole_window();
         // Clean up cross-backend invalid detail routes from navigation history and detail history cache
         self.nav_history
             .retain(|entry| Self::is_route_compatible_with_backend(&entry.route, next));

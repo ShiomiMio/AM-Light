@@ -3982,6 +3982,8 @@ impl AppUi {
         // A new message in an open toast: the capsule glides to its width, the text fades in.
         let swap = smoothstep(0.0, 1.0, self.banner_swap_t);
         let bw = base_w + (exp_w - base_w) * expand_t;
+        // The line is cut for the width at rest, or its end would come and go with the spring.
+        let room = (bw - 32.0 - icon_w).max(20.0);
         let bw = if swap < 1.0 { self.banner_swap_from_w + (bw - self.banner_swap_from_w) * swap } else { bw };
         if swap >= 1.0 {
             self.banner_swap_from_w = bw;
@@ -4042,9 +4044,9 @@ impl AppUi {
                 r.draw_text_raw(tr, text_r, 12.8, 500, toast_fg, align, false, true);
                 r.pop_clip();
             } else {
-                let room = (toast.w - 32.0 - icon_w).max(20.0);
                 let text_w = (single_w + 1.0).min(room);
                 let text_x = toast.center_x() - (text_w + icon_w) * 0.5 + icon_w;
+                r.push_clip(toast.inset(4.0, 0.0));
                 if let Some(icon) = icon {
                     let at = (text_x - icon_w * 0.5 - 4.0, toast.center_y());
                     Self::draw_banner_icon(r, icon, at, content_alpha);
@@ -4059,6 +4061,7 @@ impl AppUi {
                     true,
                     false,
                 );
+                r.pop_clip();
             }
         }
         if !is_closing {

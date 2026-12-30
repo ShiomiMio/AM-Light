@@ -911,6 +911,101 @@ const STRIPS: &[(&str, SceneFn, SceneFn)] = &[
         s.at(700.0, 400.0);
         s.ui.on_wheel(-3.0);
     }),
+    ("move_back", |s| {
+        s.home();
+        s.scroll(500.0);
+        s.act(UiAction::Navigate(PageRoute::LibSongs));
+    }, |s| s.act(UiAction::NavigateBack)),
+    ("move_album_back", |s| {
+        s.home();
+        s.frames(4);
+        s.click(|a| matches!(a, UiAction::OpenContainerFromCard { .. }));
+        let data = s.album_data();
+        s.ui.detail_data = Some(data);
+        s.ui.detail_loading = false;
+    }, |s| s.act(UiAction::NavigateBack)),
+    ("move_route_twice", |s| s.home(), |s| {
+        s.act(UiAction::Navigate(PageRoute::LibSongs));
+        s.frames(5);
+        s.act(UiAction::Navigate(PageRoute::LibAlbums));
+    }),
+    ("move_loaded", |s| {
+        s.route(PageRoute::Home);
+        s.ui.home_in_flight.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+    }, |s| {
+        s.ui.home_in_flight.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
+        s.home();
+    }),
+    ("move_cover", |s| {
+        s.ui.lib_songs = (0..40)
+            .map(|i| {
+                let mut t = track(i);
+                t.artwork_url = Some(format!("https://example.test/late/{}.jpg", i % 4));
+                t
+            })
+            .collect();
+        s.route(PageRoute::LibSongs);
+    }, |s| {
+        for i in 0..4 {
+            let url = format!("https://example.test/late/{i}.jpg");
+            s.r.upload_decoded_artwork(url, cover(i), false);
+        }
+    }),
+    ("move_cover_flow", |s| s.route(PageRoute::LibAlbums), |s| s.act(UiAction::ToggleAlbumsCoverFlow)),
+    ("move_tab", |s| s.search("night"), |s| s.act(UiAction::SetSearchFilter(1))),
+    ("move_local_tab", |s| s.local(LocalMusicSubTab::Songs), |s| {
+        s.act(UiAction::SetLocalMusicSubTab(LocalMusicSubTab::Albums));
+    }),
+    ("move_queue_remove", |s| {
+        s.home();
+        s.queue();
+        s.frames(3);
+        s.act(UiAction::ToggleQueuePopover);
+    }, |s| s.act(UiAction::RemoveQueueIndex(1))),
+    ("move_queue_close", |s| {
+        s.home();
+        s.queue();
+        s.frames(3);
+        s.act(UiAction::ToggleQueuePopover);
+    }, |s| s.act(UiAction::ToggleQueuePopover)),
+    ("move_context_menu_close", |s| {
+        s.route(PageRoute::LibSongs);
+        s.frames(3);
+        s.context_menu();
+    }, |s| s.ui.context_menu = None),
+    ("move_dialog_close", |s| {
+        s.home();
+        s.ui.close_prompt_open = true;
+    }, |s| s.act(UiAction::ClosePromptCancel)),
+    ("move_toast_close", |s| {
+        s.home();
+        s.toast("已添加到资料库", false);
+    }, |s| s.ui.banner_text = None),
+    ("move_theme", |s| s.home(), |s| {
+        let other = if Theme::is_light() { AppThemeMode::Dark } else { AppThemeMode::Light };
+        s.ui.apply_theme_mode(other);
+    }),
+    ("move_source", |s| s.home(), |s| s.act(UiAction::SetPlaybackBackend(PlaybackBackend::NetEase))),
+    ("move_section", |s| s.home(), |s| s.act(UiAction::ToggleSectionLibrary)),
+    ("move_settings_push", |s| s.route(PageRoute::Settings), |s| {
+        s.act(UiAction::OpenSettingsSubpage(SettingsSectionId::Appearance));
+    }),
+    ("move_settings_detail", |s| s.settings(SettingsSectionId::Appearance), |s| {
+        s.act(UiAction::OpenSettingsDetail(SettingsDetailPage::Material));
+    }),
+    ("move_settings_window_close", |s| {
+        s.home();
+        s.frames(3);
+        s.ui.open_settings_overlay(None);
+    }, |s| s.ui.close_settings_overlay()),
+    ("move_inbox", |s| {
+        s.home();
+        s.ui.settings.playback_backend = PlaybackBackend::NetEase;
+    }, |s| s.ui.ne_inbox.open = true),
+    ("move_new_playlist", |s| {
+        s.home();
+        s.ui.settings.playback_backend = PlaybackBackend::NetEase;
+    }, |s| s.act(UiAction::OpenNetEaseCreatePlaylist)),
 ];
 
 struct Stage {

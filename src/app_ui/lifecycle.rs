@@ -233,6 +233,8 @@ impl AppUi {
             route_trans_dir: 1.0,
             page_fade_t: 0.0,
             page_fade_pending: false,
+            page_view_shown: PageView::default(),
+            flying_cover: None,
             page_stretch: PageStretch::default(),
             scroll_restore: None,
             lyrics_open_spring: lyrics::Spring1D::paced(0.0, pace::SHEET_IN),
@@ -2128,10 +2130,16 @@ impl AppUi {
                 let left = self.banner_duration_ms.max(1500) as u128;
                 left.saturating_sub(shown_at.elapsed().as_millis()) as u32 + 1
             });
-        [self.marquee_next_wake_ms(), self.tooltip.wake_ms(), banner_ends]
-            .into_iter()
-            .flatten()
-            .min()
+        [
+            self.marquee_next_wake_ms(),
+            self.tooltip.wake_ms(),
+            banner_ends,
+            self.page_scrollbar.wake_ms(),
+            self.sidebar_scrollbar.wake_ms(),
+        ]
+        .into_iter()
+        .flatten()
+        .min()
     }
 
     pub fn set_test_mini_player_marquee_metrics(

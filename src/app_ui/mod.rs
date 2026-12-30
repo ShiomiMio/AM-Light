@@ -370,6 +370,9 @@ pub struct AppUi {
     /// Opacity left of the old page while it fades over the new one, `1.0` at the start.
     page_fade_t: f32,
     page_fade_pending: bool,
+    page_view_shown: PageView,
+    /// Where the cover in flight set off and where it is, in this frame.
+    flying_cover: Option<(RectF, RectF)>,
     page_stretch: PageStretch,
     scroll_restore: Option<ScrollRestore>,
     pub lyrics_open_spring: lyrics::Spring1D,
