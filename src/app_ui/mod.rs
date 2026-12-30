@@ -681,7 +681,6 @@ pub struct AppUi {
         u64,
         crate::d2d_renderer::DecodedArtworkCpu,
     )>,
-    pending_art_bytes: std::collections::VecDeque<(String, bool, Vec<u8>)>,
     enriched_adam_ids: HashSet<String>,
     smtc_catalog_cache: HashMap<String, CachedSmtcEnrichment>,
 

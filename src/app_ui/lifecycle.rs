@@ -536,7 +536,6 @@ impl AppUi {
             art_attempted_dims: HashMap::with_capacity(64),
             art_epoch: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(1)),
             pending_art_uploads: std::collections::VecDeque::with_capacity(16),
-            pending_art_bytes: std::collections::VecDeque::with_capacity(8),
             enriched_adam_ids: HashSet::new(),
             smtc_catalog_cache: HashMap::new(),
             settings_save_gen: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
@@ -3350,7 +3349,6 @@ impl AppUi {
 
         let dynamic_dirty = r.has_active_artwork_fade()
             || !self.pending_art_uploads.is_empty()
-            || !self.pending_art_bytes.is_empty()
             || self.art_fading_until.is_some_and(|t| Instant::now() < t)
             || (!self.settings.reduce_motion && self.is_showing_loading_skeleton())
             || self.shelves.is_revealing()
@@ -5581,7 +5579,6 @@ impl AppUi {
             .art_fading_until
             .is_some_and(|t| Instant::now() < t)
             || !self.pending_art_uploads.is_empty()
-            || !self.pending_art_bytes.is_empty()
         {
             return true;
         }
@@ -5952,7 +5949,6 @@ impl AppUi {
             .art_fading_until
             .is_some_and(|t| Instant::now() < t)
             || !self.pending_art_uploads.is_empty()
-            || !self.pending_art_bytes.is_empty()
         {
             return true;
         }

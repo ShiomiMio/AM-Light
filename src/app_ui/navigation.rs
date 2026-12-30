@@ -3120,12 +3120,6 @@ impl AppUi {
                 false
             }
         });
-        self.pending_art_bytes.retain(|(u, hero, _)| {
-            *hero
-                || keep_stem
-                    .as_deref()
-                    .is_some_and(|ks| am_api::artwork_canonical_stem_ref(u) == ks)
-        });
         self.last_visible_playing_row_rect = None;
         self.last_detail_hero_rect = None;
         let prev_scroll_y = self.scroll_y.max(0.0);

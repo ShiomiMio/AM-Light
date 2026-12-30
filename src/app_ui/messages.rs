@@ -2281,17 +2281,6 @@ impl AppUi {
                     self.auth_result = Some(res);
                     self.set_banner(msg, is_err);
                 }
-                AsyncMsg::ArtworkBytes { url, hero, bytes } => {
-                    let stem = am_api::artwork_canonical_stem(&url);
-                    self.pending_art.remove(&format!("{hero}:{stem}"));
-                    // Defer synchronous WIC decoding into a bounded queue (max 4/frame) so startup
-                    // or album-grid bursts never stall `UiStage::Drain`.
-                    if hero {
-                        self.pending_art_bytes.push_front((url, hero, bytes));
-                    } else {
-                        self.pending_art_bytes.push_back((url, hero, bytes));
-                    }
-                }
                 AsyncMsg::ArtworkDecoded {
                     req_key,
                     url,
@@ -4290,28 +4279,6 @@ impl AppUi {
             }
         }
         if drain_budget_hit && self.wake_hwnd != 0 {
-            Self::post_ui_wake(self.wake_hwnd);
-        }
-
-        // Budget synchronous WIC decoding for `ArtworkBytes` to max 4 decodes/frame (hero prioritized)
-        let mut sync_art_decodes = 0usize;
-        while sync_art_decodes < 4 {
-            if sync_art_decodes > 0
-                && drain_start.elapsed() >= std::time::Duration::from_millis(10)
-            {
-                break;
-            }
-            let Some((url, hero, bytes)) = self.pending_art_bytes.pop_front() else {
-                break;
-            };
-            sync_art_decodes += 1;
-            changed = true;
-            if renderer.insert_artwork_bytes(url, &bytes, hero) && renderer.has_fading_artwork() {
-                self.art_fading_until =
-                    Some(Instant::now() + std::time::Duration::from_millis(210));
-            }
-        }
-        if !self.pending_art_bytes.is_empty() && self.wake_hwnd != 0 {
             Self::post_ui_wake(self.wake_hwnd);
         }
 

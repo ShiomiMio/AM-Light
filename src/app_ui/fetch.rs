@@ -1306,7 +1306,6 @@ impl AppUi {
         self.failed_art.clear();
         self.art_attempted_dims.clear();
         self.pending_art_uploads.clear();
-        self.pending_art_bytes.clear();
         if next != PlaybackBackend::Bilibili && self.bili_video_stage.open {
             self.close_bili_video_stage_ex(false);
         }

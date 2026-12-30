@@ -793,11 +793,6 @@ pub enum AsyncMsg {
     DevicesLoaded(Vec<AudioOutputDevice>),
     BinauralUpdated(BinauralStatus),
     AuthVerified(AuthVerifyResult),
-    ArtworkBytes {
-        url: String,
-        hero: bool,
-        bytes: Vec<u8>,
-    },
     ArtworkDecoded {
         req_key: String,
         url: String,

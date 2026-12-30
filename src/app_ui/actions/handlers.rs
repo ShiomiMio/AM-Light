@@ -261,7 +261,6 @@ impl AppUi {
             self.abort_hover_detail_prefetch();
             self.pending_art_uploads
                 .retain(|(_, _, hero, _, _)| *hero);
-            self.pending_art_bytes.retain(|(_, hero, _)| *hero);
             self.last_visible_playing_row_rect = None;
             self.last_detail_hero_rect = None;
             let restored_scroll = entry.scroll_y.max(0.0);
