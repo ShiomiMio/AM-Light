@@ -1353,6 +1353,7 @@ pub struct CachedSmtcEnrichment {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BiliVideoPopover {
     Quality,
+    Speed,
     Codec,
     DanmakuSettings,
     PlayerSettings,
@@ -2279,6 +2280,7 @@ pub enum UiAction {
     ToggleBiliVideoHwAccel,
     SetBiliVideoCodecPref(crate::bilibili_api::BiliVideoCodecPref),
     SetBiliVideoMaxHeight(u32),
+    SetBiliVideoSpeed(f32),
     ToggleBiliVideoPopover(BiliVideoPopover),
     CloseBiliVideoPopover,
     ExpandBiliPiP,
@@ -2313,6 +2315,7 @@ pub enum UiAction {
     RetryBiliVideoComments,
     /// Shows a long comment in full, or folds it again.
     ToggleBiliCommentExpand(String),
+    ToggleBiliPostExpand(String),
     LoadMoreBiliVideoComments,
     UndoBiliSponsorSkip,
     AcceptBiliSponsorSkip,

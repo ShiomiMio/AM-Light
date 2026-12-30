@@ -518,9 +518,35 @@ const SCENES: &[(&str, SceneFn)] = &[
         s.route(PageRoute::Home);
     }),
     ("bili_home", |s| s.bili(PageRoute::Home)),
-    ("bili_favorites", |s| s.bili(PageRoute::BiliFavorites)),
-    ("bili_dynamic", |s| s.bili(PageRoute::BiliDynamic)),
-    ("bili_messages", |s| s.bili(PageRoute::BiliMessages)),
+    ("bili_home_card_hover", |s| {
+        s.bili(PageRoute::Home);
+        s.frames(4);
+        s.at(s.w - 140.0, 270.0);
+    }),
+    ("bili_home_loading", |s| {
+        s.bili(PageRoute::Home);
+        s.ui.bili_home.feed_items.clear();
+        s.ui.bili_home.feed_loading = true;
+    }),
+    ("bili_home_error", |s| {
+        s.bili(PageRoute::Home);
+        s.ui.bili_home.feed_items.clear();
+        s.ui.bili_home.feed_error = Some("首页推荐请求失败: error sending request for url".into());
+    }),
+    ("bili_ranking", |s| {
+        s.bili(PageRoute::Home);
+        s.ui.bili_home.active_tab = page_bili_home::BiliHomeTab::Ranking(0);
+    }),
+    ("bili_favorites", |s| s.bili_signed_in(PageRoute::BiliFavorites)),
+    ("bili_dynamic", |s| {
+        s.bili_signed_in(PageRoute::BiliDynamic);
+        s.ui.bili_social.dyn_filter = crate::bilibili_api::BiliDynamicFilter::All;
+    }),
+    ("bili_dynamic_videos", |s| s.bili_signed_in(PageRoute::BiliDynamic)),
+    ("bili_messages", |s| s.bili_signed_in(PageRoute::BiliMessages)),
+    ("bili_signed_out", |s| s.bili(PageRoute::BiliFavorites)),
+    ("bili_watch_later", |s| s.bili_detail("bili-toview", "稍后再看", "24 个视频")),
+    ("bili_creator", |s| s.bili_detail("bili-up", "流明管弦乐团", "128万 粉丝")),
     ("bili_video", |s| s.bili_video()),
     ("bili_video_skipped", |s| {
         s.bili_video();
@@ -560,6 +586,76 @@ const SCENES: &[(&str, SceneFn)] = &[
         s.ui.bili_video_stage.comments_more_error = Some("timeout".into());
         s.frames(3);
         s.ui.bili_video_stage.left_scroll_target_y = 9000.0;
+    }),
+    ("bili_video_playing", |s| s.bili_video_playing(1920, 1080)),
+    ("bili_video_seek", |s| {
+        s.bili_video_playing(1920, 1080);
+        s.skip_segments();
+        s.frames(3);
+        s.hover(|a| matches!(a, UiAction::ScrubMiniPlayerSeek(_)));
+    }),
+    ("bili_video_pip_half", |s| {
+        s.bili_video_playing(1920, 1080);
+        s.bili_scroll(0.5);
+    }),
+    ("bili_video_pip", |s| {
+        s.bili_video_playing(1920, 1080);
+        s.bili_scroll(1.2);
+    }),
+    ("bili_video_pip_hover", |s| {
+        s.bili_video_playing(1920, 1080);
+        s.bili_scroll(1.2);
+        s.frames(4);
+        let r = s.ui.bili_video_stage.player_rect;
+        s.at(r.center_x(), r.center_y());
+    }),
+    ("bili_video_square", |s| s.bili_video_playing(1440, 1080)),
+    ("bili_video_portrait", |s| s.bili_video_playing(1080, 1920)),
+    ("bili_video_portrait_volume", |s| {
+        s.bili_video_playing(1080, 1920);
+        s.frames(3);
+        s.act(UiAction::ToggleBiliVideoPopover(BiliVideoPopover::Volume));
+    }),
+    ("bili_video_quality", |s| {
+        s.bili_video_playing(1920, 1080);
+        s.ui.bili_video_stage.available_heights = vec![2160, 1080, 720, 480, 360];
+        s.frames(3);
+        s.act(UiAction::ToggleBiliVideoPopover(BiliVideoPopover::Quality));
+    }),
+    ("bili_video_speed", |s| {
+        s.bili_video_playing(1920, 1080);
+        s.frames(3);
+        s.act(UiAction::SetBiliVideoSpeed(1.5));
+        s.act(UiAction::ToggleBiliVideoPopover(BiliVideoPopover::Speed));
+    }),
+    ("bili_video_codec", |s| {
+        s.bili_video_playing(1920, 1080);
+        s.frames(3);
+        s.act(UiAction::ToggleBiliVideoPopover(BiliVideoPopover::Codec));
+    }),
+    ("bili_video_fullscreen", |s| {
+        s.bili_video_playing(1920, 1080);
+        s.ui.is_window_fullscreen = true;
+        s.frames(3);
+        s.at(s.w * 0.5, s.h - 30.0);
+    }),
+    ("bili_video_coin", |s| {
+        s.bili_video_playing(1920, 1080);
+        s.ui.bili_video_stage.confirm = Some(BiliVideoConfirm::Coin);
+    }),
+    ("bili_video_loading", |s| {
+        s.bili_video();
+        s.ui.bili_video_stage.page_info = None;
+        s.ui.bili_video_stage.page_info_loading = true;
+        s.ui.bili_video_stage.comments.clear();
+        s.ui.bili_video_stage.comments_loading = true;
+    }),
+    ("bili_video_failed", |s| {
+        s.bili_video_playing(1920, 1080);
+        s.ui.bili_video_engine.stop();
+        s.ui.bili_video_engine.mark_unavailable("啥都木有 (-404)".into());
+        s.ui.bili_video_stage.comments.clear();
+        s.ui.bili_video_stage.comments_error = Some("评论区已关闭".into());
     }),
 ];
 
@@ -1160,6 +1256,133 @@ impl Stage {
             .into(),
             ..Default::default()
         });
+    }
+
+    /// The pages that need an account, with its messages and posts.
+    fn bili_signed_in(&mut self, route: PageRoute) {
+        use crate::bilibili_api::{
+            BiliDynamicItem, BiliDynamicUp, BiliMessageItem, BiliMessageTab, BiliMessageUnread,
+        };
+        self.bili(route);
+        self.ui.bili_account.logged_in = true;
+        self.ui.bili_account.nickname = "深夜听众".into();
+        let social = &mut self.ui.bili_social;
+        social.unread = BiliMessageUnread { reply: 3, at: 0, like: 128, sys_msg: 1, whisper: 0 };
+        let texts = [
+            "这段弦乐编配太舒服了，请问鼓是用什么采样的？",
+            "同问！副歌进来的那一下我直接把耳机摘下来看了一眼是不是外放，声场宽得离谱，已经循环了一下午，完全停不下来，期待下一期。",
+            "",
+            "谢谢分享",
+        ];
+        social.msg_items = (0..8)
+            .map(|i| BiliMessageItem {
+                id: format!("m{i}"),
+                tab: BiliMessageTab::Reply,
+                sender_name: ALBUMS[i].1.into(),
+                sender_avatar: (i % 3 != 1).then(|| art(i)),
+                summary: texts[i % texts.len()].into(),
+                source_title: if i % 3 == 2 { String::new() } else { format!("【4K】{} 现场完整版", ALBUMS[i].0) },
+                source_bvid: (i % 3 != 2).then(|| "BV1xx411c7mD".to_string()),
+                timestamp: 1_797_000_000 - i as i64 * 40_000,
+                unread: i < 3,
+                count: if i == 1 { 12 } else { 1 },
+            })
+            .collect();
+        social.dyn_ups = (0..16)
+            .map(|i| BiliDynamicUp {
+                mid: i as u64 + 1,
+                name: ALBUMS[i].1.into(),
+                avatar_url: Some(art(i)),
+                has_update: i % 4 == 1,
+            })
+            .collect();
+        let post = |i: usize| BiliDynamicItem {
+            id: format!("d{i}"),
+            dynamic_type: "DYNAMIC_TYPE_AV".into(),
+            author_name: ALBUMS[i].1.into(),
+            author_mid: i as u64 + 1,
+            author_avatar: Some(art(i)),
+            pub_label: format!("{} 小时前", i + 2),
+            pub_ts: 1_797_000_000,
+            like_count: 12_040 + i as u64 * 77,
+            comment_count: 318,
+            ..Default::default()
+        };
+        social.dyn_items = vec![
+            BiliDynamicItem {
+                text: "录音棚的下午。\n新歌的弦乐今天全部录完了，下周混音。先放几张照片，感谢大家一直以来的支持！".into(),
+                images: (3..8).map(art).collect(),
+                ..post(4)
+            },
+            BiliDynamicItem { text: "新视频来了".into(), video: Some(bili_item(2)), ..post(2) },
+            BiliDynamicItem {
+                text: "这首我听了一整年。".into(),
+                forward_author: Some("Kaito Ensemble".into()),
+                forward_text: Some("巡演最后一站的完整录音终于整理好了，一共两小时十七分钟，建议戴耳机。".into()),
+                ..post(6)
+            },
+            BiliDynamicItem { text: "写了一点关于这张唱片的事。".repeat(24), ..post(9) },
+        ];
+        social.dyn_items.extend((3..12).map(|i| BiliDynamicItem { video: Some(bili_item(i)), ..post(i) }));
+        social.dyn_has_more = true;
+    }
+
+    fn bili_detail(&mut self, kind: &str, title: &str, subtitle: &str) {
+        self.bili_signed_in(PageRoute::Home);
+        let tracks = (0..24).map(|i| bili_item(i).track_input).collect();
+        self.open_detail(ContainerDetailData {
+            id: "1".into(),
+            kind: kind.into(),
+            title: title.into(),
+            subtitle: subtitle.into(),
+            description: String::new(),
+            artwork_url: Some(art(1)),
+            motion_video_url: None,
+            tracks,
+            related_albums: Vec::new(),
+            release_sections: Vec::new(),
+        });
+    }
+
+    /// The video page with a picture, danmaku and comments with links and emotes.
+    fn bili_video_playing(&mut self, w: u32, h: u32) {
+        use page_bili_tests as made_up;
+        self.bili_video();
+        for (url, pink) in [(made_up::TEST_EMOTE_DOGE_URL, false), (made_up::TEST_EMOTE_ZAN_URL, true)] {
+            self.r.insert_artwork_bytes(url.to_string(), &made_up::synthetic_emote_bmp(pink), false);
+        }
+        let (fw, fh) = (w / 3, h / 3);
+        let picture = made_up::synthetic_video_frame_bgra(fw, fh, 0);
+        self.ui.bili_video_engine.inject_test_frame(fw, fh, picture);
+        let mut info = made_up::sample_rich_page_info(w, h);
+        for (i, v) in info.related_videos.iter_mut().enumerate() {
+            v.cover_url = Some(art(i + 3));
+        }
+        info.related_videos.extend((6..16).map(bili_item));
+        let stage = &mut self.ui.bili_video_stage;
+        stage.video_aspect_override_for_test = Some((w, h));
+        stage.page_info = Some(info);
+        stage.followed_up = true;
+        stage.liked = true;
+        stage.is_favored = true;
+        stage.danmaku_items = made_up::sample_dense_danmaku_48(61.4);
+        stage.danmaku_rev += 1;
+        let mut talk = made_up::sample_rich_bili_comments();
+        talk.extend(comments());
+        stage.comments = talk;
+    }
+
+    /// Scrolls the video page by a part of the way at which the player is small.
+    fn bili_scroll(&mut self, part: f32) {
+        self.frames(3);
+        let stage = &mut self.ui.bili_video_stage;
+        let way = page_bili_video::bili_pip_transition_distance(
+            stage.player_rect.h,
+            stage.left_meta_block_h,
+            stage.left_max_scroll_y,
+        );
+        stage.left_scroll_y = (way * part).min(stage.left_max_scroll_y);
+        stage.left_scroll_target_y = stage.left_scroll_y;
     }
 
     fn skip_segments(&mut self) {

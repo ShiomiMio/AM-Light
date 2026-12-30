@@ -482,7 +482,7 @@ fn bili_favourites_detail_page_loads_past_the_first_batch() {
     });
 }
 
-fn synthetic_video_frame_bgra(width: u32, height: u32, palette_kind: u8) -> Vec<u8> {
+pub(super) fn synthetic_video_frame_bgra(width: u32, height: u32, palette_kind: u8) -> Vec<u8> {
     let mut out = vec![0u8; (width * height * 4) as usize];
     for y in 0..height {
         let fy = y as f32 / height.max(1) as f32;
@@ -556,7 +556,7 @@ fn encode_bgra_bmp(width: u32, height: u32, bgra: &[u8]) -> Vec<u8> {
     out
 }
 
-fn synthetic_emote_bmp(pink_style: bool) -> Vec<u8> {
+pub(super) fn synthetic_emote_bmp(pink_style: bool) -> Vec<u8> {
     let sz = 32u32;
     let mut bgra = vec![0u8; (sz * sz * 4) as usize];
     let c = sz as f32 * 0.5;
@@ -597,10 +597,10 @@ fn synthetic_emote_bmp(pink_style: bool) -> Vec<u8> {
     encode_bgra_bmp(sz, sz, &bgra)
 }
 
-const TEST_EMOTE_DOGE_URL: &str = "https://test.local/bili_emote/doge.bmp";
-const TEST_EMOTE_ZAN_URL: &str = "https://test.local/bili_emote/zan.bmp";
+pub(super) const TEST_EMOTE_DOGE_URL: &str = "https://test.local/bili_emote/doge.bmp";
+pub(super) const TEST_EMOTE_ZAN_URL: &str = "https://test.local/bili_emote/zan.bmp";
 
-fn sample_rich_bili_comments() -> Vec<crate::comments::SongCommentItem> {
+pub(super) fn sample_rich_bili_comments() -> Vec<crate::comments::SongCommentItem> {
     use crate::comments::{CommentEmote, CommentJumpLink, SongCommentItem};
     vec![
         SongCommentItem {
@@ -690,7 +690,7 @@ fn sample_rich_bili_comments() -> Vec<crate::comments::SongCommentItem> {
     ]
 }
 
-fn sample_rich_page_info(video_w: u32, video_h: u32) -> BiliVideoPageInfo {
+pub(super) fn sample_rich_page_info(video_w: u32, video_h: u32) -> BiliVideoPageInfo {
     BiliVideoPageInfo {
         bvid: BVID.to_string(),
         aid: 170001,
@@ -829,6 +829,21 @@ fn bili_shortcuts_and_long_press_speed_boost() {
     assert!(!ui.bili_video_stage.right_key_long_press_active);
     assert_eq!(native_player::get_playback_rate(), 1.0);
 
+    // The speed menu: a held key goes back to the chosen speed, the next video keeps it.
+    ui.execute_action(UiAction::SetBiliVideoSpeed(1.5));
+    assert_eq!(native_player::get_playback_rate(), 1.5);
+    ui.bili_video_stage.right_key_down_at =
+        Some(Instant::now() - std::time::Duration::from_millis(350));
+    ui.step_bili_video_hold_shortcuts();
+    assert_eq!(native_player::get_playback_rate(), 2.0);
+    assert!(ui.on_key_up(0x27));
+    assert_eq!(native_player::get_playback_rate(), 1.5);
+    native_player::set_playback_rate(1.0);
+    ui.step_bili_video_hold_shortcuts();
+    assert_eq!(native_player::get_playback_rate(), 1.5);
+    ui.execute_action(UiAction::SetBiliVideoSpeed(1.0));
+    assert_eq!(native_player::get_playback_rate(), 1.0);
+
     // F toggles fullscreen; Q likes video
     assert!(ui.on_bili_video_key_down(b'F' as u16, false, false, false, false));
     assert!(ui.is_window_fullscreen);
@@ -885,7 +900,7 @@ fn bili_av_startup_sync_gate_and_up_page_close() {
     assert!(ui.bili_video_stage.pending_release_tex, "GPU video texture must be released");
 }
 
-fn sample_dense_danmaku_48(base_sec: f64) -> Vec<crate::bili_danmaku::DanmakuItem> {
+pub(super) fn sample_dense_danmaku_48(base_sec: f64) -> Vec<crate::bili_danmaku::DanmakuItem> {
     use crate::bili_danmaku::{DanmakuItem, DanmakuMode};
     let phrases = [
         "前方高能预警！！原声母带太顶了",
@@ -2627,4 +2642,26 @@ fn bili_video_scroll_has_no_painted_scroll_indicators() {
             "fullscreen must stay at rest without scroll indicator animation"
         );
     });
+}
+
+#[test]
+fn bili_errors_say_what_helps_without_codes_or_addresses() {
+    use page_bili_ui::{bili_error_needs_login, bili_error_text};
+    let network = bili_error_text(
+        "B 站请求失败: error sending request for url (https://api.bilibili.com/x/web-interface/index)",
+    );
+    assert_eq!(network, "无法连接哔哩哔哩，请检查网络后重试");
+    let limited = bili_error_text("获取推荐失败 (-352): B 站风控校验未通过，请稍后重试或登录账号");
+    assert_eq!(limited, "哔哩哔哩暂时限制了访问，请过一会儿再试");
+    let signed_out = "获取动态失败 (-101): B 站登录状态已失效，请重新扫码登录";
+    assert!(bili_error_needs_login(signed_out) && !bili_error_needs_login(network));
+    assert_eq!(bili_error_text(signed_out), "登录已失效，请重新登录哔哩哔哩");
+    assert_eq!(bili_error_text("评论区已关闭"), "评论区已关闭");
+}
+
+#[test]
+fn bili_player_bar_hides_while_playing_and_stays_while_paused() {
+    assert_eq!(eval_bili_video_player_hud_target(true, false, 3.0, 0.0, true, false), 0.0);
+    assert_eq!(eval_bili_video_player_hud_target(true, true, 3.0, 0.0, true, false), 1.0);
+    assert_eq!(eval_bili_video_player_hud_target(false, false, 9.0, 9.0, false, false), 1.0);
 }

@@ -1512,6 +1512,10 @@ pub enum SfIcon {
     ThumbUp,
     /// Solid filled thumbs-up (Bilibili web style liked state).
     ThumbUpFilled,
+    ThumbDown,
+    ThumbDownFilled,
+    /// Round coin with the sign for money (Bilibili coins).
+    Coin,
     /// Outlined sun with 8 radial rays (Light mode / Classic).
     Sun,
     /// Outlined crescent moon (Dark mode).

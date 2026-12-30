@@ -3879,6 +3879,7 @@ impl AppUi {
                 self.bili_social.dyn_items.len().hash(&mut ch);
                 self.bili_social.dyn_loading.hash(&mut ch);
                 self.bili_social.dyn_error.hash(&mut ch);
+                self.bili_social.expanded_posts.len().hash(&mut ch);
             }
             PageRoute::BiliMessages => {
                 self.bili_account.logged_in.hash(&mut ch);

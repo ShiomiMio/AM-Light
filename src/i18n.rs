@@ -424,10 +424,10 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
 
         // --- Lyrics Overlay & Controls ---
         ("AM Light · 正在匹配同步歌词...", ["AM Light · 正在配對同步歌詞…", "AM Light · Matching synced lyrics…", "AM Light · 同期歌詞を検索中…", "AM Light · 싱크 가사 매칭 중…"]),
-        ("AM Light · 纯音乐", ["AM Light · 純音樂", "AM Light · Instrumental", "AM Light · インストゥルメンタル", "AM Light · 연주곡"]),
+        ("AM Light · 纯音乐", ["AM Light · 純音樂", "AM Light · Music", "AM Light · 音楽", "AM Light · 음악"]),
         ("正在匹配逐字同步歌词...", ["正在配對逐字同步歌詞…", "Matching word-by-word lyrics…", "タイム同期歌詞を検索中…", "글자별 싱크 가사 매칭 중…"]),
         ("暂无歌词", ["暫無歌詞", "No Lyrics Available", "歌詞がありません", "가사 없음"]),
-        ("纯音乐", ["純音樂", "Instrumental", "インスト", "연주곡"]),
+        ("纯音乐", ["純音樂", "Music", "音楽", "음악"]),
         ("译", ["譯", "Tr", "訳", "번역"]),
         ("流光", ["流光", "Aurora", "オーロラ", "오로라"]),
         ("柔焦", ["柔焦", "Soft", "ソフト", "소프트"]),

@@ -5562,6 +5562,7 @@ impl AppUi {
                     }
                 }
             }
+            UiAction::SetBiliVideoSpeed(speed) => self.set_bili_video_speed(speed),
             UiAction::ToggleBiliVideoPopover(pop) => {
                 if self.bili_video_stage.active_popover == Some(pop) {
                     if pop == BiliVideoPopover::Volume
@@ -6049,6 +6050,12 @@ impl AppUi {
                 }
                 if self.wake_hwnd != 0 {
                     self.save_settings();
+                }
+            }
+            UiAction::ToggleBiliPostExpand(id) => {
+                let open = &mut self.bili_social.expanded_posts;
+                if !open.remove(&id) {
+                    open.insert(id);
                 }
             }
             UiAction::ToggleBiliCommentExpand(id) => {

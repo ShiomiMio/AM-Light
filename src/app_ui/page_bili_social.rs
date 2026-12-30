@@ -35,6 +35,8 @@ pub struct BiliSocialUiState {
     pub dyn_loading: bool,
     pub dyn_error: Option<String>,
     pub dyn_epoch: u64,
+    /// Posts whose long text is shown whole.
+    pub expanded_posts: HashSet<String>,
     pub fav_folders: Vec<BiliCard>,
     pub fav_selected_id: String,
     pub fav_tracks: Vec<AgentTrackInput>,
@@ -58,6 +60,9 @@ pub struct BiliFavDetailMore {
 
 const MESSAGE_CARD_H: f32 = 84.0;
 const MESSAGE_GAP: f32 = 10.0;
+const POST_TEXT: f32 = 13.8;
+const POST_LINES: usize = 6;
+const POST_MORE_H: f32 = 24.0;
 
 fn unread_for_tab(unread: BiliMessageUnread, tab: BiliMessageTab) -> u32 {
     match tab {
@@ -95,6 +100,15 @@ fn clamped_text_height(
     full.min(line * max_lines as f32).ceil() + 1.0
 }
 
+/// Height of a post's text and whether it needs a link for the rest. A text that is only a little
+/// too long is shown whole.
+fn post_text_height(r: &mut D2DRenderer, text: &str, w: f32, open: bool) -> (f32, bool) {
+    let short = clamped_text_height(r, text, w, POST_TEXT, POST_LINES);
+    let full = clamped_text_height(r, text, w, POST_TEXT, usize::MAX);
+    let long = full > short * (1.0 + 1.5 / POST_LINES as f32);
+    (if long && !open { short } else { full }, long)
+}
+
 fn has_forward_content(item: &BiliDynamicItem) -> bool {
     item.forward_author
         .as_deref()
@@ -105,11 +119,11 @@ fn has_forward_content(item: &BiliDynamicItem) -> bool {
             .is_some_and(|s| !s.trim().is_empty())
 }
 
-fn dynamic_card_height(r: &mut D2DRenderer, item: &BiliDynamicItem, inner_w: f32) -> f32 {
+fn dynamic_card_height(r: &mut D2DRenderer, item: &BiliDynamicItem, inner_w: f32, open: bool) -> f32 {
     let mut h = 16.0 + 42.0 + 16.0; // top pad + header + bottom pad
-    let text_h = clamped_text_height(r, &item.text, inner_w, 13.8, 6);
+    let (text_h, long) = post_text_height(r, &item.text, inner_w, open);
     if text_h > 0.0 {
-        h += text_h + 10.0;
+        h += text_h + 10.0 + if long { POST_MORE_H } else { 0.0 };
     }
     if item.video.is_some() {
         h += 116.0 + 12.0;
@@ -297,7 +311,24 @@ impl AppUi {
         for item in items {
             let card = RectF::new(x0, y, w, card_h);
             if card.bottom() >= -60.0 && card.y <= win_h + 80.0 {
+                let bv_opt = item.source_bvid.as_deref().map(str::trim).filter(|s| !s.is_empty());
+                let hov = bv_opt.is_some() && self.bili_page_hover(card);
+                let hov_t = self.eval_hover_alpha(fnv1a_hover_key("bili_msg", &item.id), hov);
+                if let Some(bv) = bv_opt {
+                    self.hit_regions.push(HitRegion {
+                        rect: card,
+                        action: UiAction::Navigate(PageRoute::ContainerDetail {
+                            kind: "bili-video".to_string(),
+                            id: bv.to_string(),
+                            title_hint: item.source_title.clone(),
+                        }),
+                    });
+                }
                 r.fill_rounded_rect(card, 10.0, bili_surface(is_light));
+                if hov_t > 0.005 {
+                    let tint = bili_pill_hover(is_light);
+                    r.fill_rounded_rect(card, 10.0, tint.with_alpha(tint.a * 0.6 * hov_t));
+                }
                 r.stroke_rounded_rect(card, 10.0, bili_border(is_light), 1.0);
 
                 if item.unread {
@@ -384,17 +415,10 @@ impl AppUi {
                 // Right-side quoted source video/comment box.
                 if has_quote {
                     let qr = RectF::new(card.right() - 14.0 - quote_w, card.center_y() - 26.0, quote_w, 52.0);
-                    let bv_opt = item
-                        .source_bvid
-                        .as_deref()
-                        .map(str::trim)
-                        .filter(|s| !s.is_empty());
-                    let q_hov = bv_opt.is_some() && self.bili_page_hover(qr);
-                    let q_hov_t = self.eval_hover_alpha(fnv1a_hover_key("bili_msg_q", &item.id), q_hov);
                     r.fill_rounded_rect(
                         qr,
                         6.0,
-                        bili_pill_bg(is_light).lerp(bili_pill_hover(is_light), q_hov_t),
+                        bili_pill_bg(is_light).lerp(bili_pill_hover(is_light), hov_t),
                     );
                     r.stroke_rounded_rect(qr, 6.0, bili_border(is_light), 0.85);
                     let q_text = if !item.source_title.trim().is_empty() {
@@ -409,19 +433,9 @@ impl AppUi {
                         RectF::new(qr.x + 10.0, qr.center_y() - q_h * 0.5, q_w, q_h),
                         11.6,
                         400,
-                        bili_text_secondary(is_light).lerp(bili_text_primary(is_light), q_hov_t),
+                        bili_text_secondary(is_light).lerp(bili_text_primary(is_light), hov_t),
                         TextAlign::Left,
                     );
-                    if let Some(bv) = bv_opt {
-                        self.hit_regions.push(HitRegion {
-                            rect: qr,
-                            action: UiAction::Navigate(PageRoute::ContainerDetail {
-                                kind: "bili-video".to_string(),
-                                id: bv.to_string(),
-                                title_hint: item.source_title.clone(),
-                            }),
-                        });
-                    }
                 }
             }
             y += card_h + gap;
@@ -834,7 +848,8 @@ impl AppUi {
         let inner_w = (feed_w - pad * 2.0 - body_indent).max(140.0);
 
         for item in items {
-            let ch = dynamic_card_height(r, item, inner_w);
+            let open = self.bili_social.expanded_posts.contains(&item.id);
+            let ch = dynamic_card_height(r, item, inner_w, open);
             let card = RectF::new(fx, y, feed_w, ch);
             if card.bottom() >= -80.0 && card.y <= win_h + 120.0 {
                 r.fill_rounded_rect(card, 12.0, bili_surface(is_light));
@@ -852,12 +867,30 @@ impl AppUi {
                 );
                 let bx = av_r.right() + 12.0;
                 let mut cy = card.y + pad;
+                let name = item.author_name.trim();
+                let name_w = r.measure_single_line_text_width(name, 14.2, 600).ceil().min(inner_w);
+                let author_r = RectF::new(av_r.x, av_r.y, bx + name_w - av_r.x, av_r.h);
+                let known = item.author_mid > 0;
+                let author_t = self.eval_hover_alpha(
+                    fnv1a_hover_key("bdyn_author", &item.id),
+                    known && self.bili_page_hover(author_r),
+                );
+                if known {
+                    self.hit_regions.push(HitRegion {
+                        rect: author_r,
+                        action: UiAction::Navigate(PageRoute::ContainerDetail {
+                            kind: "bili-up".to_string(),
+                            id: item.author_mid.to_string(),
+                            title_hint: name.to_string(),
+                        }),
+                    });
+                }
                 r.draw_text_raw(
-                    item.author_name.trim(),
+                    name,
                     RectF::new(bx, cy, inner_w, 20.0),
                     14.2,
                     600,
-                    bili_text_primary(is_light),
+                    bili_text_primary(is_light).lerp(bili_pink_text(is_light), author_t),
                     TextAlign::Left,
                     true,
                     false,
@@ -882,17 +915,42 @@ impl AppUi {
                 cy += 42.0;
 
                 // Body text.
-                let th = clamped_text_height(r, &item.text, inner_w, 13.8, 6);
+                let (th, long) = post_text_height(r, &item.text, inner_w, open);
                 if th > 0.0 {
                     r.draw_text_wrapped_ellipsis(
                         item.text.trim(),
                         RectF::new(bx, cy, inner_w, th),
-                        13.8,
+                        POST_TEXT,
                         400,
                         bili_text_primary(is_light),
                         TextAlign::Left,
                     );
-                    cy += th + 10.0;
+                    cy += th;
+                    if long {
+                        let label = ui_label(if open { "收起" } else { "展开" });
+                        let lw = r.measure_single_line_text_width(&label, 12.6, 600).ceil();
+                        let hit = RectF::new(bx - 6.0, cy - 2.0, lw + 12.0, 28.0);
+                        let t = self.eval_hover_alpha(
+                            fnv1a_hover_key("bdyn_more", &item.id),
+                            self.bili_page_hover(hit),
+                        );
+                        r.draw_text_raw(
+                            &label,
+                            RectF::new(bx, cy + 2.0, lw + 4.0, 20.0),
+                            12.6,
+                            600,
+                            bili_text_secondary(is_light).lerp(bili_pink_text(is_light), t),
+                            TextAlign::Left,
+                            true,
+                            false,
+                        );
+                        self.hit_regions.push(HitRegion {
+                            rect: hit,
+                            action: UiAction::ToggleBiliPostExpand(item.id.clone()),
+                        });
+                        cy += POST_MORE_H;
+                    }
+                    cy += 10.0;
                 }
 
                 // Embedded clickable 16:9 video card.
@@ -998,6 +1056,27 @@ impl AppUi {
                             let _ = r.draw_rounded_artwork(trimmed, false, ir, 8.0, 1.0);
                         }
                         r.stroke_rounded_rect(ir, 8.0, bili_border(is_light), 0.75);
+                        let hidden = item.images.len() - img_n;
+                        if hidden > 0 && idx + 1 == img_n {
+                            r.fill_rounded_rect(ir, 8.0, Color::rgba(0, 0, 0, 0.48));
+                            r.draw_mono_text(
+                                &format!("+{hidden}"),
+                                ir,
+                                20.0,
+                                600,
+                                Color::rgb(255, 255, 255),
+                                TextAlign::Center,
+                                true,
+                            );
+                        }
+                    }
+                    if !item.id.is_empty() && item.id.bytes().all(|b| b.is_ascii_digit()) {
+                        // There is no viewer for pictures: the post opens in the browser.
+                        let all_w = tw * img_n as f32 + gap * (img_n - 1) as f32;
+                        self.hit_regions.push(HitRegion {
+                            rect: RectF::new(bx, cy, all_w, th),
+                            action: UiAction::OpenUrl(format!("https://t.bilibili.com/{}", item.id)),
+                        });
                     }
                     cy += th + 12.0;
                 }

@@ -32,6 +32,7 @@ const ALLOWED: &[(&str, &str, &str)] = &[
     ("app_ui/page_bili_social.rs", "国", "sample glyph to measure a line"),
     ("app_ui/page_bili_home.rs", "广告|推广|会员购|创作中心|投稿|下载客户端|游戏中心|赞助|漫展|周边|创作者|B币",
         "words the page filters out, never drawn"),
+    ("app_ui/page_bili_ui.rs", "风控|过于频繁|啥都木有|JSON 解析失败", "words looked for in the answers of Bilibili, never drawn"),
     ("app_ui/actions/handlers.rs", "由 AM Light 导入", "description of the playlist created in the Apple Music library"),
     ("app_ui/navigation.rs", "我喜欢", "name of the KuGou playlist to fetch; only its songs are used"),
     ("custom_sources/js_runtime.rs", "\n(function(global) {…|\n(async function() {…", "script source"),
