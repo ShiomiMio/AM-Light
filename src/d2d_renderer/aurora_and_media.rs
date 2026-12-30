@@ -6912,6 +6912,12 @@ mod aurora_opt_tests {
         }
         assert_eq!(fades, [r.supports_fp16_effects(), false]);
         assert!(unsafe { r.dc.EndDraw(None, None) }.is_ok());
+
+        // A song without lyrics leaves no line bitmaps behind, but the backdrop goes all the same.
+        assert!(r.last_lyrics_backdrop_src.is_some());
+        r.release_lyrics_gpu_surfaces();
+        assert!(r.last_lyrics_backdrop_src.is_none());
+        assert!(r.lyrics_backdrop_trans.last_sig.is_none());
         drop(r);
         unsafe {
             let _ = DestroyWindow(hwnd);
