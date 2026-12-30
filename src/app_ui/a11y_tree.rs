@@ -28,6 +28,8 @@ enum Target {
     Region { key: u64, rect: RectF },
     Lyrics { key: u64, rect: RectF },
     Scroll(Scroller),
+    /// Name in the dialog for a playlist, which has the keyboard anyway.
+    PlaylistName,
     Settings { key: u64, rect: RectF },
     SettingsScroll,
 }
@@ -43,8 +45,10 @@ pub(in crate::app_ui) struct A11y {
     /// Of the settings in their own window.
     settings_targets: HashMap<u64, Target>,
     settings_built: Option<Instant>,
+    /// The last frame was drawn without being written down.
+    behind: bool,
     page: u64,
-    song: String,
+    song: (String, String),
     banner: Option<Instant>,
 }
 
@@ -55,6 +59,8 @@ struct Part {
     node: Node,
     target: Option<Target>,
     focused: bool,
+    /// Place of the row or card that this button belongs to.
+    owner: Option<RectF>,
 }
 
 /// A place that can be pressed, and the texts drawn on it.
@@ -67,13 +73,16 @@ struct Place<'a> {
     texts: Vec<&'a DrawnText>,
 }
 
-/// Gives every text to the smallest place it stands on. Returns the others.
+/// A text, the part of the window it belongs to and whether a bar floats above it.
+type Zoned<'a> = (&'a DrawnText, Zone, bool);
+
+/// Gives every text to the smallest place it stands on. Returns the others that can be seen.
 fn hand_out<'a>(
     places: &mut [Place<'a>],
-    texts: impl Iterator<Item = (&'a DrawnText, Zone)>,
+    texts: impl Iterator<Item = Zoned<'a>>,
 ) -> Vec<(&'a DrawnText, Zone)> {
     let mut loose = Vec::new();
-    for (t, zone) in texts {
+    for (t, zone, covered) in texts {
         let (x, y) = (t.rect.center_x(), t.rect.center_y());
         let on = places
             .iter_mut()
@@ -81,7 +90,7 @@ fn hand_out<'a>(
             .min_by(|a, b| (a.rect.w * a.rect.h).total_cmp(&(b.rect.w * b.rect.h)));
         match on {
             Some(place) => place.texts.push(t),
-            None if t.text.chars().any(char::is_alphanumeric) => loose.push((t, zone)),
+            None if !covered && t.text.chars().any(char::is_alphanumeric) => loose.push((t, zone)),
             None => {}
         }
     }
@@ -122,26 +131,78 @@ fn sort_reading_order<T>(items: &mut [T], rect: impl Fn(&T) -> RectF) {
     }
 }
 
-/// The texts of a row or button as one name. The number in front of a song says nothing.
+/// `sort_reading_order`, with the buttons of a row or card right behind it.
+fn sort_parts(parts: &mut Vec<Part>) {
+    let (mut own, mut rest): (Vec<Part>, Vec<Part>) =
+        parts.drain(..).partition(|p| p.owner.is_some());
+    sort_reading_order(&mut rest, |p| p.rect);
+    sort_reading_order(&mut own, |p| p.rect);
+    for p in own.into_iter().rev() {
+        let row = rest.iter().position(|o| Some(o.rect) == p.owner);
+        rest.insert(row.map_or(rest.len(), |i| i + 1), p);
+    }
+    *parts = rest;
+}
+
+/// Such as "3:42".
+fn is_clock(text: &str) -> bool {
+    text.contains(':') && text.chars().all(|c| c.is_ascii_digit() || c == ':')
+}
+
+/// Level of a text that is large enough for a heading, else 0.
+fn heading_level(t: &DrawnText) -> u8 {
+    match t.size {
+        s if s >= 25.5 => 1,
+        s if s >= 21.5 || (s >= 16.5 && t.weight >= 600) => 2,
+        _ => 0,
+    }
+}
+
+/// The texts of a row or button as one name, the duration last. The number in front of a song
+/// says nothing.
 fn joined(texts: &[&DrawnText]) -> String {
     let mut texts = texts.to_vec();
     sort_reading_order(&mut texts, |t| t.rect);
+    texts.sort_by_key(|t| is_clock(&t.text));
     let is_number = |t: &str| t.chars().all(|c| c.is_ascii_digit());
     let from = usize::from(texts.len() > 1 && is_number(&texts[0].text));
     let mut out = String::new();
     let mut last = "";
     for t in &texts[from..] {
         // A shadow is the same text once more.
-        if t.text == last || !t.text.chars().any(char::is_alphanumeric) {
+        let text = t.text.trim_end_matches([' ', '›']);
+        if text == last || !text.chars().any(char::is_alphanumeric) {
             continue;
         }
         if !out.is_empty() {
             out.push_str(", ");
         }
-        out.push_str(&t.text);
-        last = &t.text;
+        out.push_str(text);
+        last = text;
     }
     out
+}
+
+/// The row or card that the button `s` stands on or right behind.
+fn owner_of<'p, 'a>(s: &Place<'a>, places: &'p [Place<'a>]) -> Option<&'p Place<'a>> {
+    let (x, y) = (s.rect.center_x(), s.rect.center_y());
+    let size = |p: &Place| p.rect.w * p.rect.h;
+    let larger = |p: &&Place| p.zone == s.zone && size(p) > size(s) * 1.5;
+    let on = places.iter().filter(larger).filter(|p| p.rect.contains(x, y));
+    let behind = |p: &&Place| {
+        p.rect.w > 400.0 && p.rect.contains(p.rect.x + 1.0, y) && (0.0..40.0).contains(&(x - p.rect.right()))
+    };
+    on.min_by(|a, b| size(a).total_cmp(&size(b)))
+        .or_else(|| places.iter().filter(larger).find(behind))
+}
+
+/// What a row or card is called.
+fn title_of(texts: &[&DrawnText]) -> String {
+    let words = texts.iter().filter(|t| t.text.chars().any(char::is_alphabetic));
+    let first = words.min_by(|a, b| {
+        b.size.total_cmp(&a.size).then(a.rect.y.total_cmp(&b.rect.y)).then(a.rect.x.total_cmp(&b.rect.x))
+    });
+    first.map(|t| t.text.clone()).unwrap_or_default()
 }
 
 fn is_scenery(action: &UiAction) -> bool {
@@ -175,6 +236,7 @@ fn plain_name(action: &UiAction) -> Option<&'static str> {
         UiAction::FocusSearch | UiAction::FocusLocalFilter => "搜索",
         UiAction::WindowMinimize => "最小化",
         UiAction::WindowToggleMaximize => "最大化",
+        UiAction::Navigate(PageRoute::Settings) | UiAction::OpenSettingsToDiagnostics => "设置",
         UiAction::PlayContainer { shuffle: true, .. }
         | UiAction::PlayDetailTracks { shuffle: true, .. } => "随机播放",
         UiAction::PlayContainer { .. }
@@ -192,15 +254,22 @@ fn plain_name(action: &UiAction) -> Option<&'static str> {
         | UiAction::CloseLocalFolderPickerModal
         | UiAction::CloseBiliVideoPopover
         | UiAction::ClosePromptCancel
-        | UiAction::Comments(CommentsModalAction::Close) => "关闭",
+        | UiAction::Comments(CommentsModalAction::Close) => "关闭窗口",
         _ => return None,
     })
 }
 
 impl AppUi {
-    /// Before a frame: has its texts written down if somebody reads them.
+    /// Before a frame: has its texts written down if somebody reads them. Such a frame draws
+    /// everything, so while something moves only some of them are.
     pub(in crate::app_ui) fn begin_a11y(&mut self, r: &D2DRenderer) {
-        if self.wake_hwnd != 0 && accessibility::is_watched(self.wake_hwnd as isize) {
+        let hwnd = self.wake_hwnd as isize;
+        if hwnd == 0 || !accessibility::is_watched(hwnd) {
+            return;
+        }
+        let rested = self.a11y.built.is_none_or(|t| t.elapsed() >= PACE);
+        self.a11y.behind = !rested && self.moves_besides_playback();
+        if !self.a11y.behind {
             r.text_log.arm();
         }
     }
@@ -208,23 +277,26 @@ impl AppUi {
     /// After a frame: publishes what it showed.
     pub(in crate::app_ui) fn end_a11y(&mut self, r: &D2DRenderer) {
         let hwnd = self.wake_hwnd as isize;
-        if hwnd == 0 || !accessibility::is_watched(hwnd) {
+        if hwnd == 0 || !accessibility::is_open(hwnd) {
             return;
         }
-        let drawn = r.text_log.take();
-        let age = self.a11y.built.map_or(Duration::MAX, |t| t.elapsed());
-        let fresh = drawn.is_some();
-        if let Some(texts) = drawn {
-            self.a11y.texts = texts;
-        }
-        let due = if fresh { age >= PACE || !self.needs_continuous_animation() } else { age >= IDLE_PACE };
-        if !due {
+        if !accessibility::is_watched(hwnd) {
+            self.announce_news(hwnd, None);
             return;
+        }
+        if self.a11y.behind && !self.moves_besides_playback() {
+            self.a11y.behind = false;
+            accessibility::want_frame(hwnd);
+        }
+        match r.text_log.take() {
+            Some(texts) => self.a11y.texts = texts,
+            None if self.a11y.built.is_some_and(|t| t.elapsed() < IDLE_PACE) => return,
+            None => {}
         }
         self.a11y.built = Some(Instant::now());
         self.a11y.scale = r.dpi_scale;
         let tree = self.describe_frame();
-        self.announce_news(hwnd, &tree);
+        self.announce_news(hwnd, Some(&tree));
         accessibility::publish(hwnd, tree);
     }
 
@@ -241,7 +313,7 @@ impl AppUi {
     }
 
     /// Says what happens away from the focus: messages, the next song, the page that opened.
-    fn announce_news(&mut self, hwnd: isize, tree: &Tree) {
+    fn announce_news(&mut self, hwnd: isize, tree: Option<&Tree>) {
         let banner = self.banner_text.as_ref().map(|(_, _, at)| *at);
         if std::mem::replace(&mut self.a11y.banner, banner) != banner {
             if let Some((text, is_error, _)) = &self.banner_text {
@@ -249,19 +321,21 @@ impl AppUi {
                 accessibility::announce(hwnd, &i18n::translate_ui_text(text), voice, "message");
             }
         }
-        let song = match (self.smtc.title.is_empty(), self.smtc.artist.is_empty()) {
-            (true, _) => String::new(),
-            (_, true) => self.smtc.title.clone(),
-            _ => format!("{}, {}", self.smtc.title, self.smtc.artist),
-        };
-        if self.a11y.song != song {
+        let (title, artist) = (&self.smtc.title, &self.smtc.artist);
+        if self.a11y.song.0 != *title || self.a11y.song.1 != *artist {
             // The song that is on when the screen reader comes is no news.
-            if self.is_window_focused && !self.a11y.song.is_empty() {
-                let text = format!("{}: {song}", label("正在播放"));
+            if self.is_window_focused && !self.a11y.song.0.is_empty() && !title.is_empty() {
+                let mut text = format!("{}: {title}", label("正在播放"));
+                if !artist.is_empty() {
+                    text = format!("{text}, {artist}");
+                }
                 accessibility::announce(hwnd, &text, Voice::Polite, "song");
             }
-            self.a11y.song = song;
+            self.a11y.song = (title.clone(), artist.clone());
         }
+        let Some(tree) = tree else {
+            return;
+        };
         let scope = self.focus_scope();
         if scope.kind == ScopeKind::Page && self.a11y.page != scope.place {
             let title = tree.nodes().iter().find(|n| n.landmark == Some(Landmark::Main));
@@ -341,7 +415,7 @@ impl AppUi {
             if parts.is_empty() {
                 continue;
             }
-            sort_reading_order(&mut parts, |p| p.rect);
+            sort_parts(&mut parts);
             let (node, scroller) = self.container(scope, zone, frame, &parts);
             let in_menu = node.role == Role::Menu;
             let at = tree.add(0, node);
@@ -475,7 +549,9 @@ impl AppUi {
             }
             Zone::Player => {
                 node.name = label("播放控制栏");
-                node.role = Role::ToolBar;
+                if scope.kind == ScopeKind::Page {
+                    node.role = Role::ToolBar;
+                }
             }
             Zone::Content => {
                 node.landmark = Some(Landmark::Main);
@@ -499,57 +575,64 @@ impl AppUi {
     }
 
     fn text_part(t: &DrawnText, zone: Zone) -> Part {
-        let heading = t.size >= 21.5 || (t.size >= 16.5 && t.weight >= 600);
+        let level = heading_level(t);
         Part {
             rect: t.rect,
             zone,
             node: Node {
                 id: debug_key(&("text", t.text.as_str())),
-                role: if heading { Role::Heading } else { Role::Text },
-                level: if !heading { 0 } else if t.size >= 25.5 { 1 } else { 2 },
+                role: if level > 0 { Role::Heading } else { Role::Text },
+                level,
                 name: t.text.clone(),
                 rect: bounds(t.rect),
                 ..Node::default()
             },
             target: None,
             focused: false,
+            owner: None,
         }
     }
 
-    /// Zone of a text that belongs to no region, or `None` when something covers it.
-    fn text_zone(&self, scope: &FocusScope, t: &DrawnText) -> Option<Zone> {
+    /// Zone of a text, and whether one of the bars covers it.
+    fn text_zone(&self, scope: &FocusScope, t: &DrawnText) -> (Zone, bool) {
         if scope.kind != ScopeKind::Page {
-            return Some(Zone::Content);
+            return (Zone::Content, false);
         }
         let (x, y) = (t.rect.center_x(), t.rect.center_y());
         if self.minimal_mode {
-            return Some(if self.minimal_list_rect.contains(x, y) {
+            let zone = if self.minimal_list_rect.contains(x, y) {
                 Zone::Content
             } else if y < self.minimal_list_rect.y {
                 Zone::TopBar
             } else {
                 Zone::Player
-            });
+            };
+            return (zone, false);
         }
         let on_bar = self.player_fx.bar_slot.is_some_and(|(bar, _)| bar.contains(x, y));
-        Some(match (x < self.last_sb_right_x, y < TOP_BAR_GUARD_H, on_bar) {
-            (true, ..) => Zone::Sidebar,
+        match (x < self.last_sb_right_x, y < TOP_BAR_GUARD_H, on_bar) {
+            (true, ..) => (Zone::Sidebar, false),
             // The page runs on below the bars.
-            (_, true, _) | (.., true) if t.layer == 0 => return None,
-            (_, true, _) => Zone::TopBar,
-            (.., true) => Zone::Player,
-            _ => Zone::Content,
-        })
+            (_, true, _) | (.., true) if t.layer == 0 => (Zone::Content, true),
+            (_, true, _) => (Zone::TopBar, false),
+            (.., true) => (Zone::Player, false),
+            _ => (Zone::Content, false),
+        }
     }
 
     fn region_parts(&self, scope: &FocusScope, frame: &FrameTexts) -> Vec<Part> {
         let window = RectF::new(0.0, 0.0, self.last_win_w, self.last_win_h);
         let mut places: Vec<Place> = Vec::new();
+        // The letters beside a long list only serve the pointer.
+        let mut letters = RectF::default();
         for (i, h) in self.hit_regions.iter().enumerate().skip(scope.from) {
             let Some(seen) = intersect_rect(h.rect, window).filter(|r| r.w >= 6.0 && r.h >= 6.0) else {
                 continue;
             };
             if is_scenery(&h.action) {
+                if matches!(h.action, UiAction::ScrubAlphaIndex(_)) {
+                    letters = seen;
+                }
                 continue;
             }
             let zone = self.focus_zone(scope, i, h.rect);
@@ -569,10 +652,21 @@ impl AppUi {
             ScopeKind::Overlay => frame.layer_of(scope.from.saturating_sub(1)),
             _ => 0,
         };
-        let texts = frame.texts.iter().filter(|t| t.layer >= layer);
-        let mut loose =
-            hand_out(&mut places, texts.filter_map(|t| Some((t, self.text_zone(scope, t)?))));
         let mut parts = Vec::new();
+        let field = self.playlist_name_part();
+        let named = field.as_ref().map_or(RectF::default(), |p| p.rect);
+        parts.extend(field);
+        let texts = frame.texts.iter().filter(|t| {
+            let (x, y) = (t.rect.center_x(), t.rect.center_y());
+            t.layer >= layer && !letters.contains(x, y) && !named.contains(x, y)
+        });
+        let mut loose = hand_out(
+            &mut places,
+            texts.map(|t| {
+                let (zone, covered) = self.text_zone(scope, t);
+                (t, zone, covered)
+            }),
+        );
         for s in &places {
             let h = &self.hit_regions[s.i];
             let mut node = self.region_node(Some(scope), &h.action, (h.rect, s.rect), s.zone, &s.texts);
@@ -580,21 +674,53 @@ impl AppUi {
                 Self::name_from_row(&mut node, s.rect, &mut loose);
             }
             let playing = frame.bars.iter().any(|b| s.rect.contains(b.center_x(), b.center_y()));
-            if playing && node.role == Role::ListItem {
+            if playing && node.role == Role::ListItem && !matches!(h.action, UiAction::Navigate(_)) {
                 node.status = label("正在播放");
                 node.name = format!("{}, {}", node.name, node.status);
             }
             node.id = s.key;
+            let mut owner = None;
+            if matches!(node.role, Role::Button | Role::CheckBox) {
+                if let Some(row) = owner_of(s, &places) {
+                    owner = Some(row.rect);
+                    if node.help.is_empty() && is_list_item(&self.hit_regions[row.i].action, row.rect) {
+                        node.help = title_of(&row.texts);
+                    }
+                }
+            }
             parts.push(Part {
                 rect: s.rect,
                 zone: s.zone,
                 node,
                 target: Some(Target::Region { key: s.key, rect: h.rect }),
                 focused: false,
+                owner,
             });
         }
         parts.extend(loose.into_iter().map(|(t, zone)| Self::text_part(t, zone)));
         parts
+    }
+
+    /// The dialog for a playlist's name draws its field without a region.
+    fn playlist_name_part(&self) -> Option<Part> {
+        let dialog = self.local_playlist_dialog.as_ref()?;
+        let rect = dialog.input_rect;
+        (dialog.edits_name() && rect.w > 0.0).then(|| Part {
+            rect,
+            zone: Zone::Content,
+            node: Node {
+                id: debug_key(&"playlist name"),
+                role: Role::Edit,
+                name: label("播放列表名称"),
+                value: Some(dialog.name().to_string()),
+                rect: bounds(rect),
+                focusable: true,
+                ..Node::default()
+            },
+            target: Some(Target::PlaylistName),
+            focused: true,
+            owner: None,
+        })
     }
 
     /// Switches and sliders stand at the end of a row whose text says what they are for.
@@ -640,6 +766,10 @@ impl AppUi {
         };
         let in_settings = scope.is_none() || self.route == PageRoute::Settings;
         self.describe_state(&mut node, action, drawn_at, zone, in_settings);
+        // "See All" behind the heading of a group opens the same list as its tab.
+        if node.role == Role::Tab && texts.iter().any(|t| t.text.ends_with('›')) {
+            (node.role, node.selected) = (Role::Button, None);
+        }
         let tip = self.tip_for_action(action);
         if let Some((_, keys)) = tip {
             node.keys = label(keys);
@@ -662,7 +792,7 @@ impl AppUi {
         } else if let Some((name, _)) = tip.filter(|_| icon || drawn.is_empty()) {
             node.name = label(name);
         } else if let Some((name, _)) = tip.filter(|_| matches!(action, UiAction::ToggleLyricsOverlay)) {
-            (node.name, node.help) = (label(name), drawn);
+            (node.name, node.help) = (format!("{}: {drawn}", label("正在播放")), label(name));
         } else if !drawn.is_empty() {
             node.name = drawn;
         } else if let UiAction::OpenContainerFromCard { title_hint, .. } = action {
@@ -670,8 +800,12 @@ impl AppUi {
         } else if let Some(name) = plain_name(action) {
             node.name = label(name);
         }
+        if node.role == Role::Button && zone == Zone::Content && node.expanded.is_none() {
+            node.level = texts.iter().map(|t| heading_level(t)).find(|l| *l > 0).unwrap_or(0);
+        }
         if scope.is_some_and(|s| self.is_menu(s)) && matches!(node.role, Role::Button | Role::ListItem | Role::Link) {
             node.role = Role::MenuItem;
+            node.level = 0;
             node.selected = None;
         }
         node
@@ -715,6 +849,7 @@ impl AppUi {
             return;
         }
         let tab = |on: bool| (Role::Tab, Some(on));
+        let submenu = |open: fn(&ContextMenuState) -> bool| self.context_menu.as_ref().map(open);
         match action {
             a if is_text_field(a) => node.role = Role::Edit,
             UiAction::ScrubMiniPlayerSeek(_) => {
@@ -742,6 +877,15 @@ impl AppUi {
             }
             UiAction::ToggleQueuePopover => node.expanded = Some(self.show_queue_popover),
             UiAction::ToggleMorePopover => node.expanded = Some(self.show_more_popover),
+            UiAction::ToggleSidebarFooterPopover => {
+                node.expanded = Some(self.show_sidebar_footer_popover);
+            }
+            UiAction::ToggleDesktopLyrics => node.toggled = Some(self.settings.desktop_lyrics_enabled),
+            UiAction::ToggleContextPlaylistSubmenu => node.expanded = submenu(|c| c.show_playlist_submenu),
+            UiAction::ToggleContextDisplaySubmenu => node.expanded = submenu(|c| c.show_display_submenu),
+            UiAction::ToggleContextArtistSubmenu => node.expanded = submenu(|c| c.show_artist_submenu),
+            UiAction::ToggleContextSortSubmenu => node.expanded = submenu(|c| c.show_sort_submenu),
+            UiAction::ToggleContextLyricsSubmenu => node.expanded = submenu(|c| c.show_lyrics_submenu),
             UiAction::ToggleSectionLibrary => node.expanded = Some(self.sec_library_open),
             UiAction::ToggleSectionPlaylists => node.expanded = Some(self.sec_playlists_open),
             UiAction::ToggleSectionBiliSeasons => node.expanded = Some(self.sec_bili_seasons_open),
@@ -827,7 +971,7 @@ impl AppUi {
             .collect();
         let zoned = texts.into_iter().map(|t| {
             let in_side = t.rect.center_x() < side;
-            (t, if in_side { Zone::Sidebar } else { Zone::Content })
+            (t, if in_side { Zone::Sidebar } else { Zone::Content }, false)
         });
         let mut loose = hand_out(&mut places, zoned);
         let mut zones: [Vec<Part>; 4] = Default::default();
@@ -856,7 +1000,7 @@ impl AppUi {
                     node.name = label(match cmd {
                         SettingsWindowCmd::Minimize => "最小化",
                         SettingsWindowCmd::ToggleMaximize => "最大化",
-                        SettingsWindowCmd::Close => "关闭",
+                        SettingsWindowCmd::Close => "关闭窗口",
                         SettingsWindowCmd::Detach => "在单独的窗口中打开",
                         SettingsWindowCmd::Attach => "移回主窗口",
                     });
@@ -878,6 +1022,7 @@ impl AppUi {
                 node,
                 target: Some(Target::Settings { key: s.key, rect: s.rect }),
                 focused: s.focused,
+                owner: None,
             });
         }
         for (t, zone) in loose {
@@ -1001,6 +1146,17 @@ impl AppUi {
         }
     }
 
+    /// The lines or the queue are one part of the lyrics page, the song and its controls another.
+    fn lyrics_zone(&self, r: RectF) -> Zone {
+        if r.center_y() < TOP_BAR_GUARD_H {
+            Zone::TopBar
+        } else if r.w > ICON_BUTTON && r.x > self.last_win_w * 0.5 {
+            Zone::Content
+        } else {
+            Zone::Player
+        }
+    }
+
     fn lyrics_parts(&self, frame: &FrameTexts) -> Vec<Part> {
         let lines: &[crate::lyrics::LyricLine] =
             self.current_lyrics.as_ref().map_or(&[], |l| l.lines.as_slice());
@@ -1050,12 +1206,17 @@ impl AppUi {
                     }
                 }
             }
+            let zone = match node.role {
+                Role::ListItem => Zone::Content,
+                _ => self.lyrics_zone(z.rect),
+            };
             parts.push(Part {
                 rect: z.rect,
-                zone: Zone::Content,
+                zone,
                 node,
                 target: Some(Target::Lyrics { key: debug_key(&z.action), rect: z.rect }),
                 focused: false,
+                owner: None,
             });
         }
         let on_zone = |t: &DrawnText| {
@@ -1068,7 +1229,7 @@ impl AppUi {
         let is_line = |t: &DrawnText| lines.iter().any(|l| l.text.contains(&t.text));
         for t in frame.texts.iter().filter(|t| !on_zone(t) && !is_line(t)) {
             if t.text.chars().any(char::is_alphanumeric) {
-                parts.push(Self::text_part(t, Zone::Content));
+                parts.push(Self::text_part(t, self.lyrics_zone(t.rect)));
             }
         }
         if !lines.is_empty() && self.lyrics_view.show_lyrics && !self.lyrics_view.show_queue {
@@ -1095,6 +1256,7 @@ impl AppUi {
                 },
                 target: None,
                 focused: false,
+                owner: None,
             });
         }
         parts
@@ -1118,6 +1280,10 @@ impl AppUi {
                 Some(SettingsWindowCmd::Detach) => self.detach_settings_overlay_to_window(),
                 _ => {}
             }
+            return;
+        }
+        if let (Target::PlaylistName, Request::SetText(_, text)) = (target, &request) {
+            self.replace_field_text(text);
             return;
         }
         let scope = self.focus_scope();
@@ -1249,7 +1415,7 @@ mod tests {
             text("·", 120.0, 24.0),
         ];
         let row: Vec<&DrawnText> = row.iter().collect();
-        assert_eq!(joined(&row), "Night Drive, 3:42, Lumen");
+        assert_eq!(joined(&row), "Night Drive, Lumen, 3:42");
         assert_eq!(joined(&row[4..5]), "7", "a number alone is all there is to say");
     }
 
@@ -1264,7 +1430,9 @@ mod tests {
         };
         let mut places = [place(0, 0.0, 700.0), place(1, 590.0, 80.0)];
         let texts = [text("Song", 80.0, 10.0), text("Button", 600.0, 10.0), text("Below", 0.0, 90.0)];
-        let loose = hand_out(&mut places, texts.iter().map(|t| (t, Zone::Content)));
+        let hidden = DrawnText { layer: 0, ..text("Under the bar", 0.0, 90.0) };
+        let texts = texts.iter().map(|t| (t, Zone::Content, false));
+        let loose = hand_out(&mut places, texts.chain([(&hidden, Zone::Content, true)]));
         let names = [joined(&places[0].texts), joined(&places[1].texts)];
         assert_eq!(names, ["Song", "Button"]);
         assert_eq!(loose.len(), 1);

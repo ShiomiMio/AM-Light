@@ -1004,6 +1004,19 @@ mod provider {
         .is_some_and(|recent| recent && is_connected())
     }
 
+    /// Whether there is anybody to announce something to, even if they were quiet for a while.
+    pub fn is_open(hwnd: isize) -> bool {
+        with_host(hwnd, |_| ()).is_some() && is_connected()
+    }
+
+    /// Has the window draw once more, as the tree is out of date.
+    pub fn want_frame(hwnd: isize) {
+        with_host(hwnd, |host| {
+            host.shared.wants_frame.store(true, Ordering::Relaxed);
+            host.shared.wake_window();
+        });
+    }
+
     fn is_connected() -> bool {
         api().is_some_and(|api| unsafe { (api.clients_listening)() }.as_bool())
     }
@@ -1109,6 +1122,7 @@ mod provider {
         with_host(hwnd, |host| {
             host.events.retain(|e| !matches!(e, Event::Say(_, _, t) if *t == topic));
             host.events.push(Event::Say(text.to_string(), voice, topic));
+            host.shared.wake_window();
         });
     }
 

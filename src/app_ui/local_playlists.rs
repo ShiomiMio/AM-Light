@@ -44,6 +44,10 @@ impl LocalPlaylistDialog {
         !matches!(self.kind, DialogKind::Delete(_))
     }
 
+    pub(in crate::app_ui) fn name(&self) -> &str {
+        &self.name
+    }
+
     pub(in crate::app_ui) fn name_mut(&mut self) -> &mut String {
         &mut self.name
     }
