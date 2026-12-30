@@ -302,7 +302,7 @@ pub(in crate::app_ui) fn fetch_context_for(backend: PlaybackBackend) -> BackendF
 
 pub(in crate::app_ui) fn sync_backend_runtime_globals(s: &AppSettings) {
     set_active_playback_backend(s.playback_backend);
-    crate::kugou_api::seed_device_identity(&s.kugou_dfid, &s.kugou_mid);
+    crate::kugou_api::seed_device_identity(&s.kugou_dfid, &s.kugou_mid, &s.kugou_cookie);
     let _ = with_ctx_mut("runtime_ctx::sync_backend_runtime_globals", |c| {
         c.ne_cookie = s.netease_cookie.clone();
         c.ne_quality = s.netease_quality;
