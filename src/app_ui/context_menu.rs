@@ -748,7 +748,7 @@ impl AppUi {
                 lbl,
                 pr.inset(2.0, 0.0),
                 10.8,
-                if active || phov_t > 0.5 { 600 } else { 500 },
+                if active { 600 } else { 500 },
                 if active && code != 0 {
                     Theme::on_accent(sleep_accent)
                 } else {
@@ -1330,7 +1330,6 @@ impl AppUi {
         if open_t <= 0.012 {
             return;
         }
-        let ios_blue = Color::rgb(10, 132, 255);
         let pop_w = 376.0f32.min((win_rect.w - 32.0).max(260.0));
         let follow_h = 52.0f32;
         let div_h = 9.0f32;
@@ -1499,29 +1498,23 @@ impl AppUi {
             let hov = follow_hit.h > 1.0 && follow_hit.contains(self.mouse_pos.0, self.mouse_pos.1);
             let hov_t = self.eval_hover_alpha(
                 fnv1a_hover_key("out_dev", "follow_sys"),
-                !follow_active && hov,
+                hov,
             );
-            if follow_active {
-                r.fill_rounded_rect(follow_row, 10.0, ios_blue.with_alpha(0.16));
-            } else if hov_t > 0.005 {
+            if hov_t > 0.005 {
                 let rh = Theme::row_hover();
                 r.fill_rounded_rect(follow_row, 10.0, rh.with_alpha(rh.a * hov_t));
             }
             r.draw_icon(
                 SfIcon::Speaker,
-                RectF::new(follow_row.x + 13.0, follow_row.center_y() - 9.0, 18.0, 18.0),
-                if follow_active { ios_blue } else { Theme::text_secondary() },
+                RectF::new(follow_row.x + 32.0, follow_row.center_y() - 9.0, 18.0, 18.0),
+                Theme::text_primary().with_alpha(0.86),
             );
             r.draw_text(
                 "跟随系统默认",
-                RectF::new(follow_row.x + 42.0, follow_row.y + 6.0, follow_row.w - 72.0, 18.0),
-                13.4,
-                600,
-                if follow_active {
-                    ios_blue
-                } else {
-                    Theme::text_primary()
-                },
+                RectF::new(follow_row.x + 60.0, follow_row.y + 6.0, follow_row.w - 70.0, 18.0),
+                13.0,
+                500,
+                Theme::text_primary(),
                 TextAlign::Left,
                 true,
                 false,
@@ -1531,7 +1524,7 @@ impl AppUi {
                 .unwrap_or("使用 Windows 默认设备");
             r.draw_text(
                 sub_txt,
-                RectF::new(follow_row.x + 42.0, follow_row.y + 25.0, follow_row.w - 72.0, 16.0),
+                RectF::new(follow_row.x + 60.0, follow_row.y + 25.0, follow_row.w - 70.0, 16.0),
                 11.4,
                 400,
                 Theme::text_secondary(),
@@ -1540,11 +1533,7 @@ impl AppUi {
                 false,
             );
             if follow_active {
-                r.draw_icon(
-                    SfIcon::Check,
-                    RectF::new(follow_row.right() - 26.0, follow_row.center_y() - 7.0, 14.0, 14.0),
-                    ios_blue,
-                );
+                r.draw_menu_mark(follow_row, Theme::text_primary());
             }
             if follow_hit.h > 2.0 {
                 self.hit_regions.push(HitRegion {
@@ -1603,29 +1592,23 @@ impl AppUi {
                 let hov = hit_r.h > 1.0 && hit_r.contains(self.mouse_pos.0, self.mouse_pos.1);
                 let hov_t = self.eval_hover_alpha(
                     fnv1a_hover_key("out_dev", &dev_id) ^ (idx as u64),
-                    !is_selected && hov,
+                    hov,
                 );
-                if is_selected {
-                    r.fill_rounded_rect(row, 10.0, ios_blue.with_alpha(0.16));
-                } else if hov_t > 0.005 {
+                if hov_t > 0.005 {
                     let rh = Theme::row_hover();
                     r.fill_rounded_rect(row, 10.0, rh.with_alpha(rh.a * hov_t));
                 }
                 r.draw_icon(
                     output_device_icon(&dev_name),
-                    RectF::new(row.x + 13.0, row.center_y() - 9.0, 18.0, 18.0),
-                    if is_selected { ios_blue } else { Theme::text_secondary() },
+                    RectF::new(row.x + 32.0, row.center_y() - 9.0, 18.0, 18.0),
+                    Theme::text_primary().with_alpha(0.86),
                 );
                 r.draw_text_raw(
                     &dev_name,
-                    RectF::new(row.x + 42.0, row.y + 5.0, row.w - 72.0, 18.0),
+                    RectF::new(row.x + 60.0, row.y + 5.0, row.w - 70.0, 18.0),
                     13.0,
-                    if is_selected { 600 } else { 400 },
-                    if is_selected {
-                        ios_blue
-                    } else {
-                        Theme::text_primary()
-                    },
+                    500,
+                    Theme::text_primary(),
                     TextAlign::Left,
                     true,
                     false,
@@ -1634,11 +1617,11 @@ impl AppUi {
                 let spec_w = if dev_is_default {
                     (row.w - 138.0).max(96.0)
                 } else {
-                    row.w - 72.0
+                    row.w - 70.0
                 };
                 r.draw_mono_text(
                     &spec_txt,
-                    RectF::new(row.x + 42.0, row.y + 24.0, spec_w, 16.0),
+                    RectF::new(row.x + 60.0, row.y + 24.0, spec_w, 16.0),
                     11.2,
                     400,
                     Theme::text_secondary(),
@@ -1647,7 +1630,7 @@ impl AppUi {
                 );
                 if dev_is_default {
                     let badge_w = 56.0;
-                    let badge_r = RectF::new(row.right() - 32.0 - badge_w, row.y + 23.0, badge_w, 17.0);
+                    let badge_r = RectF::new(row.right() - 12.0 - badge_w, row.y + 23.0, badge_w, 17.0);
                     r.fill_rounded_rect(badge_r, 8.5, Theme::control_fill());
                     r.draw_text(
                         "系统默认",
@@ -1661,11 +1644,7 @@ impl AppUi {
                     );
                 }
                 if is_selected {
-                    r.draw_icon(
-                        SfIcon::Check,
-                        RectF::new(row.right() - 26.0, row.center_y() - 7.0, 14.0, 14.0),
-                        ios_blue,
-                    );
+                    r.draw_menu_mark(row, Theme::text_primary());
                 }
                 if hit_r.h > 2.0 {
                     self.hit_regions.push(HitRegion {
