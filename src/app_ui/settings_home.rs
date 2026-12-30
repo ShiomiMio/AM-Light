@@ -2022,7 +2022,7 @@ impl AppUi {
                 let note = "它会运行自己的程序，可以读取和更改你的文件。请只信任来源可靠的插件。";
                 Some(ConfirmPrompt {
                     destructive: false,
-                    ..prompt("信任此插件？", plugin.name.clone(), note, "信任")?
+                    ..prompt("信任此插件？", plugin.name.clone(), note, "信任插件")?
                 })
             }
             UiAction::ResetCompanionToken if self.settings.companion_gateway_token_enc.is_some() => {
