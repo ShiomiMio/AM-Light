@@ -91,6 +91,7 @@ pub(crate) fn resolve_minimal_pill_subtitle(
 
     if let Some(parsed) = lyrics {
         if position_sec.is_finite()
+            && !parsed.lacks_times()
             && !crate::lyrics::is_effectively_instrumental_or_empty(Some(parsed))
         {
             let off = if sync_offset_sec.is_finite() {

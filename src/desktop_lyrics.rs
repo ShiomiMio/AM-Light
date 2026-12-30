@@ -502,10 +502,12 @@ fn extract_char_units(
 
 impl DesktopLyricsTrack {
     pub fn from_parsed(parsed: &ParsedLyrics) -> Self {
+        // Without times the last line would stay up for the whole song; the title is shown instead.
+        let untimed = parsed.lacks_times();
         let mut lines: Vec<DesktopLyricLine> = parsed
             .lines
             .iter()
-            .filter(|l| l.start_sec.is_finite() && !l.text.trim().is_empty())
+            .filter(|l| !untimed && l.start_sec.is_finite() && !l.text.trim().is_empty())
             .map(|l| {
                 let text_len = l.text.encode_utf16().count() as u32;
                 let words = if l.has_word_sync {
@@ -6994,6 +6996,17 @@ mod tests {
             pos: None,
             pos_epoch: 0,
         }
+    }
+
+    #[test]
+    fn lyrics_with_every_line_stamped_zero_leave_the_title_up() {
+        let parse = |lrc: &str| crate::lyrics::parse_lrc_lyrics(lrc, None, "t").unwrap();
+        let untimed = parse("[00:00.00]One\n[00:00.00]Two\n[00:00.00]Three\n[00:00.00]Four\n[00:00.00]Five");
+        assert!(untimed.lines.len() > 1 && untimed.is_plain_text());
+        let track = DesktopLyricsTrack::from_parsed(&untimed);
+        assert_eq!(resolve_frame(Some(&track), "Title", 30.0, true).primary, "Title");
+        let track = DesktopLyricsTrack::from_parsed(&parse("[00:00.00]One\n[00:09.00]Two"));
+        assert_eq!(resolve_frame(Some(&track), "Title", 30.0, true).primary, "Two");
     }
 
     #[test]

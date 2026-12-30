@@ -643,7 +643,7 @@ impl ParsedLyrics {
         if self.lines.iter().any(|l| l.has_word_sync) {
             return false;
         }
-        if self.lines.iter().all(|l| l.start_sec == 0.0) {
+        if self.lacks_times() {
             return true;
         }
         let step = first.end_sec - first.start_sec;
@@ -653,6 +653,11 @@ impl ParsedLyrics {
                 (l.start_sec - (0.5 + i as f64 * step)).abs() < 1e-6
                     && (l.end_sec - l.start_sec - step).abs() < 1e-6
             })
+    }
+
+    /// `true` when every line is stamped 0, so that none of them can be told to be the current one.
+    pub fn lacks_times(&self) -> bool {
+        self.lines.len() >= 2 && self.lines.iter().all(|l| l.start_sec == 0.0)
     }
 
     /// Serializes parsed lyrics to standard LRC text (or plain text if `self.is_plain_text()`).
