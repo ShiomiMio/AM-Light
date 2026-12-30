@@ -326,7 +326,137 @@ const SCENES: &[(&str, SceneFn)] = &[
         s.queue();
         s.lyrics(word_lyrics());
         s.frames(3);
-        s.act(UiAction::ToggleQueuePopover);
+        s.ui.handle_lyrics_action(LyricsHitAction::ToggleLyricsQueue);
+    }),
+    ("lyrics_line_menu", |s| {
+        s.lyrics(word_lyrics());
+        s.frames(4);
+        s.ui.on_right_click(s.w * 0.6, s.h * 0.32);
+    }),
+    ("lyrics_untimed", |s| {
+        let text: Vec<String> = word_lyrics().lines.iter().map(|l| l.text.clone()).collect();
+        let l = crate::lyrics::parse_unsynced_plain_lyrics(&text.join("\n"), 248.0, "LRCLIB");
+        s.lyrics(l.expect("plain lyrics"));
+    }),
+    ("lyrics_scrolled", |s| {
+        s.lyrics(word_lyrics());
+        s.frames(4);
+        s.at(s.w * 0.7, s.h * 0.45);
+        s.ui.on_wheel(-4.0);
+    }),
+    ("lyrics_line_hover", |s| {
+        s.lyrics(word_lyrics());
+        s.frames(4);
+        s.at(s.w * 0.7, s.h * 0.62);
+    }),
+    ("lyrics_interlude", |s| {
+        let mut l = word_lyrics();
+        for line in l.lines.iter_mut().skip(15) {
+            line.start_sec += 24.0;
+            line.end_sec += 24.0;
+            for w in &mut line.syllables {
+                w.start_sec += 24.0;
+                w.end_sec += 24.0;
+            }
+        }
+        s.lyrics(l);
+        s.play_from(70.0);
+    }),
+    ("lyrics_end", |s| {
+        s.lyrics(word_lyrics());
+        s.play_from(143.0);
+    }),
+    ("lyrics_furigana", |s| {
+        let l = japanese_lyrics();
+        s.ui.settings.lyrics_show_furigana = true;
+        s.ui.lyrics_view.show_furigana = true;
+        s.ui.lyrics_view.show_romaji = false;
+        crate::furigana::set_readings_for_test(&l, &japanese_readings);
+        s.lyrics(l);
+    }),
+    ("lyrics_all_rows", |s| {
+        let l = japanese_lyrics();
+        s.ui.settings.lyrics_show_furigana = true;
+        s.ui.lyrics_view.show_furigana = true;
+        crate::furigana::set_readings_for_test(&l, &japanese_readings);
+        s.lyrics(l);
+    }),
+    ("lyrics_duet", |s| {
+        s.lyrics(ttml_lyrics("en", &[
+            ("v1", "City |lights |keep |calling |home", "(calling |home)"),
+            ("v2", "Hold |me |under |neon |rain", ""),
+            ("v1", "Every |heartbeat |paints |the |horizon", "(ooh)"),
+            ("v2", "Only |morning |knows |our |names", ""),
+        ]));
+    }),
+    ("lyrics_rtl", |s| {
+        s.lyrics(ttml_lyrics("ar", &[
+            ("v1", "أضواء |المدينة |تناديني", ""),
+            ("v2", "خذني |معك |إلى |البعيد", ""),
+            ("v1", "كل |نبضة |ترسم |الأفق |في |عيني", "(في |عيني)"),
+        ]));
+    }),
+    ("lyrics_korean", |s| {
+        let mut l = ttml_lyrics("ko", &[
+            ("v1", "서울의 |밤은 |길고 |조용해", ""),
+            ("v1", "너의 |이름을 |다시 |불러 |본다", ""),
+            ("v1", "불빛 |아래 |우리 |둘이", "(우리 |둘이)"),
+        ]);
+        let rows = [
+            ("seourui bameun gilgo joyonghae", "首尔的夜又长又安静"),
+            ("neoui ireumeul dasi bulleo bonda", "再一次呼唤你的名字"),
+            ("bulbit arae uri duri", "灯光之下，我们两个人"),
+        ];
+        for (i, line) in l.lines.iter_mut().enumerate() {
+            line.romaji = Some(rows[i % 3].0.into());
+            line.translation = Some(rows[i % 3].1.into());
+        }
+        s.lyrics(l);
+    }),
+    ("lyrics_long", |s| {
+        s.lyrics(ttml_lyrics("en", &[
+            ("v1", "I |was |standing |at |the |corner |of |the |street |we |used |to |know, |counting |every |window |till |the |lights |went |low", ""),
+            ("v1", "And |nobody |ever |told |me |that |the |quiet |would |be |loud", "(and |nobody |ever |told |me |so)"),
+            ("v1", "Incomprehensibilities |and |counterrevolutionaries", ""),
+        ]));
+    }),
+    ("lyrics_bright", |s| {
+        s.lyrics(word_lyrics());
+        s.ui.smtc.artwork_url = Some(art(6));
+    }),
+    ("lyrics_no_cover", |s| {
+        s.lyrics(word_lyrics());
+        s.ui.smtc.artwork_url = None;
+    }),
+    ("lyrics_silk", |s| s.backdrop(LyricsBackdropStyle::Silk, 0)),
+    ("lyrics_silk_bright", |s| s.backdrop(LyricsBackdropStyle::Silk, 6)),
+    ("lyrics_latent", |s| s.backdrop(LyricsBackdropStyle::Latent, 0)),
+    ("lyrics_latent_bright", |s| s.backdrop(LyricsBackdropStyle::Latent, 6)),
+    ("lyrics_long_title", |s| {
+        s.lyrics(word_lyrics());
+        s.ui.smtc.title = "A Very Long Song Title That Goes On (feat. Somebody Else) [2026 Remastered Edition]".into();
+        s.ui.smtc.artist = "The International Philharmonic Lumen Orchestra & Friends".into();
+    }),
+    ("lyrics_buffering", |s| {
+        s.lyrics(word_lyrics());
+        s.ui.playback_loading = true;
+        s.ui.playback_loading_started = Some(Instant::now());
+    }),
+    ("comments_empty", |s| s.comments_with(|p| p.items.clear())),
+    ("comments_error", |s| s.comments_with(|p| {
+        p.items.clear();
+        p.error = Some("timeout".into());
+    })),
+    ("comments_loading", |s| {
+        s.home();
+        s.ui.settings.playback_backend = PlaybackBackend::NetEase;
+        s.frames(2);
+        s.act(UiAction::OpenCommentsModal);
+        s.ui.comments_modal.loading = true;
+    }),
+    ("comments_lyrics", |s| {
+        s.lyrics(word_lyrics());
+        s.comments_page(|_| ());
     }),
     ("visualizer", |s| s.route(PageRoute::Visualizer)),
     ("settings", |s| s.route(PageRoute::Settings)),
@@ -690,12 +820,20 @@ impl Stage {
     }
 
     fn comments(&mut self) {
+        self.comments_with(|_| ());
+    }
+
+    fn comments_with(&mut self, change: fn(&mut CommentsPageResult)) {
         self.home();
+        self.comments_page(change);
+    }
+
+    fn comments_page(&mut self, change: fn(&mut CommentsPageResult)) {
         self.ui.settings.playback_backend = PlaybackBackend::NetEase;
         self.frames(2);
         self.act(UiAction::OpenCommentsModal);
         let (epoch, key) = (self.ui.comments_modal.epoch, self.ui.comments_modal.track_key.clone());
-        let page = CommentsPageResult {
+        let mut page = CommentsPageResult {
             platform: CommentPlatform::Ncm,
             tab: CommentSortTab::Hot,
             resolved_song_id: "1".into(),
@@ -709,6 +847,7 @@ impl Stage {
             bili_next_offset: None,
             has_more: true,
         };
+        change(&mut page);
         self.ui.comments_modal.ingest(epoch, &key, page);
     }
 
@@ -718,6 +857,12 @@ impl Stage {
         self.ui.show_lyrics_overlay = true;
         self.ui.lyrics_open_spring.snap(1.0);
         self.play_from(61.4);
+    }
+
+    fn backdrop(&mut self, style: LyricsBackdropStyle, cover: usize) {
+        self.lyrics(word_lyrics());
+        self.ui.settings.lyrics_backdrop_style = style;
+        self.ui.smtc.artwork_url = Some(art(cover));
     }
 
     fn play_from(&mut self, sec: f64) {
@@ -982,6 +1127,68 @@ fn word_lyrics() -> ParsedLyrics {
         songwriters: strings(&["Mina Lin", "Sora Takahashi"]),
         source_lang: Some("en".into()),
     }
+}
+
+/// 36 timed lines, four seconds each, from rows of voice, words and background words.
+fn ttml_lyrics(lang: &str, rows: &[(&str, &str, &str)]) -> ParsedLyrics {
+    let spans = |words: &str, from: f64, to: f64| {
+        let words: Vec<&str> = words.split('|').collect();
+        let step = (to - from) / words.len() as f64;
+        let span = |(i, w): (usize, &&str)| {
+            let at = from + i as f64 * step;
+            format!("<span begin=\"{at:.3}\" end=\"{:.3}\">{w}</span>", at + step)
+        };
+        words.iter().enumerate().map(span).collect::<String>()
+    };
+    let line = |i: usize| {
+        let (voice, words, bg) = rows[i % rows.len()];
+        let at = i as f64 * 4.0;
+        let main = spans(words, at, at + 3.2);
+        let bg = if bg.is_empty() {
+            String::new()
+        } else {
+            format!("<span ttm:role=\"x-bg\">{}</span>", spans(bg, at + 2.4, at + 3.8))
+        };
+        format!("<p begin=\"{at:.1}\" end=\"{:.1}\" ttm:agent=\"{voice}\">{main}{bg}</p>", at + 4.0)
+    };
+    let ttml = format!(
+        "<tt xmlns=\"http://www.w3.org/ns/ttml\" xmlns:ttm=\"http://www.w3.org/ns/ttml#metadata\" \
+         xmlns:itunes=\"http://music.apple.com/lyric-ttml-internal\" itunes:timing=\"Word\" xml:lang=\"{lang}\">\
+         <head><metadata><ttm:agent type=\"person\" xml:id=\"v1\"/><ttm:agent type=\"person\" xml:id=\"v2\"/>\
+         </metadata></head><body><div>{}</div></body></tt>",
+        (0..36).map(line).collect::<String>()
+    );
+    crate::lyrics::parse_ttml_lyrics(&ttml, "AMLL").expect("ttml")
+}
+
+fn japanese_lyrics() -> ParsedLyrics {
+    let mut l = ttml_lyrics("ja", &[
+        ("v1", "夜|の|図書館|で|会|い|ま|しょう", ""),
+        ("v1", "志|を|承|る|侍", ""),
+        ("v1", "今日|も|誰|かの|小さな|物語|が|静かに|始まる|予感", ""),
+        ("v1", "ひらがな|だけ|の|うた", ""),
+    ]);
+    let rows = [
+        ("yoru no toshokan de aimashou", "在夜晚的图书馆见面吧"),
+        ("kokorozashi o uketamawaru samurai", "承接志向的武士"),
+        ("kyou mo dareka no chiisana monogatari ga shizuka ni hajimaru yokan", "今天也有谁的小小故事，静静开始的预感"),
+        ("hiragana dake no uta", "只有平假名的歌"),
+    ];
+    for (i, line) in l.lines.iter_mut().enumerate() {
+        line.romaji = Some(rows[i % 4].0.into());
+        line.translation = Some(rows[i % 4].1.into());
+    }
+    l
+}
+
+/// Wine has no Japanese analyser, so the readings of these lines are given.
+fn japanese_readings(text: &str) -> Vec<(&'static str, &'static str)> {
+    let all = [
+        ("夜", "よる"), ("図書館", "としょかん"), ("会", "あ"), ("志", "こころざし"), ("承", "うけたまわ"),
+        ("侍", "さむらい"), ("今日", "きょう"), ("誰", "だれ"), ("小", "ちい"), ("物語", "ものがたり"),
+        ("静", "しず"), ("始", "はじ"), ("予感", "よかん"),
+    ];
+    all.into_iter().filter(|(k, _)| text.contains(k)).collect()
 }
 
 fn comments() -> Vec<SongCommentItem> {
