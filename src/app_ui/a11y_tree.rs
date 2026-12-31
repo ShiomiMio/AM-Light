@@ -245,6 +245,7 @@ fn plain_name(action: &UiAction) -> Option<&'static str> {
         UiAction::WindowToggleMaximize => "最大化",
         UiAction::Comments(CommentsModalAction::Refresh) => "刷新",
         UiAction::LocalBatchToggleSelectAll => "全选",
+        UiAction::SetThemeColor(_, None) => "默认",
         UiAction::FocusBiliDanmakuInput => "点我发弹幕",
         UiAction::Navigate(PageRoute::Settings) | UiAction::OpenSettingsToDiagnostics => "设置",
         UiAction::PlayContainer { shuffle: true, .. }
@@ -1507,6 +1508,28 @@ mod tests {
         let row: Vec<&DrawnText> = row.iter().collect();
         assert_eq!(joined(&row), "Night Drive, Lumen, 3:42");
         assert_eq!(joined(&row[4..5]), "7", "a number alone is all there is to say");
+    }
+
+    #[test]
+    fn the_buttons_of_a_card_come_right_after_it() {
+        let part = |name: &str, x, y, w, h, owner| Part {
+            rect: RectF::new(x, y, w, h),
+            zone: Zone::Content,
+            node: Node { name: name.into(), ..Node::default() },
+            target: None,
+            focused: false,
+            owner,
+        };
+        let card = |x| RectF::new(x, 0.0, 100.0, 200.0);
+        let mut parts = vec![
+            part("play b", 210.0, 150.0, 30.0, 30.0, Some(card(200.0))),
+            part("b", 200.0, 0.0, 100.0, 200.0, None),
+            part("play a", 10.0, 150.0, 30.0, 30.0, Some(card(0.0))),
+            part("a", 0.0, 0.0, 100.0, 200.0, None),
+        ];
+        sort_parts(&mut parts);
+        let names: Vec<&str> = parts.iter().map(|p| p.node.name.as_str()).collect();
+        assert_eq!(names, ["a", "play a", "b", "play b"]);
     }
 
     #[test]
