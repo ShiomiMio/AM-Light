@@ -607,7 +607,7 @@ fn is_stepper(action: &UiAction) -> bool {
 }
 
 /// Below this width the list of sections and the page take turns, as in a narrow window of Apple's.
-const ONE_COLUMN_BELOW: f32 = 640.;
+const ONE_COLUMN_BELOW: f32 = 600.;
 
 /// A second-level page on its way over the page it belongs to, or back to the right.
 struct PageSlide {
