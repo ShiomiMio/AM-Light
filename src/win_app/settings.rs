@@ -588,6 +588,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
             });
         }
         WM_LBUTTONDOWN => {
+            ime::finish_composing(hwnd);
             let _ = SetCapture(hwnd);
             access(|win, ui| win.surface.down(ui, x, y));
         }
@@ -703,11 +704,15 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                 _ => {}
             }
         }
-        WM_IME_STARTCOMPOSITION => {
-            if let Some((cx, cy)) = access(|win, _| win.surface.ime_caret_point()).flatten() {
-                set_ime_position(hwnd, cx * scale, cy * scale);
-            }
-            return DefWindowProcW(hwnd, msg, wp, lp);
+        WM_IME_SETCONTEXT | WM_IME_STARTCOMPOSITION | WM_IME_COMPOSITION
+        | WM_IME_ENDCOMPOSITION => {
+            let caret = || access(|win, _| win.surface.ime_caret_point()).flatten();
+            let typed = |ch| {
+                access(|win, ui| win.surface.text(ui, ch));
+            };
+            let done = ime::on_message(hwnd, msg, wp, lp, caret, typed);
+            let _ = InvalidateRect(Some(hwnd), None, false);
+            return done;
         }
         WM_CHAR => {
             let repeated = lp.0 & (1 << 30) != 0;

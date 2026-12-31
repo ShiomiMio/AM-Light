@@ -263,13 +263,13 @@ impl AppUi {
 
     /// Takes every key while the dialog is open.
     pub(in crate::app_ui) fn local_playlist_dialog_input(&mut self, ch: char) -> bool {
-        let Some(edits_name) = self.local_playlist_dialog.as_ref().map(|d| d.edits_name()) else {
+        if self.local_playlist_dialog.is_none() {
             return false;
-        };
+        }
         match ch {
             '\r' | '\n' => self.handle_local_playlist_action(LocalPlaylistAction::Confirm),
             '\u{1b}' => self.handle_local_playlist_action(LocalPlaylistAction::Cancel),
-            _ if edits_name => {
+            _ if self.focused_text_field().is_some() => {
                 self.text_field_char(TextFieldId::PlaylistName, ch);
             }
             _ => {}
@@ -377,9 +377,12 @@ impl AppUi {
             } else {
                 dialog.input_rect = body;
                 r.fill_rounded_rect(body, 10.0, Theme::ink(0.06));
-                r.stroke_rounded_rect_inset(body, 10.0, Theme::accent().with_alpha(0.70), 1.2);
+                let typing = !self.key_focus.left_field;
+                if typing {
+                    r.stroke_rounded_rect_inset(body, 10.0, Theme::accent().with_alpha(0.70), 1.2);
+                }
                 let field = body.inset(12.0, 0.0);
-                if dialog.name.is_empty() {
+                if dialog.name.is_empty() && !is_composing() {
                     r.draw_text(
                         "播放列表名称",
                         field,
@@ -391,7 +394,7 @@ impl AppUi {
                         false,
                     );
                 }
-                if is_closing {
+                if is_closing || !typing {
                     r.draw_text_raw(
                         &dialog.name,
                         field,

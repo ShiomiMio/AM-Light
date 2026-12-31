@@ -321,6 +321,7 @@ mod types;
 
 pub use alpha_index::*;
 pub use comments_modal::{CommentsModalAction, CommentsModalState};
+pub use text_edit::{is_composing, set_composing};
 pub use local_playlists::{LocalPlaylistAction, LocalPlaylistDialog};
 use local_playlists::NEW_LOCAL_PLAYLIST_ID;
 pub use helpers::*;
@@ -433,7 +434,8 @@ pub struct AppUi {
     pub search_char_xs: Vec<(usize, f32)>,
     pub search_char_xs_query: String,
     pub search_caret_screen_x: f32,
-    pub search_last_click_at: Option<Instant>,
+    pub(in crate::app_ui) search_pointer: text_edit::PointerSelect,
+    pub(in crate::app_ui) search_history: text_edit::History,
     pub(in crate::app_ui) field_edit: text_edit::FieldEdit,
     pub search_filter: u8, // 0=All, 1=Songs, 2=Artists, 3=Albums, 4=Playlists
     pub last_search_typed: Option<Instant>,

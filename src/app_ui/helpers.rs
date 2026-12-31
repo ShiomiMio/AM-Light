@@ -1972,6 +1972,7 @@ pub(in crate::app_ui) fn ui_action_label(act: &UiAction) -> &'static str {
         UiAction::ToggleMorePopover => "ToggleMorePopover",
         UiAction::JumpQueueIndex(_) => "JumpQueueIndex",
         UiAction::RemoveQueueIndex(_) => "RemoveQueueIndex",
+        UiAction::EditText(_) => "EditText",
         UiAction::ClearUpcomingQueue => "ClearUpcomingQueue",
         UiAction::RefreshCurrentView => "RefreshCurrentView",
         UiAction::RefreshPlaylistsManual => "RefreshPlaylistsManual",

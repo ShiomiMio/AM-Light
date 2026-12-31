@@ -295,7 +295,8 @@ impl AppUi {
             search_char_xs: vec![(0, 0.0)],
             search_char_xs_query: String::new(),
             search_caret_screen_x: 0.0,
-            search_last_click_at: None,
+            search_pointer: Default::default(),
+            search_history: Default::default(),
             field_edit: Default::default(),
             search_filter: 0,
             last_search_typed: None,
@@ -3262,6 +3263,7 @@ impl AppUi {
         self.search_query.hash(&mut h);
         self.search_cursor.hash(&mut h);
         self.search_sel_anchor.hash(&mut h);
+        text_edit::hash_composing(&mut h);
         self.sidebar_edit_mode.hash(&mut h);
         self.sec_library_open.hash(&mut h);
         self.sec_playlists_open.hash(&mut h);

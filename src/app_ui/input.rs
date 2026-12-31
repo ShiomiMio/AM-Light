@@ -504,7 +504,7 @@ impl AppUi {
             &mut self.search_cursor,
             &mut self.search_sel_anchor,
         );
-        let out = run(&mut edit);
+        let out = self.search_history.track(&mut edit, run);
         if edit.edited {
             self.mark_search_query_edited();
         }
@@ -520,29 +520,19 @@ impl AppUi {
         self.edit_search(|e| e.insert(s));
     }
 
-    pub(in crate::app_ui) fn search_hit_test_x(&self, mouse_x: f32) -> usize {
-        if self.search_query.is_empty() {
-            return 0;
-        }
-        let text_left = self.search_box_rect.x + 36.0;
-        let rel_x = (mouse_x - text_left + self.search_scroll_x).max(0.0);
-        if self.search_char_xs.len() >= 2 {
-            let mut best_idx = 0usize;
-            let mut best_dist = f32::MAX;
-            for &(b_idx, cx) in &self.search_char_xs {
-                let d = (cx - rel_x).abs();
-                if d < best_dist {
-                    best_dist = d;
-                    best_idx = b_idx;
-                }
-            }
-            return self.clamp_search_byte_idx(best_idx);
-        }
-        self.search_query.len()
+    /// The query with what an input method is composing in it.
+    pub(in crate::app_ui) fn search_composed(&self) -> Option<text_edit::Composed> {
+        text_edit::composed(&self.search_query, self.search_cursor, self.search_sel_anchor)
+            .filter(|_| self.search_focused)
+    }
+
+    /// Where a pointer at `mouse_x` is within the text of the search box.
+    fn search_text_x(&self, mouse_x: f32) -> f32 {
+        mouse_x - (self.search_box_rect.x + 36.0) + self.search_scroll_x
     }
 
     pub(in crate::app_ui) fn search_byte_to_x(&self, byte_idx: usize) -> f32 {
-        let target = self.clamp_search_byte_idx(byte_idx);
+        let target = text_edit::clamp_idx(&self.search_char_xs_query, byte_idx);
         if target == 0 {
             return 0.0;
         }
@@ -568,6 +558,17 @@ impl AppUi {
         self.note_user_interaction();
         if !self.search_focused {
             return (false, None);
+        }
+        let mut edit = text_edit::TextEdit::new(
+            &mut self.search_query,
+            &mut self.search_cursor,
+            &mut self.search_sel_anchor,
+        );
+        if self.search_history.key_down(&mut edit, vk, ctrl, shift) {
+            if edit.edited {
+                self.mark_search_query_edited();
+            }
+            return (true, None);
         }
         let out = self.edit_search(|e| e.key_down(vk, ctrl, shift, false));
         (out.handled, out.copied)
@@ -598,26 +599,18 @@ impl AppUi {
             }
         }
         if self.ne_inbox.create_playlist_open {
-            if ch == '\u{1b}' {
-                self.execute_action(UiAction::CloseNetEaseCreatePlaylist);
-            } else if ch == '\u{8}' {
-                self.ne_inbox.create_playlist_name.pop();
-            } else if ch == '\r' || ch == '\n' {
+            if ch == '\r' {
                 self.execute_action(UiAction::SubmitNetEaseCreatePlaylist);
-            } else if !ch.is_control() && self.ne_inbox.create_playlist_name.chars().count() < 40 {
-                self.ne_inbox.create_playlist_name.push(ch);
+            } else if self.focused_text_field() == Some(TextFieldId::NetEasePlaylistName) {
+                self.text_field_char(TextFieldId::NetEasePlaylistName, ch);
             }
             return true;
         }
-        if self.ne_inbox.open && self.ne_inbox.active_thread.is_some() && self.ne_inbox.composer_focused {
-            if ch == '\u{1b}' {
-                self.execute_action(UiAction::CloseNetEaseInbox);
-            } else if ch == '\u{8}' {
-                self.ne_inbox.pop_composer_char();
-            } else if ch == '\r' || ch == '\n' {
+        if self.focused_text_field() == Some(TextFieldId::NetEaseMessage) {
+            if ch == '\r' {
                 self.execute_action(UiAction::NetEaseInboxSend);
             } else {
-                self.ne_inbox.push_composer_char(ch);
+                self.text_field_char(TextFieldId::NetEaseMessage, ch);
             }
             return true;
         }
@@ -838,14 +831,9 @@ impl AppUi {
                 .filter(|c| !c.is_control()).take(24).collect();
             return true;
         }
-        if self.ne_inbox.create_playlist_open {
-            let clean: String = pasted.trim().chars().filter(|c| !c.is_control()).take(40).collect();
-            self.ne_inbox.create_playlist_name.push_str(&clean);
-            return true;
-        }
-        if self.ne_inbox.open && self.ne_inbox.active_thread.is_some() && self.ne_inbox.composer_focused {
-            for ch in pasted.chars() {
-                self.ne_inbox.push_composer_char(ch);
+        if self.ne_inbox.create_playlist_open || self.ne_inbox.open {
+            if let Some(id) = self.focused_text_field() {
+                self.text_field_paste(id, pasted);
             }
             return true;
         }
@@ -1355,7 +1343,11 @@ impl AppUi {
 
         self.menu_press = false;
         if self.is_menu_button_at(x, y) {
-            if !self.show_lyrics_overlay {
+            let for_text = self
+                .context_menu
+                .as_ref()
+                .is_some_and(|m| matches!(m.target, ContextMenuTarget::TextField { .. }));
+            if !self.show_lyrics_overlay && !for_text {
                 // No field is meant, even if one lies beneath an open menu's surroundings.
                 self.focus_field_at(f32::MIN, f32::MIN);
                 self.search_sel_anchor = None;
@@ -1661,7 +1653,7 @@ impl AppUi {
         }
 
         if self.local_playlist_dialog.is_some()
-            && self.field_edit.begin_select(TextFieldId::PlaylistName, x, y)
+            && self.press_text_field(TextFieldId::PlaylistName, x, y)
         {
             self.active_drag = Some(ActiveDrag::FieldTextSelect);
             return true;
@@ -1682,6 +1674,12 @@ impl AppUi {
             });
         }
 
+        let top = self.hit_regions.iter().rev().find(|h| h.rect.contains(x, y));
+        if top.is_some_and(|h| matches!(h.action, UiAction::EditText(_))) {
+            // The row of a menu for the field with the caret, which has to keep it.
+            return true;
+        }
+        let was_search = self.search_focused;
         let focus_changed = self.focus_field_at(x, y);
         let in_search = self.search_focused;
         let in_search_clear = in_search
@@ -1689,26 +1687,23 @@ impl AppUi {
             && x >= self.search_box_rect.right() - sidebar::SEARCH_CLEAR_W;
 
         if in_search && !in_search_clear {
-            let now = Instant::now();
-            let is_dbl = self
-                .search_last_click_at
-                .is_some_and(|t| now.duration_since(t) <= std::time::Duration::from_millis(400));
-            if is_dbl && !self.search_query.is_empty() {
-                self.search_select_all();
-                self.search_last_click_at = None;
-            } else {
-                let idx = self.search_hit_test_x(x);
-                self.search_cursor = idx;
-                self.search_sel_anchor = Some(idx);
-                self.active_drag = Some(ActiveDrag::SearchTextSelect);
-                self.search_last_click_at = Some(now);
-            }
+            let extend = was_search && selection_modifiers().1;
+            let at = self.search_text_x(x);
+            self.search_pointer.note_click(x, y);
+            self.search_pointer.press(
+                &self.search_query,
+                (&mut self.search_cursor, &mut self.search_sel_anchor),
+                &self.search_char_xs,
+                at,
+                extend,
+            );
+            self.active_drag = Some(ActiveDrag::SearchTextSelect);
             return true;
         } else if !in_search {
             self.search_sel_anchor = None;
         }
         if let Some(id) = self.focused_text_field() {
-            if self.field_edit.begin_select(id, x, y) {
+            if self.press_text_field(id, x, y) {
                 self.active_drag = Some(ActiveDrag::FieldTextSelect);
                 return true;
             }
@@ -2679,6 +2674,23 @@ impl AppUi {
         {
             return false;
         }
+        let over = self.hit_regions.iter().rev().find(|h| h.rect.contains(x, y));
+        let has_caret = match over.map(|h| &h.action) {
+            Some(UiAction::FocusSearch) => Some(self.search_focused),
+            Some(UiAction::FocusLocalFilter) => Some(self.local_filter_focused),
+            _ => None,
+        };
+        if let Some(has_caret) = has_caret {
+            if !has_caret || self.on_text_key_down(b'C' as u16, true, false).1.is_none() {
+                // Puts the caret there, as a click would.
+                self.on_mouse_down(x, y);
+                self.active_drag = None;
+                self.press_target = None;
+                self.mouse_down = false;
+            }
+            self.open_text_menu(RectF::new(x, y, 1.0, 1.0));
+            return true;
+        }
         match self.context_menu_action_at(x, y) {
             Some(act) => {
                 self.execute_action(act);
@@ -2686,6 +2698,20 @@ impl AppUi {
             }
             None => false,
         }
+    }
+
+    /// Cut, copy, paste and select all for the search box or the filter with the caret.
+    pub(in crate::app_ui) fn open_text_menu(&mut self, anchor: RectF) {
+        let text = if self.search_focused { &self.search_query } else { &self.local_filter_query };
+        let has_text = !text.is_empty();
+        let has_selection = self.on_text_key_down(b'C' as u16, true, false).1.is_some();
+        let target = ContextMenuTarget::TextField { has_text, has_selection };
+        self.context_menu = Some(ContextMenuState::new(anchor, target, false));
+        self.context_submenu_open_spring.snap(0.0);
+        Self::trigger_open_spring(
+            &mut self.context_menu_open_spring,
+            self.settings.reduce_motion,
+        );
     }
 
     /// The current song as a list entry, for its menu.
@@ -3208,10 +3234,15 @@ impl AppUi {
             ActiveDrag::AlphaIndexScrub(strip_rect) => {
                 self.apply_alpha_index_scrub(strip_rect, y);
             }
-            ActiveDrag::FieldTextSelect => self.field_edit.drag_to(x),
+            ActiveDrag::FieldTextSelect => self.drag_text_field(x),
             ActiveDrag::SearchTextSelect => {
-                let idx = self.search_hit_test_x(x);
-                self.search_cursor = idx;
+                let at = self.search_text_x(x);
+                self.search_pointer.drag(
+                    &self.search_query,
+                    (&mut self.search_cursor, &mut self.search_sel_anchor),
+                    &self.search_char_xs,
+                    at,
+                );
                 if commit && self.search_sel_anchor == Some(self.search_cursor) {
                     self.search_sel_anchor = None;
                 }

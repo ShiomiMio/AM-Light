@@ -880,6 +880,7 @@ pub fn compute_fullscreen_restore_plan(
 
 #[cfg(all(feature = "full-app", target_os = "windows"))]
 mod win_app {
+    mod ime;
     mod settings;
     mod touch;
     use crate::am_agent;
@@ -918,8 +919,7 @@ mod win_app {
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::System::Threading::{SetWaitableTimer, WaitForSingleObject};
     use windows::Win32::UI::Input::Ime::{
-        ImmAssociateContextEx, ImmGetContext, ImmReleaseContext, ImmSetCompositionWindow, CFS_POINT,
-        COMPOSITIONFORM, HIMC, IACE_DEFAULT,
+        ImmAssociateContextEx, HIMC, IACE_DEFAULT,
     };
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         GetKeyState, RegisterHotKey, ReleaseCapture, SetCapture, TrackMouseEvent, UnregisterHotKey,
@@ -949,7 +949,8 @@ mod win_app {
         WINDOW_EX_STYLE, WM_ACTIVATE, WM_APP, WM_CANCELMODE, WM_CAPTURECHANGED, WM_CHAR, WM_CLOSE,
         WM_COMMAND, WM_DESTROY, WM_ENDSESSION,
         WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENTERMENULOOP, WM_ENTERSIZEMOVE, WM_ERASEBKGND,
-        WM_EXITMENULOOP, WM_EXITSIZEMOVE, WM_GETMINMAXINFO, WM_HOTKEY, WM_IME_STARTCOMPOSITION,
+        WM_EXITMENULOOP, WM_EXITSIZEMOVE, WM_GETMINMAXINFO, WM_HOTKEY, WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION,
+        WM_IME_SETCONTEXT, WM_IME_STARTCOMPOSITION,
         WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEMOVE,
         WM_MOUSEWHEEL, WM_NCCALCSIZE, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN,
         WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_NULL, WM_PAINT,
@@ -1063,24 +1064,6 @@ mod win_app {
         )
     }
 
-    /// Puts the IME composition text at a client position given in pixels.
-    unsafe fn set_ime_position(hwnd: HWND, x: f32, y: f32) {
-        let himc = ImmGetContext(hwnd);
-        if himc.is_invalid() {
-            return;
-        }
-        let cf = COMPOSITIONFORM {
-            dwStyle: CFS_POINT,
-            ptCurrentPos: windows::Win32::Foundation::POINT {
-                x: x as i32,
-                y: y as i32,
-            },
-            rcArea: RECT::default(),
-        };
-        let _ = ImmSetCompositionWindow(himc, &cf);
-        let _ = ImmReleaseContext(hwnd, himc);
-    }
-
     /// Lets the input method take keys only while a text box has the focus. Otherwise it would
     /// swallow shortcuts such as `L` and open its own window for them.
     unsafe fn sync_ime(hwnd: HWND) {
@@ -1091,6 +1074,9 @@ mod win_app {
             (std::mem::replace(&mut ctx.ime_attached, want) != want).then_some(want)
         });
         if let Some(attach) = change {
+            if !attach {
+                crate::app_ui::set_composing("", 0);
+            }
             let flags = if attach { IACE_DEFAULT } else { 0 };
             let _ = ImmAssociateContextEx(hwnd, HIMC::default(), flags);
         }
@@ -3166,6 +3152,7 @@ mod win_app {
             }
 
             WM_LBUTTONDOWN => {
+                ime::finish_composing(hwnd);
                 let _ = SetCapture(hwnd);
                 let px = (lparam.0 as i16) as f32;
                 let py = ((lparam.0 >> 16) as i16) as f32;
@@ -3207,6 +3194,7 @@ mod win_app {
             // As on the Mac, the menu does not wait until the button is let go.
             WM_RBUTTONUP => LRESULT(0),
             WM_RBUTTONDOWN => {
+                ime::finish_composing(hwnd);
                 let px = (lparam.0 as i16) as f32;
                 let py = ((lparam.0 >> 16) as i16) as f32;
                 let scale = dpi_scale_for_hwnd(hwnd);
@@ -3219,6 +3207,7 @@ mod win_app {
                         }
                     }
                 });
+                sync_ime(hwnd);
                 LRESULT(0)
             }
 
@@ -3299,23 +3288,33 @@ mod win_app {
                 LRESULT(0)
             }
 
-            WM_IME_STARTCOMPOSITION => {
-                let scale = dpi_scale_for_hwnd(hwnd);
-                let mut ime_pt = None;
+            WM_IME_SETCONTEXT | WM_IME_STARTCOMPOSITION | WM_IME_COMPOSITION
+            | WM_IME_ENDCOMPOSITION => {
+                let caret = || {
+                    WIN_CTX.with(|cell| {
+                        let borrow = cell.try_borrow().ok()?;
+                        let ui = &borrow.as_ref()?.ui;
+                        ui.local_playlist_ime_anchor().or_else(|| Some(ui.ime_caret_point()))
+                    })
+                };
+                let typed = |ch| {
+                    WIN_CTX.with(|cell| {
+                        if let Ok(mut borrow) = cell.try_borrow_mut() {
+                            if let Some(ctx) = borrow.as_mut() {
+                                ctx.ui.on_char_input(ch);
+                            }
+                        }
+                    });
+                };
+                let done = ime::on_message(hwnd, msg, wparam, lparam, caret, typed);
                 WIN_CTX.with(|cell| {
-                    if let Ok(borrow) = cell.try_borrow() {
-                        if let Some(ctx) = borrow.as_ref() {
-                            ime_pt = ctx
-                                .ui
-                                .local_playlist_ime_anchor()
-                                .or_else(|| Some(ctx.ui.ime_caret_point()));
+                    if let Ok(mut borrow) = cell.try_borrow_mut() {
+                        if let Some(ctx) = borrow.as_mut() {
+                            ctx.dirty = true;
                         }
                     }
                 });
-                if let Some((ix, iy)) = ime_pt {
-                    set_ime_position(hwnd, ix * scale, iy * scale);
-                }
-                DefWindowProcW(hwnd, msg, wparam, lparam)
+                done
             }
 
             WM_SYSKEYDOWN => {

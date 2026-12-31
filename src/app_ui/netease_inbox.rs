@@ -70,16 +70,6 @@ impl NetEaseInboxUiState {
     pub fn scroll_by(&mut self, delta_px: f32) {
         self.scroll_y = (self.scroll_y - delta_px).clamp(0.0, self.max_scroll_y);
     }
-
-    pub fn push_composer_char(&mut self, ch: char) {
-        if self.composer_text.chars().count() < 280 && !ch.is_control() {
-            self.composer_text.push(ch);
-        }
-    }
-
-    pub fn pop_composer_char(&mut self) {
-        self.composer_text.pop();
-    }
 }
 
 fn push_clipped(hits: &mut Vec<HitRegion>, clip: RectF, rect: RectF, action: UiAction) {
@@ -454,15 +444,11 @@ impl AppUi {
             if inbox.composer_focused {
                 r.stroke_rounded_rect_inset(input_r, 9.0, accent.with_alpha(0.65), 1.0);
             }
-            let display = if inbox.composer_text.is_empty() {
-                "输入私信内容，Enter 发送"
-            } else {
-                inbox.composer_text.as_str()
-            };
-            if inbox.composer_text.is_empty() {
+            let text_r = input_r.inset(10.0, 0.0);
+            if inbox.composer_text.is_empty() && !(inbox.composer_focused && is_composing()) {
                 r.draw_text(
-                    display,
-                    input_r.inset(10.0, 0.0),
+                    "输入私信内容，Enter 发送",
+                    text_r,
                     12.4,
                     400,
                     Theme::text_muted(),
@@ -470,10 +456,21 @@ impl AppUi {
                     true,
                     false,
                 );
+            }
+            if inbox.composer_focused {
+                let style = FieldTextStyle {
+                    size: 12.4,
+                    weight: 400,
+                    color: Theme::text_primary(),
+                    accent,
+                    mono: false,
+                };
+                let text = &inbox.composer_text;
+                self.field_edit.draw(r, TextFieldId::NetEaseMessage, text, text_r, style);
             } else {
                 r.draw_text_raw(
-                    display,
-                    input_r.inset(10.0, 0.0),
+                    &inbox.composer_text,
+                    text_r,
                     12.4,
                     400,
                     Theme::text_primary(),
@@ -832,11 +829,22 @@ impl AppUi {
             9.0,
             if is_light { Color::rgb(244, 245, 248) } else { Color::rgba(255, 255, 255, 0.08) },
         );
-        r.stroke_rounded_rect_inset(input_r, 9.0, accent.with_alpha(0.65), 1.0);
-        if self.ne_inbox.create_playlist_name.is_empty() {
-            r.draw_text("输入歌单名称", input_r.inset(12.0, 0.0), 13.0, 400, Theme::text_muted(), TextAlign::Left, true, false);
+        let text_r = input_r.inset(12.0, 0.0);
+        if self.ne_inbox.create_playlist_name.is_empty() && !is_composing() {
+            r.draw_text("输入歌单名称", text_r, 13.0, 400, Theme::text_muted(), TextAlign::Left, true, false);
+        }
+        if self.key_focus.left_field {
+            r.draw_text_raw(&self.ne_inbox.create_playlist_name, text_r, 13.0, 400, Theme::text_primary(), TextAlign::Left, true, false);
         } else {
-            r.draw_text_raw(&self.ne_inbox.create_playlist_name, input_r.inset(12.0, 0.0), 13.0, 400, Theme::text_primary(), TextAlign::Left, true, false);
+            r.stroke_rounded_rect_inset(input_r, 9.0, accent.with_alpha(0.65), 1.0);
+            let style = FieldTextStyle {
+                size: 13.0,
+                weight: 400,
+                color: Theme::text_primary(),
+                accent,
+                mono: false,
+            };
+            self.draw_focused_text_field(r, TextFieldId::NetEasePlaylistName, text_r, style);
         }
         let cancel_r = RectF::new(modal.right() - 184.0, modal.bottom() - 52.0, 74.0, 32.0);
         let ok_r = RectF::new(modal.right() - 98.0, modal.bottom() - 52.0, 76.0, 32.0);

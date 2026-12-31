@@ -3078,6 +3078,20 @@ impl AppUi {
                     action: UiAction::ToggleMinimalMode,
                 });
             }
+            ContextMenuTarget::TextField { has_text, has_selection } => {
+                let rows = [
+                    ("剪切", 'X', *has_selection),
+                    ("复制", 'C', *has_selection),
+                    ("粘贴", 'V', true),
+                    ("全选", 'A', *has_text),
+                ];
+                for (label, key, _) in rows.into_iter().filter(|row| row.2) {
+                    items.push(CtxMenuItem::Action {
+                        label: i18n::ui_label(label).into_owned(),
+                        action: UiAction::EditText(key),
+                    });
+                }
+            }
         }
 
         if crate::plugins::bridge::has_extension_hooks() {
@@ -3127,7 +3141,9 @@ impl AppUi {
                         "is_playing": self.smtc.status == "Playing",
                     }),
                 )),
-                ContextMenuTarget::LyricsTranslate | ContextMenuTarget::MinimalNowPlaying => None,
+                ContextMenuTarget::LyricsTranslate
+                | ContextMenuTarget::MinimalNowPlaying
+                | ContextMenuTarget::TextField { .. } => None,
             };
             if let Some((target, payload)) = plugin_ctx {
                 let plugin_items = crate::plugins::bridge::cached_menu_items(target);
@@ -3150,7 +3166,12 @@ impl AppUi {
         }
 
         // Song, album and playlist menus: one order for all of them, what deletes comes last.
-        if !is_now_playing && !matches!(cm.target, ContextMenuTarget::MinimalNowPlaying) {
+        if !is_now_playing
+            && !matches!(
+                cm.target,
+                ContextMenuTarget::MinimalNowPlaying | ContextMenuTarget::TextField { .. }
+            )
+        {
             let mut grouped: Vec<(u8, CtxMenuItem)> = items
                 .drain(..)
                 .filter_map(|item| match &item {
