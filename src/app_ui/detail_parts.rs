@@ -197,6 +197,16 @@ impl DetailPageUi {
         self.desc_spring.snap(if self.desc_open { 1.0 } else { 0.0 });
     }
 
+    /// The page is opened anew instead of gone back to: it starts with all songs.
+    pub(in crate::app_ui) fn forget_filter(&mut self, id: &str) {
+        if self.page == id {
+            self.filter.clear();
+        }
+        if let Some((.., filter)) = self.left.iter_mut().find(|(p, ..)| p == id) {
+            filter.clear();
+        }
+    }
+
     pub(in crate::app_ui) fn step(&mut self, dt: f32, reduce_motion: bool) {
         let target = if self.desc_open { 1.0 } else { 0.0 };
         self.desc_spring.target = target;

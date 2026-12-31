@@ -252,6 +252,21 @@ fn an_unfolded_page_is_found_as_it_was_left() {
     assert!(ui.all_top_songs && !ui.desc_open);
     ui.show_page("album");
     assert!(ui.desc_open && !ui.is_animating(), "it opens without replaying the motion");
+
+    // The filter comes back with Back, but not when the page is opened anew.
+    ui.filter = "a".into();
+    ui.show_page("artist");
+    ui.show_page("album");
+    assert_eq!(ui.filter, "a");
+    ui.show_page("artist");
+    ui.forget_filter("album");
+    ui.show_page("album");
+    assert!(ui.filter.is_empty() && ui.desc_open);
+    ui.filter = "a".into();
+    ui.forget_filter("artist");
+    assert_eq!(ui.filter, "a");
+    ui.forget_filter("album");
+    assert!(ui.filter.is_empty());
 }
 
 fn open(ui: &mut AppUi, kind: &str, subtitle: &str, tracks: Vec<AgentTrackInput>) {
@@ -447,6 +462,26 @@ fn a_catalog_album_brings_the_artists_other_albums() {
     assert_eq!(ids, ["2", "3"], "not the album itself");
     assert!(more_by_artist_cards(Some(&card("1"))).is_empty());
     assert!(more_by_artist_cards(None).is_empty());
+}
+
+#[test]
+fn a_playlist_opened_anew_shows_every_song() {
+    let mut ui = AppUi::new(0);
+    ui.navigate_to(PageRoute::LibSongs);
+    let songs = ["a", "b"].map(|n| song(n, "x", "y", &[]));
+    open(&mut ui, "playlists", "me", songs.to_vec());
+    let page = ui.route.clone();
+    ui.detail_ui.show_page("test-playlists");
+    ui.detail_ui.filter = "a".into();
+    ui.navigate_to(PageRoute::Search);
+    ui.execute_action(UiAction::NavigateBack);
+    assert!(ui.route == page && ui.detail_ui.filter == "a", "Back finds it as it was left");
+    ui.execute_action(UiAction::NavigateBack);
+    assert!(ui.trigger_forward_navigation() && ui.route == page);
+    assert_eq!(ui.detail_ui.filter, "a", "so does Forward");
+    ui.navigate_to(PageRoute::Search);
+    ui.navigate_to(page);
+    assert!(ui.detail_ui.filter.is_empty());
 }
 
 #[test]
