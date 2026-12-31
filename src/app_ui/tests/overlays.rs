@@ -491,7 +491,8 @@ fn a_toast_fits_its_text_and_glides_to_the_next_one() {
         assert!(ui.banner_text.is_none());
 
         // An error that is too long for one line shows all of it, above the player, and rests.
-        let long = "未能连接到 Windows 资源管理器通知区域，".repeat(3) + "请确认任务栏正常运行后重试。";
+        // In English, as a Chinese error without a translation is cut down to "see the log" there.
+        let long = "The taskbar of Windows gave no answer, ".repeat(5) + "please try again.";
         for (is_err, lines) in [(false, 1), (true, 2)] {
             ui.mouse_pos = (10.0, 300.0);
             ui.set_banner(long.clone(), is_err);

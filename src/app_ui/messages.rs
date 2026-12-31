@@ -63,7 +63,6 @@ fn readable_error(msg: &str) -> Option<String> {
     } else {
         "服务暂时没有正确响应，请稍后重试。"
     };
-    crate::logger::warn("Banner", msg);
     // What was being done stays: "创建歌单失败：…".
     let doing = msg[..at].rfind('：').map(|i| &msg[..i + '：'.len_utf8()]).unwrap_or_default();
     Some(format!("{doing}{reason}"))
