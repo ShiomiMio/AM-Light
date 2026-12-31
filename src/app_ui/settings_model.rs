@@ -558,8 +558,8 @@ impl GlobalHotkeySlot {
     pub const fn short_label(self) -> &'static str {
         match self {
             Self::PlayPause => "播放",
-            Self::NextTrack => "下一首",
-            Self::PrevTrack => "上一首",
+            Self::NextTrack => "下首",
+            Self::PrevTrack => "上首",
             Self::RestartTrack => "重播",
             Self::VolumeUp => "音量+",
             Self::VolumeDown => "音量-",
