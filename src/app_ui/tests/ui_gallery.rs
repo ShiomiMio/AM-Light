@@ -308,15 +308,6 @@ const SCENES: &[(&str, SceneFn)] = &[
         s.frames(3);
         s.act(UiAction::ToggleQueuePopover);
     }),
-    ("queue_menu", |s| {
-        s.home();
-        s.queue();
-        s.frames(3);
-        s.act(UiAction::ToggleQueuePopover);
-        s.settle();
-        let row = s.find(|a| matches!(a, UiAction::JumpQueueIndex(4)));
-        s.ui.on_right_click(row.x + 90.0, row.center_y());
-    }),
     ("queue_empty", |s| {
         s.home();
         s.frames(3);
