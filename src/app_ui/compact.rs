@@ -116,6 +116,9 @@ impl AppUi {
             y += 46.0;
         }
         let start = y;
+        // As in the wide layout: a source without a page of its own for "New" shows Home there.
+        let home_lists = route == PageRoute::Home
+            || (self.browse_sections.is_empty() && self.browse_shelves.is_empty());
         match &route {
             _ if custom => y = self.draw_custom_sources_home_page(r, 14.0, y, win.w - 28.0),
             PageRoute::ContainerDetail { .. } => {
@@ -200,10 +203,10 @@ impl AppUi {
                 y = self.compact_cards(r, win, safe_band, y, &extras);
             }
             PageRoute::Home | PageRoute::Browse
-                if (route == PageRoute::Home && !self.home_sections.is_empty())
-                    || (route == PageRoute::Browse && !self.browse_sections.is_empty()) =>
+                if (home_lists && !self.home_sections.is_empty())
+                    || (!home_lists && !self.browse_sections.is_empty()) =>
             {
-                let sections = if route == PageRoute::Home {
+                let sections = if home_lists {
                     std::mem::take(&mut self.home_sections)
                 } else {
                     std::mem::take(&mut self.browse_sections)
@@ -220,7 +223,7 @@ impl AppUi {
                         y += section.items.len() as f32 * ROW;
                     }
                 }
-                if route == PageRoute::Home {
+                if home_lists {
                     self.home_sections = sections;
                 } else {
                     self.browse_sections = sections;
@@ -239,10 +242,15 @@ impl AppUi {
                 self.home_playlists = cards;
             }
             PageRoute::Browse => {
-                let shelves = std::mem::take(&mut self.browse_shelves);
+                let own = if home_lists { &mut self.home_shelves } else { &mut self.browse_shelves };
+                let shelves = std::mem::take(own);
                 let cards = std::mem::take(&mut self.home_albums);
                 y = self.compact_shelves(r, win, safe_band, y, &shelves, &cards);
-                self.browse_shelves = shelves;
+                if home_lists {
+                    self.home_shelves = shelves;
+                } else {
+                    self.browse_shelves = shelves;
+                }
                 self.home_albums = cards;
             }
             PageRoute::Radio => {
@@ -318,7 +326,8 @@ impl AppUi {
             }
         }
         if y == start && !search {
-            let route_loading = self.detail_loading
+            let route_loading = self.is_showing_loading_skeleton()
+                || self.detail_loading
                 || self.local_scanning
                 || match route {
                     PageRoute::Home => {
@@ -348,21 +357,22 @@ impl AppUi {
                         .is_some_and(|c| c.load(std::sync::atomic::Ordering::Relaxed) > 0),
                     _ => false,
                 };
-            let message = if route_loading {
-                "加载中…"
+            let online_page =
+                matches!(route, PageRoute::Home | PageRoute::Browse | PageRoute::Radio);
+            if online_page && !route_loading {
+                y = self.draw_page_without_content(r, 20.0, y, win.w - 40.0);
             } else {
-                "暂无内容"
-            };
-            r.draw_text(
-                message,
-                safe_band,
-                15.0,
-                500,
-                Theme::text_secondary(),
-                TextAlign::Center,
-                true,
-                false,
-            );
+                r.draw_text(
+                    if route_loading { "加载中…" } else { "暂无内容" },
+                    safe_band,
+                    15.0,
+                    500,
+                    Theme::text_secondary(),
+                    TextAlign::Center,
+                    true,
+                    false,
+                );
+            }
         }
         if pushed_edge {
             r.pop_layer();

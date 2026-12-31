@@ -568,7 +568,7 @@ impl AppUi {
             restored_list_start: None,
             paused_by_user: false,
             queue_drag_track: None,
-            cleared_queue: None,
+            queue_undo: Vec::new(),
             queue_saver: queue_session::QueueSaver::default(),
             cached_queue_upcoming_at: 0,
             cached_queue_sig: (u8::MAX, 0, 0, 0, 0, false, 0, 0),

@@ -2574,13 +2574,7 @@ impl AppUi {
             if self.is_showing_loading_skeleton() || self.local_scanning {
                 return self.draw_shelves_skeleton(r, x0, y, w);
             }
-            if self.settings.playback_backend == PlaybackBackend::Local {
-                return self.draw_local_nas_empty_prompt(r, x0, y, w);
-            }
-            if self.settings.playback_backend == PlaybackBackend::Spotify {
-                return self.draw_spotify_empty_prompt(r, x0, y, w);
-            }
-            return self.draw_load_failed_notice(r, x0, y, w, UiAction::RefreshCurrentView);
+            return self.draw_page_without_content(r, x0, y, w);
         }
 
         let revealing = self.begin_page_reveal(r, y);
@@ -2630,6 +2624,29 @@ impl AppUi {
         y
     }
 
+    /// Home, New or Radio with nothing to show after loading: what is missing, or that it failed.
+    pub(in crate::app_ui) fn draw_page_without_content(
+        &mut self,
+        r: &mut D2DRenderer,
+        x0: f32,
+        y: f32,
+        w: f32,
+    ) -> f32 {
+        let radio = self.route == PageRoute::Radio;
+        match self.settings.playback_backend {
+            PlaybackBackend::Local if !radio || self.settings.local_sources.is_empty() => {
+                self.draw_local_nas_empty_prompt(r, x0, y, w)
+            }
+            PlaybackBackend::Spotify
+                if self.settings.spotify_token.trim().is_empty()
+                    && !spotify_api::has_saved_session() =>
+            {
+                self.draw_spotify_empty_prompt(r, x0, y, w)
+            }
+            _ => self.draw_load_failed_notice(r, x0, y, w, UiAction::RefreshCurrentView),
+        }
+    }
+
     /// Centred message for a page without content, with an optional button.
     #[allow(clippy::too_many_arguments)]
     pub(in crate::app_ui) fn draw_shelf_notice(
@@ -2653,11 +2670,7 @@ impl AppUi {
         let button_h = if button.is_some() { 54.0 } else { 0.0 };
         let h = ICON + 14.0 + title_h + detail_h + button_h;
         // A little above the middle of what the player bar leaves free.
-        let floor = r.logical_height()
-            - Theme::MINI_PLAYER_HEIGHT
-            - Theme::MINI_PLAYER_BOTTOM_MARGIN
-            - 12.0
-            - self.scroll_y;
+        let floor = r.logical_height() - self.bars_below_page(r) - 12.0 - self.scroll_y;
         let cx = x0 + w * 0.5;
         let mut cy = y + ((floor - y - h) * 0.42).max(24.0);
         r.draw_icon(icon, RectF::new(cx - ICON * 0.5, cy, ICON, ICON), Theme::text_muted());

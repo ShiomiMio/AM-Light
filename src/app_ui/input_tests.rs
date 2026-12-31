@@ -98,6 +98,31 @@ fn compact_rows_play_the_song_they_show() {
 }
 
 #[test]
+fn a_narrow_page_that_did_not_load_can_be_tried_again() {
+    let _sandbox = crate::paths::ScopedTestDataDir::temp_unique("compact_failed");
+    let (hwnd, com, mut r) = create_offscreen_test_renderer(w!("CompactFailed"));
+    r.resize(420, 780, 1.0);
+    let mut ui = local_ui();
+    ui.settings.playback_backend = PlaybackBackend::QQMusic;
+    let retry = |ui: &AppUi| {
+        let hit = ui.hit_regions.iter().find(|h| matches!(h.action, UiAction::RefreshCurrentView));
+        hit.map(|h| h.rect.bottom())
+    };
+    for route in [PageRoute::Home, PageRoute::Browse, PageRoute::Radio] {
+        ui.route = route.clone();
+        frames(&mut ui, &mut r);
+        let bottom = retry(&ui).unwrap_or_else(|| panic!("{route:?} offers no way to try again"));
+        assert!(bottom < 780.0 - 136.0 && ui.max_scroll_y == 0.0, "{route:?} fits above the bars");
+    }
+    ui.route = PageRoute::Browse;
+    ui.home_in_flight.store(1, std::sync::atomic::Ordering::Relaxed);
+    frames(&mut ui, &mut r);
+    assert!(retry(&ui).is_none(), "still loading");
+    drop(r);
+    destroy_offscreen_test_window(hwnd, com);
+}
+
+#[test]
 fn mini_mode_rows_play_the_song_they_show_and_have_a_menu() {
     let _sandbox = crate::paths::ScopedTestDataDir::temp_unique("mini_rows");
     let (hwnd, com, mut r) = create_offscreen_test_renderer(w!("MiniRows"));

@@ -871,7 +871,7 @@ impl AppUi {
                         self.settings.reduce_motion,
                     );
                     self.queue_fx = QueueFx::default();
-                    self.cleared_queue = None;
+                    self.queue_undo.clear();
                 }
             }
             UiAction::ToggleMorePopover => {
@@ -962,7 +962,7 @@ impl AppUi {
                 self.remove_queue_row(idx);
             }
             UiAction::ClearUpcomingQueue => self.clear_upcoming_queue(),
-            UiAction::RestoreClearedQueue => self.restore_cleared_queue(),
+            UiAction::RestoreClearedQueue => self.restore_removed_songs(),
             UiAction::RefreshCurrentView => {
                 self.failed_art.clear();
                 let cur = self.route.clone();
@@ -972,6 +972,10 @@ impl AppUi {
                         self.bili_home.partition_cache.remove(&tab.cache_key());
                         self.fetch_bili_home_tab(tab, false);
                         self.fetch_bili_message_unread();
+                        // The narrow window lists these instead of the feed.
+                        if self.home_sections.is_empty() {
+                            self.fetch_home_charts();
+                        }
                     }
                     PageRoute::BiliDynamic => self.fetch_bili_dynamic_page(false),
                     PageRoute::BiliMessages => {
