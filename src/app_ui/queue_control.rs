@@ -211,8 +211,14 @@ impl AppUi {
             self.hybrid_queue.push(track);
             self.hybrid_queue_ver = self.hybrid_queue_ver.wrapping_add(1);
             true
+        } else if native_player::append_to_queue(track.clone()) {
+            true
         } else {
-            native_player::append_to_queue(track)
+            // Nothing is loaded any more: it is the only song, as for "play next".
+            if native_player::get_queue_progress().1 == 0 {
+                self.play_tracks_async(vec![track], 0);
+            }
+            false
         };
         if added {
             self.lyrics_queue_version = self.lyrics_queue_version.wrapping_add(1);
