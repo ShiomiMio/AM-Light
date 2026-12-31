@@ -343,6 +343,10 @@ fn queue_popover_offers_editing_only_where_the_list_is_ours() {
     ui.hybrid_queue_index = 1;
     ui.hybrid_queue_active = true;
     hits(&mut ui);
+    let last = song("local:e");
+    assert!(ui.can_play_last(&last) && !apple.can_play_last(&last));
+    ui.execute_action(UiAction::PlayLastTrack(last));
+    assert_eq!(ui.hybrid_queue.pop().map(|t| t.id).as_deref(), Some("local:e"));
     let pop = ui.queue_popover_rect;
     let rows = [0, 1, 2, 3].map(|i| ui.queue_row_y(i) + 20.0);
     let row_y = |i: f32| rows[i as usize];

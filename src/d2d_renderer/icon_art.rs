@@ -325,6 +325,16 @@ pub(super) fn icon_art(icon: SfIcon) -> Option<IconArt> {
                    .575 C -.684 .575 -.735 .524 -.735 .46 C -.735 .396 -.684 .345 -.62 .345 Z",
             weight: 1.0,
         }),
+        SfIcon::QueueNext => Some(IconArt {
+            stroke: "M -.1 -.46 L .7 -.46 M -.7 0 L .7 0 M -.7 .46 L .7 .46",
+            fill: "M -.76 -.75 L -.3 -.46 L -.76 -.17 Z",
+            weight: 1.0,
+        }),
+        SfIcon::QueueLast => Some(IconArt {
+            stroke: "M -.7 -.46 L .7 -.46 M -.7 0 L .7 0 M -.1 .46 L .7 .46",
+            fill: "M -.76 .17 L -.3 .46 L -.76 .75 Z",
+            weight: 1.0,
+        }),
         _ => None,
     }
 }
@@ -340,7 +350,7 @@ mod tests {
             Play, Next, Prev, Shuffle, Refresh, Trash, Gear, Flame, LyricsBubble, Comment, Bell,
             House, Search, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, Clock, Mic, Albums,
             DownloadCircle, UploadCloud, Star, Speaker, Folder, Sparkles, Plus, Check, Repeat,
-            RepeatOne, ThumbUp, ThumbUpFilled, SidebarLeft, WinClose, QueueList, PlaylistNote,
+            RepeatOne, ThumbUp, ThumbUpFilled, SidebarLeft, WinClose, QueueList, QueueNext, QueueLast, PlaylistNote,
             Share, Phonetic, Ruby, MinimalMode, ExpandWindow,
         ] {
             let art = icon_art(icon).unwrap_or_else(|| panic!("{icon:?} has no artwork"));

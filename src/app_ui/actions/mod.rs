@@ -5051,6 +5051,10 @@ impl AppUi {
                     self.set_banner(format!("将在下一首播放《{tname}》"), false);
                 }
             }
+            UiAction::PlayLastTrack(track) => {
+                self.context_menu = None;
+                self.play_last(track);
+            }
             UiAction::QueueNextContainerTracks { title, tracks } => {
                 self.context_menu = None;
                 self.queue_next_tracks(title, tracks.to_vec());

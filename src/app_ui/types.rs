@@ -109,7 +109,7 @@ pub struct ContextMenuState {
     pub last_floating_submenu: u8,
     pub lyrics_source_expanded: bool,
     pub from_lyrics: bool,
-    /// Row of the queue popover that the menu belongs to; the popover stays open below it.
+    /// The row of the queue it was opened on.
     pub queue_row: Option<usize>,
     pub scroll_y: f32,
     pub max_scroll_y: f32,
@@ -2179,6 +2179,7 @@ pub enum UiAction {
     },
     CloseContextMenu,
     PlayNextTrack(AgentTrackInput),
+    PlayLastTrack(AgentTrackInput),
     QueueNextContainer {
         kind: String,
         id: String,

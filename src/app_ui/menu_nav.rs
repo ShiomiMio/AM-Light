@@ -1,4 +1,5 @@
 //! Order, icons and keyboard control of the context menu.
+use super::key_focus::action_key;
 use super::*;
 
 const VK_END: u16 = 0x23;
@@ -8,8 +9,16 @@ const VK_UP: u16 = 0x26;
 const VK_RIGHT: u16 = 0x27;
 const VK_DOWN: u16 = 0x28;
 const VK_TAB: u16 = 0x09;
+const VK_PRIOR: u16 = 0x21;
+const VK_NEXT: u16 = 0x22;
+/// Modifiers and lock keys, F1 to F24 and the keys of a browser or a player are not meant for the
+/// menu that is open.
+const NOT_FOR_MENUS: [std::ops::RangeInclusive<u16>; 4] =
+    [0x10..=0x14, 0x5B..=0x5C, 0x70..=0x91, 0xA0..=0xB7];
 /// How long the pointer may cross other rows on its way to an open submenu.
 const AIM: std::time::Duration = std::time::Duration::from_millis(260);
+/// How long the pointer rests on a row before its submenu opens, so that passing over it does not.
+const REST: std::time::Duration = std::time::Duration::from_millis(110);
 /// Letters typed within this time of each other look for one word.
 const TYPING: std::time::Duration = std::time::Duration::from_millis(900);
 
@@ -30,11 +39,16 @@ pub(in crate::app_ui) struct MenuNav {
     pub sub_view: RectF,
     /// `(in the submenu, row)`; `None` while the pointer leads.
     pub hot: Option<(bool, usize)>,
+    /// What the `hot` row does, 0 when not known yet: rows can come and go while the menu is open.
+    hot_key: u64,
     typed: String,
     typed_at: Option<Instant>,
     pointer: (f32, f32),
-    /// Last time the pointer moved towards the submenu while on another row.
-    aim: Option<Instant>,
+    /// When to look again at which submenu belongs to the pointer: it may only be passing over a
+    /// row, or be on its way to the open submenu.
+    look_at: Option<Instant>,
+    /// Row with a submenu on which the pointer rests, 0 for none.
+    rests_on: u8,
 }
 
 impl MenuNav {
@@ -50,11 +64,92 @@ impl MenuNav {
         *self = Self::default();
     }
 
-    /// Whether a frame is needed to see if the pointer has stopped on its way to the submenu.
+    /// Whether a frame is needed to see if the pointer has stopped on a row.
     pub fn is_aiming(&self) -> bool {
-        self.aim.is_some()
+        self.look_at.is_some()
+    }
+
+    fn list(&self, sub: bool) -> &[MenuRow] {
+        if sub { &self.sub_rows } else { &self.rows }
+    }
+
+    /// The row shown as chosen: the one the keyboard is on, else the one under the pointer.
+    fn lit(&self, (x, y): (f32, f32), sub_open: bool) -> Option<(bool, usize)> {
+        let under = |sub: bool, view: RectF| {
+            let i = self.list(sub).iter().position(|row| row.rect.contains(x, y))?;
+            view.contains(x, y).then_some((sub, i))
+        };
+        self.hot
+            .or_else(|| under(true, self.sub_view).filter(|_| sub_open))
+            .or_else(|| under(false, self.view))
+    }
+
+    fn set_hot(&mut self, sub: bool, i: usize) {
+        self.hot = Some((sub, i));
+        self.hot_key = self.list(sub).get(i).map_or(0, |row| action_key(&row.action));
+    }
+
+    /// Keeps the highlight on its row when others came or went. Called once the rows are drawn.
+    pub fn follow_hot(&mut self) {
+        let Some((sub, i)) = self.hot else {
+            self.hot_key = 0;
+            return;
+        };
+        if self.hot_key == 0 || self.list(sub).is_empty() {
+            self.set_hot(sub, i);
+            return;
+        }
+        let rows = self.list(sub);
+        let is_it = |row: &MenuRow| action_key(&row.action) == self.hot_key;
+        if !rows.get(i).is_some_and(is_it) {
+            self.hot = rows.iter().position(is_it).map(|i| (sub, i));
+        }
+    }
+
+    /// Notes where the pointer went and says whether the submenus are to follow it at once.
+    /// `row` is the row with a submenu under the pointer and `open` the open submenu, 0 for none.
+    fn pointer_moved(
+        &mut self,
+        to: (f32, f32),
+        (row, open): (u8, u8),
+        (menu, anchor_row, submenu): (RectF, RectF, RectF),
+    ) -> bool {
+        let from = std::mem::replace(&mut self.pointer, to);
+        let rested_on = std::mem::take(&mut self.rests_on);
+        if open == 0 && row != 0 {
+            self.rests_on = row;
+            if rested_on != row || self.look_at.is_none() {
+                self.look_at = Some(Instant::now() + REST);
+            }
+            return false;
+        }
+        self.look_at = None;
+        if open == 0 || row == open || submenu.contains(to.0, to.1) {
+            return false;
+        }
+        let side = if submenu.center_x() >= menu.center_x() { 1.0 } else { -1.0 };
+        let aims = menu.contains(to.0, to.1)
+            && (to.0 - from.0) * side > 0.4
+            && is_in_submenu_hover_corridor(to, anchor_row, submenu);
+        if aims {
+            self.look_at = Some(Instant::now() + AIM);
+        }
+        !aims
+    }
+
+    /// Whether the pointer has stayed where it is for long enough. Called for every frame.
+    fn pointer_rested(&mut self) -> bool {
+        let rested = self.look_at.is_some_and(|t| Instant::now() >= t);
+        if rested {
+            self.look_at = None;
+        }
+        rested
     }
 }
+
+/// Submenus of the more popover.
+const MORE_ARTISTS: u8 = 1;
+const MORE_DEVICES: u8 = 2;
 
 fn opens_submenu(action: &UiAction) -> Option<u8> {
     Some(match action {
@@ -83,6 +178,14 @@ pub(in crate::app_ui) fn is_destructive(action: &UiAction) -> bool {
     }
 }
 
+pub(in crate::app_ui) fn destructive_ink() -> Color {
+    if Theme::is_light() {
+        Color::rgb(215, 0, 21)
+    } else {
+        Theme::signal_red()
+    }
+}
+
 /// Which part of a song, album or playlist menu a row belongs to. Parts are drawn in this order
 /// with a line between them, so what cannot be undone always comes last.
 pub(in crate::app_ui) fn group(action: &UiAction) -> u8 {
@@ -91,9 +194,10 @@ pub(in crate::app_ui) fn group(action: &UiAction) -> u8 {
         UiAction::Navigate(_)
         | UiAction::MinimalOpenRoute(_)
         | UiAction::PlayNextTrack(_)
-        | UiAction::RemoveQueueIndex(_)
+        | UiAction::PlayLastTrack(_)
         | UiAction::QueueNextContainer { .. }
         | UiAction::QueueNextContainerTracks { .. }
+        | UiAction::RemoveQueueIndex(_)
         | UiAction::PlayDetailTracks { .. }
         | UiAction::PlayContainer { .. } => 1,
         UiAction::ToggleContextPlaylistSubmenu
@@ -126,7 +230,8 @@ pub(in crate::app_ui) fn icon(action: &UiAction) -> Option<SfIcon> {
         }
         UiAction::PlayNextTrack(_)
         | UiAction::QueueNextContainer { .. }
-        | UiAction::QueueNextContainerTracks { .. } => SfIcon::QueueList,
+        | UiAction::QueueNextContainerTracks { .. } => SfIcon::QueueNext,
+        UiAction::PlayLastTrack(_) => SfIcon::QueueLast,
         UiAction::RemoveQueueIndex(_) => SfIcon::WinClose,
         UiAction::PlayDetailTracks { shuffle: true, .. }
         | UiAction::PlayContainer { shuffle: true, .. } => SfIcon::Shuffle,
@@ -175,62 +280,94 @@ impl AppUi {
             && !self.has_blocking_modal()
     }
 
-    /// Arrow keys, Home and End while a menu is open.
+    /// Whether the open menu has been drawn, so that its rows are its own.
+    fn menu_is_drawn(&self) -> bool {
+        self.context_menu.as_ref().is_none_or(|cm| cm.menu_rect.w > 0.0)
+    }
+
+    fn lit_menu_row(&self) -> Option<(bool, usize)> {
+        let sub = self.context_menu.as_ref().is_some_and(ContextMenuState::has_floating_submenu);
+        self.menu_nav.lit(self.mouse_pos, sub)
+    }
+
+    /// Keys while a menu is open. Enter and Space choose once their character arrives; the page
+    /// beneath gets none of them.
     pub fn on_menu_key_down(&mut self, vk: u16) -> bool {
         if !self.menu_has_keys() {
             return false;
         }
+        if NOT_FOR_MENUS.iter().any(|keys| keys.contains(&vk)) {
+            return false;
+        }
+        if !self.menu_is_drawn() {
+            return true;
+        }
         let nav = &self.menu_nav;
-        let (sub, at) = match nav.hot {
-            Some((sub, i)) => (sub, Some(i)),
-            None => (false, None),
-        };
-        let len = if sub { nav.sub_rows.len() } else { nav.rows.len() };
+        let lit = self.lit_menu_row();
+        let (sub, at) = lit.map_or((false, None), |(sub, i)| (sub, Some(i)));
+        let len = nav.list(sub).len();
+        let on = at.and_then(|i| nav.list(sub).get(i)).map(|row| &row.action);
         match vk {
-            VK_UP | VK_DOWN | VK_HOME | VK_END | VK_TAB => {
+            VK_UP | VK_DOWN | VK_HOME | VK_END | VK_TAB | VK_PRIOR | VK_NEXT => {
                 if len == 0 {
                     return true;
                 }
+                let view = if sub { nav.sub_view } else { nav.view };
+                let row_h = nav.list(sub)[0].rect.h.max(1.0);
+                let page = ((view.h / row_h) as usize).saturating_sub(1).max(1);
                 let to = match (vk, at) {
-                    (VK_HOME, _) | (VK_DOWN | VK_TAB, None) => 0,
-                    (VK_END, _) | (VK_UP, None) => len - 1,
+                    (VK_HOME, _) | (VK_DOWN | VK_TAB | VK_NEXT, None) => 0,
+                    (VK_END, _) | (_, None) => len - 1,
                     (VK_UP, Some(i)) => (i + len - 1) % len,
+                    (VK_PRIOR, Some(i)) => i.saturating_sub(page),
+                    (VK_NEXT, Some(i)) => (i + page).min(len - 1),
                     (_, Some(i)) => (i + 1) % len,
-                    (_, None) => 0,
                 };
                 self.focus_menu_row(sub, to);
             }
+            // The offset of the lyrics is a value: Left and Right change it.
+            VK_LEFT | VK_RIGHT if matches!(on, Some(UiAction::ResetLyricsOffset)) => {
+                let step = if vk == VK_RIGHT { 0.1 } else { -0.1 };
+                self.execute_action(UiAction::NudgeLyricsOffset(step));
+            }
             VK_RIGHT if !sub => {
-                let kind = at.and_then(|i| opens_submenu(&self.menu_nav.rows.get(i)?.action));
-                if let Some(kind) = kind {
-                    self.open_context_submenu(kind);
-                    self.menu_nav.hot = Some((true, 0));
+                if let Some(kind) = on.and_then(opens_submenu) {
+                    self.enter_context_submenu(kind);
                 }
             }
-            VK_LEFT if sub => self.leave_context_submenu(),
-            VK_LEFT | VK_RIGHT => {}
-            _ => return false,
+            VK_LEFT if sub => {
+                if let Some((sub, i)) = lit {
+                    self.menu_nav.set_hot(sub, i);
+                }
+                self.leave_context_submenu();
+            }
+            _ => {}
         }
         true
     }
 
+    fn enter_context_submenu(&mut self, kind: u8) {
+        self.open_context_submenu(kind);
+        self.menu_nav.set_hot(true, 0);
+    }
+
     /// Text typed while a context menu is open: Enter and Space choose, letters look a row up.
     pub(in crate::app_ui) fn menu_char_input(&mut self, ch: char) {
+        if !self.menu_is_drawn() {
+            return;
+        }
         let typing = self
             .menu_nav
             .typed_at
             .is_some_and(|t| t.elapsed() < TYPING && !self.menu_nav.typed.is_empty());
+        let lit = self.lit_menu_row();
         if ch == '\r' || (ch == ' ' && !typing) {
-            let Some((sub, i)) = self.menu_nav.hot else {
-                return;
-            };
-            let rows = if sub { &self.menu_nav.sub_rows } else { &self.menu_nav.rows };
-            let Some(action) = rows.get(i).map(|row| row.action.clone()) else {
+            let row = lit.and_then(|(sub, i)| self.menu_nav.list(sub).get(i));
+            let Some(action) = row.map(|row| row.action.clone()) else {
                 return;
             };
             if let Some(kind) = opens_submenu(&action) {
-                self.open_context_submenu(kind);
-                self.menu_nav.hot = Some((true, 0));
+                self.enter_context_submenu(kind);
             } else {
                 self.execute_action(action);
             }
@@ -245,10 +382,10 @@ impl AppUi {
         self.menu_nav.typed.extend(ch.to_lowercase());
         self.menu_nav.typed_at = Some(Instant::now());
         let nav = &self.menu_nav;
-        let sub = nav.hot.is_some_and(|(sub, _)| sub);
-        let rows = if sub { &nav.sub_rows } else { &nav.rows };
+        let sub = lit.is_some_and(|(sub, _)| sub);
+        let rows = nav.list(sub);
         // One letter typed again goes on to the next match, a longer word may stay.
-        let from = nav.hot.map_or(0, |(_, i)| i + usize::from(nav.typed.chars().count() == 1));
+        let from = lit.map_or(0, |(_, i)| i + usize::from(nav.typed.chars().count() == 1));
         let found = (0..rows.len())
             .map(|n| (from + n) % rows.len())
             .find(|&i| rows[i].label.to_lowercase().starts_with(&nav.typed));
@@ -259,13 +396,9 @@ impl AppUi {
 
     fn focus_menu_row(&mut self, sub: bool, i: usize) {
         let nav = &mut self.menu_nav;
-        nav.hot = Some((sub, i));
-        let (rows, view) = if sub {
-            (&nav.sub_rows, nav.sub_view)
-        } else {
-            (&nav.rows, nav.view)
-        };
-        let Some(by) = rows.get(i).map(|row| reveal_by(row.rect, view)) else {
+        nav.set_hot(sub, i);
+        let view = if sub { nav.sub_view } else { nav.view };
+        let Some(by) = nav.list(sub).get(i).map(|row| reveal_by(row.rect, view)) else {
             return;
         };
         if let Some(cm) = &mut self.context_menu {
@@ -292,54 +425,89 @@ impl AppUi {
                 .rows
                 .iter()
                 .position(|row| opens_submenu(&row.action) == Some(kind));
-            self.menu_nav.hot = parent.map(|i| (false, i));
+            match parent {
+                Some(i) => self.menu_nav.set_hot(false, i),
+                None => self.menu_nav.hot = None,
+            }
         }
     }
 
-    /// Opens and closes submenus as the pointer moves over the rows of the context menu.
-    pub(in crate::app_ui) fn hover_context_menu(&mut self, x: f32, y: f32) {
-        let from = std::mem::replace(&mut self.menu_nav.pointer, (x, y));
-        let Some(cm) = &self.context_menu else {
+    /// Opens and closes submenus as the pointer moves over the rows of a menu.
+    pub(in crate::app_ui) fn hover_menu(&mut self, x: f32, y: f32) {
+        let (rows, places) = if let Some(cm) = &self.context_menu {
+            let rows = (cm.submenu_row_at(x, y), cm.floating_submenu());
+            (rows, (cm.menu_rect, cm.submenu_anchor_row, cm.submenu_rect))
+        } else if self.show_more_popover {
+            let open = self.more_popover_submenu();
+            let anchor = self.more_popover_submenu_row(open);
+            let rows = (self.more_popover_submenu_at(x, y), open);
+            (rows, (self.more_popover_rect, anchor, self.more_popover_submenu_rect))
+        } else {
+            self.menu_nav.pointer = (x, y);
             return;
         };
-        let (kind, open) = (cm.submenu_row_at(x, y), cm.floating_submenu());
-        if open != 0 && (kind == open || cm.submenu_rect.contains(x, y)) {
-            self.menu_nav.aim = None;
-            return;
-        }
-        let side = if cm.submenu_rect.center_x() >= cm.menu_rect.center_x() { 1.0 } else { -1.0 };
-        let aims = open != 0
-            && cm.menu_rect.contains(x, y)
-            && (x - from.0) * side > 0.4
-            && is_in_submenu_hover_corridor((x, y), cm.submenu_anchor_row, cm.submenu_rect);
-        if aims {
-            self.menu_nav.aim = Some(Instant::now());
-        } else {
-            self.settle_context_submenu(x, y);
+        if self.menu_nav.pointer_moved((x, y), rows, places) {
+            self.settle_submenu(x, y);
         }
     }
 
     /// The submenu that belongs to the row under the pointer, or none.
-    fn settle_context_submenu(&mut self, x: f32, y: f32) {
-        self.menu_nav.aim = None;
-        let Some(cm) = &mut self.context_menu else {
-            return;
-        };
-        let kind = cm.submenu_row_at(x, y);
-        if kind != 0 {
-            self.open_context_submenu(kind);
-        } else if cm.menu_rect.contains(x, y) && !cm.submenu_rect.contains(x, y) {
-            cm.set_floating_submenu(0);
+    fn settle_submenu(&mut self, x: f32, y: f32) {
+        if let Some(cm) = &mut self.context_menu {
+            let kind = cm.submenu_row_at(x, y);
+            if kind != 0 {
+                self.open_context_submenu(kind);
+            } else if cm.menu_rect.contains(x, y) && !cm.submenu_rect.contains(x, y) {
+                cm.set_floating_submenu(0);
+            }
+        } else if self.show_more_popover {
+            let kind = self.more_popover_submenu_at(x, y);
+            if kind != 0 {
+                if kind != self.more_popover_submenu() {
+                    self.open_more_popover_submenu(kind == MORE_DEVICES);
+                }
+            } else if self.more_popover_rect.contains(x, y)
+                && !self.more_popover_submenu_rect.contains(x, y)
+            {
+                self.more_popover_artist_submenu_open = false;
+            }
         }
     }
 
     pub(in crate::app_ui) fn step_menu_aim(&mut self) {
-        if self.context_menu.is_none() {
-            self.menu_nav.aim = None;
-        } else if self.menu_nav.aim.is_some_and(|t| t.elapsed() >= AIM) {
+        if self.context_menu.is_none() && !self.show_more_popover {
+            self.menu_nav.look_at = None;
+        } else if self.menu_nav.pointer_rested() {
             let (x, y) = self.mouse_pos;
-            self.settle_context_submenu(x, y);
+            self.settle_submenu(x, y);
         }
+    }
+
+    /// The open submenu of the more popover, 0 for none.
+    fn more_popover_submenu(&self) -> u8 {
+        match (self.more_popover_artist_submenu_open, self.more_popover_submenu_devices) {
+            (false, _) => 0,
+            (true, false) => MORE_ARTISTS,
+            (true, true) => MORE_DEVICES,
+        }
+    }
+
+    fn more_popover_submenu_row(&self, kind: u8) -> RectF {
+        match kind {
+            MORE_ARTISTS => self.more_popover_artist_row_rect,
+            MORE_DEVICES => self.more_popover_devices_row_rect,
+            _ => RectF::default(),
+        }
+    }
+
+    fn more_popover_submenu_at(&self, x: f32, y: f32) -> u8 {
+        [MORE_ARTISTS, MORE_DEVICES]
+            .into_iter()
+            .find(|&kind| {
+                let row = self.more_popover_submenu_row(kind);
+                row.w > 1.0 && row.contains(x, y)
+            })
+            .unwrap_or(0)
     }
 
     /// Opens submenu `kind` of the context menu, in place of another one if there is one.
@@ -395,7 +563,10 @@ mod tests {
             row(2, "Go to Album", UiAction::PrevTrack),
         ];
         ui.menu_nav.view = RectF::new(0.0, 0.0, 200.0, 60.0);
-        ui.context_menu.as_mut().unwrap().max_scroll_y = 30.0;
+        let cm = ui.context_menu.as_mut().unwrap();
+        cm.menu_rect = RectF::new(0.0, 0.0, 200.0, 120.0);
+        cm.max_scroll_y = 30.0;
+        ui.mouse_pos = (600.0, 400.0);
         ui
     }
 
@@ -446,41 +617,123 @@ mod tests {
     }
 
     #[test]
+    fn enter_chooses_the_lit_row_and_nothing_without_one() {
+        let _sandbox = crate::paths::ScopedTestDataDir::temp_unique("menu_enter");
+        let mut ui = open_menu();
+        assert!(ui.on_char_input('\r'));
+        assert!(ui.context_menu.is_some(), "no row is lit");
+        // The row under the pointer is lit too, and the arrows go on from there.
+        ui.mouse_pos = (50.0, 40.0);
+        ui.on_menu_key_down(VK_DOWN);
+        assert_eq!(ui.menu_nav.hot, Some((false, 2)));
+        ui.menu_nav.hot = None;
+        assert!(ui.on_char_input('\r'));
+        assert!(ui.context_menu.as_ref().unwrap().show_artist_submenu);
+        assert_eq!(ui.menu_nav.hot, Some((true, 0)));
+    }
+
+    #[test]
+    fn the_highlight_stays_with_its_command() {
+        let _sandbox = crate::paths::ScopedTestDataDir::temp_unique("menu_follow");
+        let mut ui = open_menu();
+        ui.on_menu_key_down(VK_END);
+        let row = |action: UiAction| MenuRow { rect: RectF::default(), action, label: String::new() };
+        ui.menu_nav.rows.insert(0, row(UiAction::TogglePlayPause));
+        ui.menu_nav.follow_hot();
+        assert_eq!(ui.menu_nav.hot, Some((false, 3)));
+        ui.menu_nav.rows.pop();
+        ui.menu_nav.follow_hot();
+        assert_eq!(ui.menu_nav.hot, None, "its command is gone");
+    }
+
+    #[test]
+    fn a_menu_does_not_lead_to_the_page_it_is_on() {
+        let _sandbox = crate::paths::ScopedTestDataDir::temp_unique("menu_page");
+        let mut ui = AppUi::new(0);
+        let is_album = |kind: &str| kind.contains("album");
+        ui.detail_data = Some(ContainerDetailData {
+            id: "7".into(),
+            kind: "library-albums".into(),
+            title: "GNX".into(),
+            subtitle: String::new(),
+            description: String::new(),
+            artwork_url: None,
+            motion_video_url: None,
+            tracks: Vec::new(),
+            related_albums: Vec::new(),
+            release_sections: Vec::new(),
+        });
+        assert!(!ui.is_page_of(is_album, "GNX"), "another page is open");
+        ui.route = PageRoute::ContainerDetail {
+            kind: "library-albums".into(),
+            id: "7".into(),
+            title_hint: String::new(),
+        };
+        assert!(ui.is_page_of(is_album, "gnx ") && !ui.is_page_of(is_album, "DAMN."));
+        assert!(!ui.is_page_of(is_artist_media_kind, "GNX"));
+    }
+
+    #[test]
+    fn the_page_beneath_gets_no_keys() {
+        let _sandbox = crate::paths::ScopedTestDataDir::temp_unique("menu_keys");
+        let mut ui = open_menu();
+        for vk in [0x0D, 0x20, 0x08, 0x2E, VK_PRIOR, VK_NEXT, u16::from(b'L')] {
+            assert!(ui.on_menu_key_down(vk), "{vk:#x}");
+        }
+        for vk in [0x10, 0x5B, 0x74, 0xB3] {
+            assert!(!ui.on_menu_key_down(vk), "{vk:#x}");
+        }
+    }
+
+    #[test]
     fn crossing_other_rows_on_the_way_to_a_submenu_keeps_it_open() {
         let _sandbox = crate::paths::ScopedTestDataDir::temp_unique("menu_aim");
         let mut ui = open_menu();
         {
             let cm = ui.context_menu.as_mut().unwrap();
-            cm.menu_rect = RectF::new(0.0, 0.0, 200.0, 120.0);
             cm.playlist_row_rect = RectF::new(0.0, 30.0, 200.0, 28.0);
             cm.artist_row_rect = RectF::new(0.0, 60.0, 200.0, 28.0);
         }
-        ui.hover_context_menu(100.0, 40.0);
-        assert!(ui.context_menu.as_ref().unwrap().show_playlist_submenu);
+        let go = |ui: &mut AppUi, x: f32, y: f32| {
+            ui.mouse_pos = (x, y);
+            ui.hover_menu(x, y);
+        };
+        let open = |ui: &AppUi| ui.context_menu.as_ref().unwrap().floating_submenu();
+        // Passing over a row does not open its submenu, resting on it does.
+        go(&mut ui, 100.0, 40.0);
+        assert_eq!(open(&ui), 0);
+        assert!(ui.menu_nav.is_aiming() && ui.has_active_overlay_motion());
+        go(&mut ui, 100.0, 5.0);
+        assert!(!ui.menu_nav.is_aiming());
+        go(&mut ui, 100.0, 40.0);
+        std::thread::sleep(REST);
+        go(&mut ui, 101.0, 41.0);
+        ui.step_menu_aim();
+        assert_eq!(open(&ui), 4);
         {
             let cm = ui.context_menu.as_mut().unwrap();
             cm.submenu_anchor_row = cm.playlist_row_rect;
             cm.submenu_rect = RectF::new(204.0, 24.0, 200.0, 300.0);
         }
         // Down and to the right, over "Go to Artist".
-        ui.hover_context_menu(140.0, 66.0);
-        assert!(ui.context_menu.as_ref().unwrap().show_playlist_submenu);
-        assert!(ui.menu_nav.is_aiming() && ui.has_active_overlay_motion());
-        ui.hover_context_menu(210.0, 90.0);
+        go(&mut ui, 140.0, 66.0);
+        assert_eq!(open(&ui), 4);
+        assert!(ui.menu_nav.is_aiming());
+        go(&mut ui, 210.0, 90.0);
         assert!(!ui.menu_nav.is_aiming(), "arrived");
         // Straight down is a choice of that row, and so is staying there.
-        ui.hover_context_menu(140.0, 40.0);
-        ui.hover_context_menu(140.0, 66.0);
-        assert!(ui.context_menu.as_ref().unwrap().show_artist_submenu);
-        ui.hover_context_menu(140.0, 40.0);
-        ui.hover_context_menu(150.0, 66.0);
-        assert!(ui.context_menu.as_ref().unwrap().show_playlist_submenu);
-        ui.mouse_pos = (150.0, 66.0);
+        go(&mut ui, 140.0, 40.0);
+        go(&mut ui, 140.0, 66.0);
+        assert_eq!(open(&ui), 2);
+        go(&mut ui, 140.0, 40.0);
+        go(&mut ui, 150.0, 66.0);
+        assert_eq!(open(&ui), 4);
         std::thread::sleep(AIM);
         ui.step_menu_aim();
-        assert!(ui.context_menu.as_ref().unwrap().show_artist_submenu && !ui.menu_nav.is_aiming());
-        ui.hover_context_menu(60.0, 5.0);
-        assert!(!ui.context_menu.as_ref().unwrap().has_floating_submenu());
+        assert_eq!(open(&ui), 2);
+        assert!(!ui.menu_nav.is_aiming());
+        go(&mut ui, 60.0, 5.0);
+        assert_eq!(open(&ui), 0);
     }
 
     #[test]

@@ -340,8 +340,28 @@ fn right_click_opens_the_menu_of_the_item_under_the_pointer() {
         ui.context_menu = None;
         frames(&mut ui, &mut r);
 
+        // An open menu closes, and the menu of what was clicked opens in the same go.
+        ui.show_more_popover = true;
+        ui.more_popover_rect = RectF::new(x - 10.0, y - 10.0, 20.0, 20.0);
+        assert!(ui.on_right_click(x, y) && ui.show_more_popover, "a menu has no menu");
+        ui.more_popover_rect = RectF::new(0.0, 0.0, 10.0, 10.0);
+        assert!(ui.on_right_click(x, y) && !ui.show_more_popover);
+        assert!(ui.context_menu.take().is_some_and(|cm| cm.queue_row.is_none()));
+
+        // A song of the queue has its menu too, and the queue stays open beneath it.
         ui.show_queue_popover = true;
-        assert!(!ui.on_right_click(x, y) && ui.context_menu.is_none());
+        ui.queue_popover_rect = RectF::new(x - 10.0, y - 10.0, 20.0, 20.0);
+        ui.cached_queue_tracks = std::sync::Arc::from(shuffled_tracks());
+        ui.hit_regions.push(HitRegion {
+            rect: ui.queue_popover_rect,
+            action: UiAction::JumpQueueIndex(2),
+        });
+        let third = ui.cached_queue_tracks[2].name.clone();
+        assert!(ui.on_right_click(x, y) && ui.show_queue_popover);
+        let menu = ui.context_menu.take().expect("menu");
+        assert!(matches!(&menu.target, ContextMenuTarget::Track(t) if t.name == third));
+        assert_eq!(menu.queue_row, Some(2));
+        ui.hit_regions.pop();
         ui.show_queue_popover = false;
         ui.show_settings_overlay = true;
         assert!(!ui.on_right_click(x, y) && ui.context_menu.is_none());

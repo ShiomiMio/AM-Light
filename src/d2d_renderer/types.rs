@@ -1479,6 +1479,10 @@ pub enum SfIcon {
     Translate,
     LyricsBubble,
     QueueList,
+    /// Play next: the first of the lines that wait.
+    QueueNext,
+    /// Play last: behind all of them.
+    QueueLast,
     MoreDots,
     Plus,
     Check,

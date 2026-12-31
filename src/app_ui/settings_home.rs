@@ -1960,6 +1960,16 @@ impl AppUi {
                 "播放列表与收藏将停止同步。",
                 "清除",
             ),
+            UiAction::DeleteVirtualPlaylist(id) => prompt(
+                "删除播放列表？",
+                self.am_virtual_playlists
+                    .iter()
+                    .find(|p| p.id == *id)
+                    .map(|p| p.name.clone())
+                    .unwrap_or_default(),
+                "删除后无法恢复，Apple Music 中的歌曲不受影响。",
+                "删除",
+            ),
             UiAction::RemoveContainerFromLibrary { kind, id, title } => {
                 if kind == "ne-playlist" && self.is_owned_netease_playlist(id) {
                     prompt(
