@@ -90,7 +90,7 @@ fn a_page_without_a_cover_lets_the_colour_before_it_go() {
         if failed {
             let stem = am_api::artwork_canonical_stem_ref(url.unwrap());
             for size in ["true:1200", "false:480", "true:640", "true:800"] {
-                ui.failed_art.insert(format!("{size}:{stem}"), None);
+                ui.failed_art.insert(format!("{size}:{stem}"), FailedArt::default());
             }
         }
         let derived = d2d_renderer::DerivedAlbumBackdrop::from_palette(&red);

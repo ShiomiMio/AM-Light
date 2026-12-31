@@ -544,6 +544,7 @@ impl AppUi {
             pending_art: HashMap::new(),
             art_ranks: Default::default(),
             failed_art: HashMap::new(),
+            art_retry_at: None,
             art_attempted_dims: HashMap::with_capacity(64),
             art_epoch: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(1)),
             pending_art_uploads: std::collections::VecDeque::with_capacity(16),
@@ -2245,11 +2246,15 @@ impl AppUi {
             && !self.bili_video_stage.open
             && !self.has_active_scroll_or_drag())
             .then_some(fetch::VIEWPORT_COVER_PAUSE.as_millis() as u32);
+        let cover_retry = self.art_retry_at.filter(|_| !self.is_window_minimized).map(|at| {
+            at.saturating_duration_since(Instant::now()).as_millis() as u32 + 1
+        });
         [
             self.marquee_next_wake_ms(),
             self.tooltip.wake_ms(),
             banner_ends,
             covers_wait,
+            cover_retry,
             self.page_scrollbar.wake_ms(),
             self.sidebar_scrollbar.wake_ms(),
         ]
@@ -2519,9 +2524,7 @@ impl AppUi {
             let tx_hist = self.tx.clone();
             let hwnd_hist = self.wake_hwnd;
             self.rt.spawn(async move {
-                let store = tokio::task::spawn_blocking(PlayHistoryDiskStore::load)
-                    .await
-                    .unwrap_or_default();
+                let store = PlayHistoryDiskStore::load_when_readable().await;
                 let _ = tx_hist.send(AsyncMsg::LocalPlayHistoryLoaded(store));
                 Self::post_ui_wake(hwnd_hist);
             });

@@ -7462,7 +7462,10 @@ pub fn control(action: &str, value: Option<f64>) -> Result<SmtcState, String> {
                 }
                 let len = g.queue.len();
                 let wraps = get_repeat_mode().is_active();
-                let restarts = g.position_sec > 4.0 && !g.switching_track;
+                // Previous restarts a song well under way, and the first one of the list always.
+                let restarts = act == "prev"
+                    && !g.switching_track
+                    && (g.position_sec > 4.0 || g.queue_index == 0 && !wraps);
                 let at_end = if act == "next" {
                     g.queue_index + 1 >= len
                 } else {
@@ -7473,8 +7476,8 @@ pub fn control(action: &str, value: Option<f64>) -> Result<SmtcState, String> {
                 }
                 let next_idx = if act == "next" {
                     (g.queue_index + 1) % len
-                } else if g.position_sec > 4.0 && !g.switching_track {
-                    // Restart current track if >4s into track on Prev; resurrect dead worker if exited!
+                } else if restarts {
+                    // Resurrect dead worker if exited!
                     if should_resurrect_dead_worker(
                         g.active,
                         g.switching_track,
@@ -13412,8 +13415,11 @@ mod tests {
         assert_eq!(get_queue_index(), 1);
         assert_eq!(current_session_gen(), gen, "the current song must keep playing");
         seed_live_queue(&["local:1", "local:2"], 0);
-        let _ = control("prev", None).unwrap();
-        assert_eq!(get_queue_index(), 0);
+        PLAYER.recover_poisoned_and_log("test").unwrap().position_sec = 2.0;
+        let gen = current_session_gen();
+        let st = control("prev", None).unwrap();
+        assert_eq!((get_queue_index(), st.position_sec), (0, 0.0), "the first song starts over");
+        assert_eq!(current_session_gen(), gen, "without being loaded again");
         assert_eq!(fired.load(Ordering::Acquire), 0);
 
         set_repeat_mode(RepeatMode::All);

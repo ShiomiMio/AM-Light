@@ -49,6 +49,7 @@ impl AppUi {
         let anim_dt = (dt * clamp_animation_speed(self.settings.animation_speed)).min(0.16);
         self.frame_dt = dt;
         self.art_ranks.next_frame();
+        self.art_retry_at = self.art_retry_at.filter(|at| *at > Instant::now());
         // Before the ways out below: `next_idle_wake_ms` counts on every frame doing this.
         self.maybe_flush_viewport_local_covers();
         self.visited_hover_keys.clear();

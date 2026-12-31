@@ -4208,19 +4208,10 @@ pub(in crate::app_ui) mod tests {
     }
 
     fn resolve_proof_dir() -> Option<PathBuf> {
-        if let Ok(explicit) = std::env::var("AM_LIGHT_PLUGINS_PROOF_DIR") {
-            if !explicit.trim().is_empty() {
-                return Some(PathBuf::from(explicit));
-            }
-        }
-        let default_parent = PathBuf::from(
-            r"C:\Users\h2358\.gemini\antigravity\brain\bae21918-c6af-49a1-a22c-dedf9fee6749",
-        );
-        if default_parent.is_dir() {
-            Some(default_parent.join("proof_shots").join("phase1"))
-        } else {
-            None
-        }
+        std::env::var("AM_LIGHT_PLUGINS_PROOF_DIR")
+            .ok()
+            .filter(|dir| !dir.trim().is_empty())
+            .map(PathBuf::from)
     }
 
     #[test]

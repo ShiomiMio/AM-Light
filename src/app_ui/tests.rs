@@ -1204,7 +1204,7 @@ fn lyrics_cover_clarity_policy_and_track_change_latching() {
         "true:{}:{}",
         d2d_renderer::MAX_UNCOMPRESSED_HERO_DECODE_DIM,
         am_api::artwork_canonical_stem_ref(&fetch_url)
-    ), None);
+    ), FailedArt::default());
     assert!(ui.lyrics_uncompressed_fallback_needed(am_url, &fetch_url, false));
     assert!(!ui.lyrics_uncompressed_fallback_needed(am_url, &fetch_url, true));
     assert!(!ui.lyrics_uncompressed_fallback_needed(ne_url, ne_url, false));
@@ -2370,10 +2370,9 @@ fn idle_next_prev_toggle_never_stick_playback_loading_and_show_idle_notice() {
     ui.banner_text = None;
     ui.execute_action(UiAction::PrevTrack);
     assert!(!ui.playback_loading);
-    assert_eq!(
-        ui.banner_text.as_ref().map(|(m, e, _)| (m.as_str(), *e)),
-        Some(("已是第一首", false))
-    );
+    assert_eq!(ui.smtc.title, "Track A");
+    assert_eq!(ui.smtc.position_sec, 0.0, "the first song starts over");
+    assert!(ui.banner_text.is_none());
 }
 
 #[test]
@@ -25507,6 +25506,30 @@ fn a_damaged_listening_history_loses_only_what_is_damaged() {
     assert_eq!(kept, [("ne:2", None), ("ne:1", Some(1000))]);
     let copies = fs::read_dir(dir.root()).unwrap().flatten();
     assert_eq!(copies.filter(|f| f.file_name().to_string_lossy().contains("corrupt")).count(), 1);
+}
+
+#[test]
+fn a_listening_history_that_could_not_be_read_is_not_replaced() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let dir = crate::paths::ScopedTestDataDir::temp_unique("history_locked");
+    let path = dir.root().join("play_history.json");
+    let store = |id: &str| {
+        let mut store = PlayHistoryDiskStore::default();
+        store.record_play(PlaybackBackend::NetEase, test_track(id, id, "Artist"), 1000, None);
+        store
+    };
+    let first = |path: &std::path::Path| {
+        let store = PlayHistoryDiskStore::load_from_path(path);
+        store.entries_for(PlaybackBackend::NetEase)[0].track.id.clone()
+    };
+    store("ne:old").save_to_path(&path);
+
+    let held = fs::OpenOptions::new().read(true).share_mode(0).open(&path).unwrap();
+    assert!(PlayHistoryDiskStore::try_load_from_path(&path).is_none());
+    drop(held);
+    store("ne:new").save_to_path(&path);
+    assert_eq!(first(&path), "ne:new");
+    assert_eq!(first(&dir.root().join("play_history.json.unread")), "ne:old");
 }
 
 #[test]
