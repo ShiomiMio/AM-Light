@@ -2651,6 +2651,7 @@ impl AppUi {
             || self.listen_together.modal_open
             || self.ne_inbox.open
             || self.ne_inbox.create_playlist_open
+            || self.qr_zoom_open
     }
 
     pub fn on_right_click(&mut self, x: f32, y: f32) -> bool {

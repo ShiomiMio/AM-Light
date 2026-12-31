@@ -3897,8 +3897,8 @@ fn test_liquid_glass_rework_v2_ruthless_visual_and_pixel_qa() {
         let top_outside_luma =
             0.2126 * top_outside_t10.0 + 0.7152 * top_outside_t10.1 + 0.0722 * top_outside_t10.2;
         assert!(
-            top_outside_luma > 20.0 && far_t10.0 < 20.0,
-            "Detail header text must stay unclipped above the bottom-Z expanding backdrop at t=0.10 (top_outside_luma={top_outside_luma:.1}, far_t10={far_t10:?})"
+            top_outside_luma > 20.0 && far_t10.0 < far_t100.0 * 0.5,
+            "The colour comes up everywhere at once below the header text, faint at t=0.10 (top_outside_luma={top_outside_luma:.1}, far_t10={far_t10:?}, far_t100={far_t100:?})"
         );
 
         // NavigateBack -> smooth retracting album-color sheet!

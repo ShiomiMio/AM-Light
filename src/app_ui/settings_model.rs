@@ -573,6 +573,18 @@ impl GlobalHotkeySlot {
         }
     }
 
+    /// `short_label` in the active language. As labels "喜欢", "静音" and "窗口" have rows of their
+    /// own that name a list ("Liked"), a state ("Muted") and a thing, or are too long for a key.
+    pub fn keycap_text(self) -> std::borrow::Cow<'static, str> {
+        let zh = i18n::active_resolved_language() == i18n::ResolvedLang::ZhCn;
+        match self {
+            Self::LikeCurrentTrack if !zh => i18n::ui_label("喜欢（按键）"),
+            Self::ToggleMute if !zh => i18n::ui_label("静音（按键）"),
+            Self::ToggleWindow if !zh => i18n::ui_label("窗口（按键）"),
+            _ => i18n::ui_label(self.short_label()),
+        }
+    }
+
     #[inline]
     pub const fn default_binding(self) -> GlobalHotkeyBinding {
         match self {

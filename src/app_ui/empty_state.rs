@@ -83,6 +83,15 @@ pub(in crate::app_ui) fn label_on(fill: Color) -> Color {
 }
 
 impl AppUi {
+    /// Height the player bar, and the tabs of a narrow window, take from the lower edge.
+    pub(in crate::app_ui) fn bars_below_page(&self, r: &D2DRenderer) -> f32 {
+        if r.logical_width() < Theme::COMPACT_WIDTH && !self.minimal_mode {
+            compact::DOCK_HEIGHT
+        } else {
+            Theme::MINI_PLAYER_HEIGHT + Theme::MINI_PLAYER_BOTTOM_MARGIN
+        }
+    }
+
     /// Draws `state` in the part of the page that is visible below `y`. Returns where it ends.
     pub(in crate::app_ui) fn draw_empty_state(
         &mut self,
@@ -111,12 +120,7 @@ impl AppUi {
         // Measured from where the page starts, so the block does not drift while scrolling.
         let top = y + self.scroll_y;
         let win_h = r.logical_height();
-        let bars = if r.logical_width() < Theme::COMPACT_WIDTH && !self.minimal_mode {
-            compact::DOCK_HEIGHT
-        } else {
-            Theme::MINI_PLAYER_HEIGHT + Theme::MINI_PLAYER_BOTTOM_MARGIN
-        };
-        let floor = win_h - bars - 12.0;
+        let floor = win_h - self.bars_below_page(r) - 12.0;
         let l = layout(x0, w, top, floor, title_h, body_h, &widths);
         // Where not everything fits above the player, the words are worth more than the picture.
         let picture = l.bottom <= floor;

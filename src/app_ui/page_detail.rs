@@ -1569,6 +1569,9 @@ impl AppUi {
             y += h;
         } else {
             let top = y;
+            // A filter that finds nothing leaves the playlist itself playable.
+            let can_play = !hybrid_tracks.is_empty()
+                || !self.detail_tracks_with_hybrid_arc_for(&detail).is_empty();
             y = self.draw_detail_hero(
                 r,
                 &detail,
@@ -1579,7 +1582,7 @@ impl AppUi {
                 w,
                 fallback_pending_art.as_deref(),
                 is_launching,
-                !hybrid_tracks.is_empty(),
+                can_play,
             );
             HERO_HEIGHT.with(|c| c.set(Some((hero_key, y - top))));
         }

@@ -607,7 +607,8 @@ impl AppUi {
                 let imp_w = (r.measure_single_line_text_width(&imp_lbl, 11.8, 600) + 22.0).max(82.0);
                 let imp_pill = RectF::new(sx, cursor_y + 4.0, imp_w, pill_h);
                 r.fill_rounded_rect(imp_pill, pill_h * 0.5, Theme::accent().with_alpha(0.16));
-                r.draw_text_raw(&imp_lbl, imp_pill, 11.8, 600, Theme::accent(), TextAlign::Center, true, false);
+                let imp_ink = Theme::accent_ink_over(Theme::bg_elevated(), Theme::accent_soft());
+                r.draw_text_raw(&imp_lbl, imp_pill, 11.8, 600, imp_ink, TextAlign::Center, true, false);
             } else if tm.fallback_cloud_uploaded > 0 {
                 let up_lbl = i18n::translate_ui_text(&format!("云盘上传 {} 首", tm.fallback_cloud_uploaded)).into_owned();
                 let up_w = (r.measure_single_line_text_width(&up_lbl, 11.8, 600) + 22.0).max(94.0);
@@ -3431,7 +3432,8 @@ impl AppUi {
                             12.4,
                             if is_cur { 600 } else { 500 },
                             if is_cur {
-                                accent
+                                let wash = Theme::bg_elevated().lerp(accent, 0.16);
+                                ensure_contrast(accent, wash, TEXT_MIN_CONTRAST)
                             } else {
                                 Theme::text_primary()
                             },

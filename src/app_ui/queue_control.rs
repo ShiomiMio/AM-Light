@@ -6,6 +6,9 @@ use crate::native_player::QueueEdit;
 /// Songs that may fail one after another before playback stops trying.
 pub(in crate::app_ui) const MAX_CONSECUTIVE_PLAY_FAILURES: u32 = 5;
 
+/// Steps "Undo" in the queue can go back.
+const MAX_QUEUE_UNDO: usize = 20;
+
 /// Identifies the start request a failure belongs to, so a late answer is not applied to a song
 /// chosen in the meantime.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -105,6 +108,20 @@ pub struct QueueRowDrag {
     pub from: usize,
     pub press_y: f32,
     pub moved: bool,
+}
+
+/// What one step took out of the queue, for "Undo".
+pub(in crate::app_ui) struct RemovedSongs {
+    /// Row of the first of them.
+    row: usize,
+    /// "Play next" songs, in front of those of the list itself.
+    queued: Vec<AgentTrackInput>,
+    listed: Vec<AgentTrackInput>,
+    /// The songs above and below, which must be neighbours still.
+    above: Option<AgentTrackInput>,
+    below: Option<AgentTrackInput>,
+    /// The mixed list in its order without shuffle.
+    unshuffled: Vec<AgentTrackInput>,
 }
 
 pub(in crate::app_ui) fn same_queue_song(a: &AgentTrackInput, b: &AgentTrackInput) -> bool {
@@ -566,21 +583,25 @@ impl AppUi {
     }
 
     pub(in crate::app_ui) fn remove_queue_row(&mut self, idx: usize) {
-        let (_, insert_at, base) = self.active_queue_tracks_with_offset();
+        let (list, insert_at, base) = self.active_queue_tracks_with_offset();
         if !self.queue_row_editable(idx, insert_at) {
             return;
         }
         let pn_len = self.play_next_queue.len();
+        let mut removed = self.removed_songs(&list, idx, 1);
         match resolve_queue_jump_target(idx, insert_at, pn_len, base.len()) {
             Some(QueueJumpTarget::PlayNext(i)) => {
-                self.play_next_queue.remove(i);
+                removed.queued.extend(self.play_next_queue.remove(i));
                 self.play_next_changed();
             }
             Some(QueueJumpTarget::Base(i)) => {
-                self.edit_base_queue(QueueEdit::Remove(i), base.get(i));
+                if self.edit_base_queue(QueueEdit::Remove(i), base.get(i)) {
+                    removed.listed.push(base[i].clone());
+                }
             }
             None => {}
         }
+        self.keep_for_undo(removed);
         self.lyrics_queue_version = self.lyrics_queue_version.wrapping_add(1);
         self.queue_row_was_removed(idx);
     }
@@ -679,35 +700,137 @@ impl AppUi {
         if !self.base_queue_editable() {
             return;
         }
-        let (mut list, next, _) = self.active_queue_tracks_with_offset();
-        let upcoming = list.split_off(next.min(list.len()));
-        self.play_next_queue.clear();
+        let (list, next, _) = self.active_queue_tracks_with_offset();
+        let next = next.min(list.len());
+        let mut removed = self.removed_songs(&list, next, list.len() - next);
+        removed.queued = std::mem::take(&mut self.play_next_queue).into();
         self.play_next_changed();
-        self.edit_base_queue(QueueEdit::ClearUpcoming, None);
+        if self.edit_base_queue(QueueEdit::ClearUpcoming, None) {
+            removed.listed = list[next + removed.queued.len()..].to_vec();
+        }
+        self.keep_for_undo(removed);
         self.lyrics_queue_version = self.lyrics_queue_version.wrapping_add(1);
-        self.cleared_queue = list.pop().filter(|_| !upcoming.is_empty()).map(|cur| (upcoming, cur));
     }
 
-    /// Whether "Undo" can bring back what "Clear" took out: only while the same song is current and
-    /// nothing else was queued.
+    /// Notes the place of `count` songs from `row` on, before they leave `list`.
+    fn removed_songs(&self, list: &[AgentTrackInput], row: usize, count: usize) -> RemovedSongs {
+        RemovedSongs {
+            row,
+            queued: Vec::new(),
+            listed: Vec::new(),
+            above: row.checked_sub(1).and_then(|i| list.get(i)).cloned(),
+            below: list.get(row + count).cloned(),
+            unshuffled: if self.hybrid_queue_active {
+                self.hybrid_original_queue.clone()
+            } else {
+                Vec::new()
+            },
+        }
+    }
+
+    fn keep_for_undo(&mut self, removed: RemovedSongs) {
+        if !removed.queued.is_empty() || !removed.listed.is_empty() {
+            self.queue_undo.push(removed);
+            if self.queue_undo.len() > MAX_QUEUE_UNDO {
+                self.queue_undo.remove(0);
+            }
+        }
+    }
+
+    /// Whether "Undo" can bring back what was taken out last: only while its place in `list`, the
+    /// drawn one, is still there and still to come.
     pub(in crate::app_ui) fn can_restore_queue(&self, list: &[AgentTrackInput]) -> bool {
-        self.cleared_queue
-            .as_ref()
-            .is_some_and(|(_, cur)| list.last().is_some_and(|last| same_queue_song(last, cur)))
-            && self.cached_queue_upcoming_at == list.len()
+        let Some(gone) = self.queue_undo.last() else {
+            return false;
+        };
+        let same = |was: &Option<AgentTrackInput>, is: Option<&AgentTrackInput>| match (was, is) {
+            (Some(was), Some(is)) => same_queue_song(was, is),
+            (None, None) => true,
+            _ => false,
+        };
+        let queued_end = self.cached_queue_upcoming_at + self.play_next_queue.len();
+        gone.row >= self.cached_queue_upcoming_at
+            && (gone.queued.is_empty() || gone.row <= queued_end)
+            && (gone.listed.is_empty() || gone.row >= queued_end)
+            && same(&gone.above, gone.row.checked_sub(1).and_then(|i| list.get(i)))
+            && same(&gone.below, list.get(gone.row))
     }
 
-    /// The songs come back as "play next" songs, in the order they had.
-    pub(in crate::app_ui) fn restore_cleared_queue(&mut self) {
+    /// Puts what was taken out last back in its place. Called again, the step before it.
+    pub(in crate::app_ui) fn restore_removed_songs(&mut self) {
         let list = self.active_queue_tracks_cached();
         if !self.can_restore_queue(&list) {
             return;
         }
-        if let Some((upcoming, _)) = self.cleared_queue.take() {
-            self.play_next_queue = upcoming.into();
-            self.play_next_changed();
-            self.lyrics_queue_version = self.lyrics_queue_version.wrapping_add(1);
+        let Some(gone) = self.queue_undo.pop() else {
+            return;
+        };
+        let row = gone.row;
+        let at = row - self.play_next_queue.len().min(row);
+        if !gone.listed.is_empty() && !self.insert_in_base_queue(at, &gone.listed, &gone.unshuffled)
+        {
+            self.queue_undo.push(gone);
+            return;
         }
+        if !gone.queued.is_empty() {
+            let first = row - self.cached_queue_upcoming_at;
+            let behind = self.play_next_queue.split_off(first);
+            self.play_next_queue.extend(gone.queued);
+            self.play_next_queue.extend(behind);
+            self.play_next_changed();
+        }
+        self.lyrics_queue_version = self.lyrics_queue_version.wrapping_add(1);
+        self.active_queue_tracks_cached();
+        self.reveal_queue_row(row);
+        if self.focused_queue_row().is_some() {
+            self.focus_queue_row(row);
+        }
+    }
+
+    /// Puts upcoming songs into the list the app keeps, so that the first one is at `at`.
+    fn insert_in_base_queue(
+        &mut self,
+        at: usize,
+        songs: &[AgentTrackInput],
+        unshuffled: &[AgentTrackInput],
+    ) -> bool {
+        if self.hybrid_queue_active {
+            let at = at.min(self.hybrid_queue.len());
+            self.hybrid_queue.splice(at..at, songs.iter().cloned());
+            if unshuffled.len() == self.hybrid_original_queue.len() + songs.len() {
+                self.hybrid_original_queue = unshuffled.to_vec();
+            } else if !self.hybrid_original_queue.is_empty() {
+                self.hybrid_original_queue.extend_from_slice(songs);
+            }
+            self.hybrid_queue_ver = self.hybrid_queue_ver.wrapping_add(1);
+            return true;
+        }
+        if !self.effective_playing_backend().uses_native_stream_player() {
+            return false;
+        }
+        // At the end they go in all at once, except for songs the list has already.
+        let mut there = native_player::get_queue_tracks();
+        if at == there.len() && songs.len() > 1 {
+            native_player::append_queue_tracks(songs.to_vec());
+            there = native_player::get_queue_tracks();
+        }
+        for (i, song) in songs.iter().enumerate() {
+            let place = at + i;
+            if songs.len() > 1 && there.get(place).is_some_and(|t| same_queue_song(t, song)) {
+                continue;
+            }
+            if !native_player::append_to_queue(song.clone()) {
+                return i > 0;
+            }
+            if place < there.len() {
+                native_player::edit_queue(
+                    QueueEdit::Move { from: there.len(), to: place },
+                    Some(song),
+                );
+            }
+            there.insert(place.min(there.len()), song.clone());
+        }
+        true
     }
 
     /// Esc while a song is dragged puts it back.
@@ -722,7 +845,8 @@ impl AppUi {
         true
     }
 
-    /// Delete removes the focused song, Alt+Up and Alt+Down move it, Ctrl+Z takes "Clear" back.
+    /// Delete removes the focused song, Alt+Up and Alt+Down move it, Ctrl+Z brings back what
+    /// was removed.
     pub(in crate::app_ui) fn on_queue_key(
         &mut self,
         vk: u16,
@@ -744,7 +868,7 @@ impl AppUi {
             return false;
         }
         if vk == Z && ctrl && !alt {
-            self.restore_cleared_queue();
+            self.restore_removed_songs();
             return true;
         }
         let Some(row) = self.focused_queue_row() else {

@@ -25030,6 +25030,7 @@ fn remove_from_playlist_and_library_and_bili_qr_proof() {
     );
     ui.execute_action(UiAction::OpenQrZoomModal);
     assert!(ui.qr_zoom_open);
+    assert!(ui.has_blocking_modal(), "shortcuts do not act below the code");
     ui.step_and_render_ex(&mut r, 0.016, false);
     assert!(
         ui.hit_regions
