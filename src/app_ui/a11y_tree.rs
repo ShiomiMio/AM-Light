@@ -1098,9 +1098,13 @@ impl AppUi {
             Spot::Window(_) => Zone::TopBar,
             Spot::Result | Spot::Page(_) => Zone::Content,
         };
+        // What is scrolled out of view was not drawn and so has no name.
+        let view = tree.nodes()[root].rect;
+        let view = RectF::new(view.x, view.y, view.w, view.h);
         let mut places: Vec<Place> = spots
             .iter()
             .enumerate()
+            .filter(|(_, s)| s.focused || view.contains(shown(s.rect).center_x(), shown(s.rect).center_y()))
             .map(|(i, s)| Place {
                 i,
                 key: s.key,
