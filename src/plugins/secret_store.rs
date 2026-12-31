@@ -166,7 +166,16 @@ pub(crate) fn atomic_write_bytes(path: &Path, data: &[u8]) -> Result<(), String>
         return Err(err);
     }
 
-    if let Err(err) = replace_file_atomic(&tmp, path) {
+    let mut replaced = replace_file_atomic(&tmp, path);
+    // Another program may hold the old file for a moment.
+    for _ in 0..4 {
+        if replaced.is_ok() || !path.is_file() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        replaced = replace_file_atomic(&tmp, path);
+    }
+    if let Err(err) = replaced {
         let _ = std::fs::remove_file(&tmp);
         return Err(err);
     }
@@ -269,6 +278,14 @@ fn open_patiently(path: &Path) -> std::io::Result<std::fs::File> {
             }
         }
     }
+}
+
+/// Reads a file of ours whose content a later [`atomic_write_bytes`] replaces.
+pub(crate) fn read_own_file(path: &Path) -> std::io::Result<Vec<u8>> {
+    use std::io::Read;
+    let mut raw = Vec::new();
+    open_patiently(path)?.read_to_end(&mut raw)?;
+    Ok(raw)
 }
 
 /// Reads a UTF-8 file with a strict byte ceiling, guarding against oversized files.
@@ -848,7 +865,7 @@ mod tests {
         std::fs::write(&path, "old").unwrap();
 
         let held = hold(&path);
-        note_read(&path, &std::fs::read(&path));
+        assert!(read_own_file(&path).is_err());
         assert!(atomic_write_bytes(&path, b"new").is_err(), "still held");
         drop(held);
         assert_eq!(std::fs::read(&path).unwrap(), b"old");
@@ -860,11 +877,27 @@ mod tests {
         // Read in the meantime: nothing to keep.
         std::fs::remove_file(&kept).unwrap();
         let held = hold(&path);
-        note_read(&path, &std::fs::read(&path));
+        assert!(read_own_file(&path).is_err());
         drop(held);
-        note_read(&path, &std::fs::read(&path));
+        assert_eq!(read_own_file(&path).unwrap(), b"new");
         atomic_write_bytes(&path, b"newer").unwrap();
         assert!(!kept.exists());
+    }
+
+    #[test]
+    fn a_write_waits_for_a_reader_that_holds_the_file_for_a_moment() {
+        let guard = ScopedTestDataDir::temp_unique("held_write");
+        let path = guard.root().join("state.json");
+        std::fs::write(&path, "old").unwrap();
+        let held = hold(&path);
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(15));
+            drop(held);
+        });
+        atomic_write_bytes(&path, b"new").unwrap();
+        release.join().unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"new");
+        assert_eq!(std::fs::read_dir(guard.root()).unwrap().count(), 1);
     }
 
     #[test]
