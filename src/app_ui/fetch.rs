@@ -1,34 +1,5 @@
 use super::*;
 
-/// The first `max` finds of every title rank, so that a large library is ranked before it is cut and
-/// no more than a page of it is kept.
-struct BestMatches<'a, T> {
-    by_rank: [Vec<&'a T>; 4],
-    max: usize,
-}
-
-impl<'a, T: Clone> BestMatches<'a, T> {
-    fn new(max: usize) -> Self {
-        Self { by_rank: Default::default(), max }
-    }
-
-    fn add(&mut self, rank: u8, item: &'a T, is_new: impl FnOnce() -> bool) {
-        let list = &mut self.by_rank[usize::from(rank)];
-        if list.len() < self.max && is_new() {
-            list.push(item);
-        }
-    }
-
-    /// Nothing that comes later can be among the best any more.
-    fn full(&self) -> bool {
-        self.by_rank[3].len() >= self.max
-    }
-
-    fn finish(self) -> Vec<T> {
-        self.by_rank.into_iter().rev().flatten().take(self.max).cloned().collect()
-    }
-}
-
 impl AppUi {
     pub(in crate::app_ui) fn post_win_msg(hwnd_val: usize, msg: u32) {
         if hwnd_val != 0 {
@@ -3854,4 +3825,33 @@ impl AppUi {
 pub(in crate::app_ui) fn same_bili_video(a: &str, b: &str) -> bool {
     let bvid = |id: &str| bilibili_api::parse_bili_track_id_bvid_cid(id).ok().map(|(bv, _)| bv);
     bvid(a).is_some_and(|x| bvid(b) == Some(x))
+}
+
+/// The first `max` finds of every title rank, so that a large library is ranked before it is cut and
+/// no more than a page of it is kept.
+struct BestMatches<'a, T> {
+    by_rank: [Vec<&'a T>; 4],
+    max: usize,
+}
+
+impl<'a, T: Clone> BestMatches<'a, T> {
+    fn new(max: usize) -> Self {
+        Self { by_rank: Default::default(), max }
+    }
+
+    fn add(&mut self, rank: u8, item: &'a T, is_new: impl FnOnce() -> bool) {
+        let list = &mut self.by_rank[usize::from(rank)];
+        if list.len() < self.max && is_new() {
+            list.push(item);
+        }
+    }
+
+    /// Nothing that comes later can be among the best any more.
+    fn full(&self) -> bool {
+        self.by_rank[3].len() >= self.max
+    }
+
+    fn finish(self) -> Vec<T> {
+        self.by_rank.into_iter().rev().flatten().take(self.max).cloned().collect()
+    }
 }
