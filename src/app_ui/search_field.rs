@@ -550,6 +550,25 @@ mod tests {
     }
 
     #[test]
+    fn another_source_is_asked_for_the_text_in_the_field() {
+        let _sandbox = crate::paths::ScopedTestDataDir::temp_unique("search_source");
+        let mut ui = AppUi::new(0);
+        ui.route = PageRoute::Search;
+        assert!(!ui.search_needs_answer(), "nothing typed");
+        ui.search_query = "night".to_string();
+        ui.last_dispatched_query = "night".to_string();
+        assert!(!ui.search_needs_answer());
+        let next = match ui.settings.playback_backend {
+            PlaybackBackend::Local => PlaybackBackend::NetEase,
+            _ => PlaybackBackend::Local,
+        };
+        ui.switch_playback_backend(next);
+        assert!(ui.route == PageRoute::Search && ui.search_needs_answer());
+        ui.route = PageRoute::Home;
+        assert!(!ui.search_needs_answer(), "not before the page shows");
+    }
+
+    #[test]
     fn arrows_walk_the_suggestions_and_enter_takes_one() {
         let _sandbox = crate::paths::ScopedTestDataDir::temp_unique("search_suggest");
         let mut ui = AppUi::new(0);

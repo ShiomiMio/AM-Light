@@ -303,6 +303,7 @@ impl AppUi {
                     self.reload_detail_for_route(&entry.route);
                 }
             }
+            self.search_again_at_new_source();
             self.sync_fullscreen_eligibility();
             self.update_viz_subscription();
         }

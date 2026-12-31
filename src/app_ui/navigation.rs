@@ -3363,7 +3363,7 @@ impl AppUi {
                     self.fetch_bili_favorite_tracks(fid);
                 }
             }
-            PageRoute::Search => {}
+            PageRoute::Search => self.search_again_at_new_source(),
         }
     }
 
