@@ -1,0 +1,26 @@
+===== test_liquid_glass_rework_v2
+    Finished `test` profile [unoptimized] target(s) in 0.20s
+     Running tests\regression.rs (target\debug\build\am-light/050b41a547702b31\out\regression-050b41a547702b31.exe)
+
+running 1 test
+test ui_visual_and_glass::test_liquid_glass_rework_v2_ruthless_visual_and_pixel_qa ... FAILED
+
+failures:
+
+---- ui_visual_and_glass::test_liquid_glass_rework_v2_ruthless_visual_and_pixel_qa stdout ----
+[QA-5A-SPECULAR] card(top=100.0, bot=69.0, left=28.0, right=27.3, TL=125.1, TR=125.1) pill(top=96.3, bot=67.0, left=27.9, right=27.2)
+[QA-2-PALETTE] crimson=[Color { r: 0.72, g: 0.06, b: 0.3647833, a: 1.0 }, Color { r: 0.72, g: 0.14827281, b: 0.3554952, a: 1.0 }, Color { r: 0.72, g: 0.06, b: 0.5202116, a: 1.0 }, Color { r: 0.72, g: 0.14318228, b: 0.51090413, a: 1.0 }] emerald=[Color { r: 0.06, g: 0.72, b: 0.62010694, a: 1.0 }, Color { r: 0.06, g: 0.72, b: 0.72, a: 1.0 }, Color { r: 0.06, g: 0.72, b: 0.63253653, a: 1.0 }, Color { r: 0.06, g: 0.72, b: 0.72, a: 1.0 }]
+[QA-5B-SIDEBAR] empty-gradient max_step=2 LSB, 1-LSB dither_ratio=0.460
+[QA-1-POPUPS] queue_peak=1.0067, open_diff=(76026,132419), close_mid_diff=51308, cm_close_diff=15303
+
+thread 'ui_visual_and_glass::test_liquid_glass_rework_v2_ruthless_visual_and_pixel_qa' (6228) panicked at tests\regression\ui_visual_and_glass.rs:3900:9:
+Detail header text must stay unclipped above the bottom-Z expanding backdrop at t=0.10 (top_outside_luma=43.9, far_t10=(23.383, 15.0, 21.1455))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    ui_visual_and_glass::test_liquid_glass_rework_v2_ruthless_visual_and_pixel_qa
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 113 filtered out; finished in 8.07s
+
+error: test failed, to rerun pass `--test regression`
