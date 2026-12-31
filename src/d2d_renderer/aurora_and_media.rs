@@ -427,18 +427,6 @@ impl D2DRenderer {
 }
 
 impl D2DRenderer {
-    /// Returns a cloned GPU bitmap for a cached album artwork key without CPU readback.
-    #[allow(dead_code)]
-    pub fn get_cached_artwork_bitmap(&self, key: &str) -> Option<ID2D1Bitmap1> {
-        let stem = crate::viz_support::artwork_canonical_stem_ref(key);
-        let art = self
-            .hero_cache
-            .get(stem)
-            .or_else(|| self.thumb_cache.get(stem))?;
-        self.touch_art_entry(art);
-        Some(art.bitmap.clone())
-    }
-
     /// Rotates the procedural pinch mesh preset when entering the lyrics overlay.
     pub fn notify_lyrics_page_entered(&mut self, seed: u64) {
         if let Some(ref mut gpu) = self.lyrics_backdrop_gpu {

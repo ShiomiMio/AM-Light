@@ -228,6 +228,19 @@ impl TrayContextMenuGuard {
             self.last_rbutton_menu_closed_at = Some(now);
         }
     }
+
+    /// The popup returns at once and stays open, so the second message of the same right-click
+    /// arrives while it shows: count it from the opening as well.
+    pub fn record_menu_opened(&mut self, from_rbutton_up: bool, now: Instant) {
+        self.record_menu_closed(from_rbutton_up, now);
+    }
+}
+
+/// Screen position that `WM_TRAYICON` reports in `wParam` under `NOTIFYICON_VERSION_4`: the pointer,
+/// or the icon's corner when the keyboard was used. `None` for older protocols.
+pub fn tray_callback_anchor(wparam: usize, protocol: TrayProtocolMode) -> Option<(i32, i32)> {
+    let half = |shift: u32| i32::from((wparam >> shift) as u16 as i16);
+    (protocol == TrayProtocolMode::Version4).then(|| (half(0), half(16)))
 }
 
 /// Bounded non-blocking retry schedule (`500ms -> 1500ms -> 3000ms -> 6000ms`) for slow-boot
@@ -752,6 +765,19 @@ mod win32_impl {
         96
     }
 
+    /// DPI of the monitor nearest to a screen position, for a window that is not there yet.
+    #[cfg(feature = "full-app")]
+    pub unsafe fn get_dpi_near(point: (i32, i32)) -> u32 {
+        let at = windows::Win32::Foundation::POINT { x: point.0, y: point.1 };
+        let monitor = windows::Win32::Graphics::Gdi::MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST);
+        let (mut x, mut y) = (0u32, 0u32);
+        match fn_get_dpi_for_monitor() {
+            // MDT_EFFECTIVE_DPI = 0
+            Some(f) if f(monitor, 0, &mut x, &mut y).is_ok() && x > 0 => x,
+            _ => get_dpi_for_system(),
+        }
+    }
+
     /// Queries system DPI without a static Win10 `GetDpiForSystem` import:
     /// `user32!GetDpiForSystem` -> GDI `LOGPIXELSX` -> `96`.
     pub unsafe fn get_dpi_for_system() -> u32 {
@@ -1030,9 +1056,14 @@ mod win32_impl {
 
     /// Best-effort applies Windows 11 native Acrylic transient flyout blur (`DWMSBT_TRANSIENTWINDOW`)
     /// + rounded corners + dark/light mode to a borderless popup HWND.
-    /// Returns `true` iff `DWMWA_SYSTEMBACKDROP_TYPE` succeeded (Win11 22H2+).
+    /// Pass `acrylic: false` for a plain surface. Each field of the result says whether Windows does
+    /// that part (corners from Windows 11, acrylic from 22H2).
     #[cfg(feature = "full-app")]
-    pub unsafe fn apply_dwm_acrylic_popup_compat(hwnd: HWND, is_light: bool) -> bool {
+    pub unsafe fn apply_dwm_acrylic_popup_compat(
+        hwnd: HWND,
+        is_light: bool,
+        acrylic: bool,
+    ) -> DwmPopupLook {
         #[repr(C)]
         struct Margins {
             cx_left: i32,
@@ -1044,7 +1075,7 @@ mod win32_impl {
         static EXTEND_CACHE: OnceLock<Option<DwmExtendFrameFn>> = OnceLock::new();
 
         let Some(set_attr) = fn_dwm_set_window_attribute() else {
-            return false;
+            return DwmPopupLook::default();
         };
         if let Some(extend) = *EXTEND_CACHE.get_or_init(|| {
             let m = loaded_or_load_module(w!("dwmapi.dll"))?;
@@ -1065,11 +1096,21 @@ mod win32_impl {
         }
         // DWMWA_WINDOW_CORNER_PREFERENCE = 33, DWMWCP_ROUND = 2
         let corner_round: u32 = 2;
-        let _ = set_attr(hwnd, 33, &corner_round as *const u32 as *const c_void, 4);
-        // DWMWA_SYSTEMBACKDROP_TYPE = 38, DWMSBT_TRANSIENTWINDOW = 3 (Acrylic)
-        let backdrop_acrylic: u32 = 3;
-        set_attr(hwnd, 38, &backdrop_acrylic as *const u32 as *const c_void, 4).is_ok()
+        let rounded = set_attr(hwnd, 33, &corner_round as *const u32 as *const c_void, 4).is_ok();
+        // DWMWA_SYSTEMBACKDROP_TYPE = 38, DWMSBT_TRANSIENTWINDOW = 3 (Acrylic), DWMSBT_NONE = 1
+        let backdrop: u32 = if acrylic { 3 } else { 1 };
+        let set = set_attr(hwnd, 38, &backdrop as *const u32 as *const c_void, 4).is_ok();
+        DwmPopupLook { rounded, acrylic: acrylic && set }
     }
+
+    /// What Windows draws itself around a borderless popup.
+    #[cfg(feature = "full-app")]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct DwmPopupLook {
+        pub rounded: bool,
+        pub acrylic: bool,
+    }
+
 
     // ---- Dynamic DirectComposition & Media Foundation DXGI Device Manager (Win8+ only!) ----
 

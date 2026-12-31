@@ -1,64 +1,42 @@
 #![cfg(all(feature = "full-app", target_os = "windows"))]
 
-//! Modern borderless rounded frosted/acrylic system tray popup menu rendered with Direct2D 1.1
-//! and DirectComposition (with Windows 11 native Acrylic flyout blur when available, falling back
-//! cleanly to a rich opaque-frosted rounded card on Windows 10 or older).
+//! Popup menu of the tray icon: a borderless window drawn by the main window's renderer, with the
+//! acrylic of Windows 11 behind it where there is one and an opaque card elsewhere.
 
 use crate::app_ui::{WM_APP_TRAY_POPUP_ACTION, WM_APP_TRAY_POPUP_CLOSED};
-use crate::d2d_renderer::to_d2d_color;
-use crate::theme::Color;
+use crate::d2d_renderer::{D2DRenderer, SfIcon, TextAlign};
+use crate::theme::{Color, RectF, Theme};
 use crate::win_compat;
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::mem::ManuallyDrop;
 use windows::core::{w, Interface};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
-use windows::Win32::Graphics::Direct2D::Common::{
-    D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_BEZIER_SEGMENT, D2D1_FIGURE_BEGIN_FILLED,
-    D2D1_FIGURE_BEGIN_HOLLOW, D2D1_FIGURE_END_CLOSED, D2D1_FIGURE_END_OPEN, D2D1_PIXEL_FORMAT,
-    D2D_RECT_F, D2D_SIZE_F,
-};
-use windows::Win32::Graphics::Direct2D::{
-    ID2D1Bitmap1, ID2D1Device, ID2D1DeviceContext, ID2D1Factory, ID2D1PathGeometry,
-    ID2D1SolidColorBrush, ID2D1StrokeStyle, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_ARC_SEGMENT,
-    D2D1_ARC_SIZE_SMALL, D2D1_BITMAP_OPTIONS_CANNOT_DRAW, D2D1_BITMAP_OPTIONS_TARGET,
-    D2D1_BITMAP_PROPERTIES1, D2D1_CAP_STYLE_ROUND, D2D1_DEVICE_CONTEXT_OPTIONS_NONE,
-    D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_ELLIPSE, D2D1_INTERPOLATION_MODE_LINEAR,
-    D2D1_LAYER_OPTIONS1_NONE, D2D1_LAYER_PARAMETERS1, D2D1_LINE_JOIN_ROUND,
-    D2D1_STROKE_STYLE_PROPERTIES, D2D1_SWEEP_DIRECTION_CLOCKWISE,
-};
+use windows::Win32::Graphics::Direct2D::ID2D1Device;
 use windows::Win32::Graphics::DirectComposition::{
     IDCompositionDevice, IDCompositionTarget, IDCompositionVisual,
-};
-use windows::Win32::Graphics::DirectWrite::{
-    IDWriteFactory, IDWriteInlineObject, IDWriteTextFormat, DWRITE_FONT_STRETCH_NORMAL,
-    DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT, DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
-    DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_WORD_WRAPPING_NO_WRAP,
 };
 use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_ALPHA_MODE_PREMULTIPLIED, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC,
 };
 use windows::Win32::Graphics::Dxgi::{
-    IDXGIDevice, IDXGIFactory2, IDXGISurface, IDXGISwapChain1, DXGI_PRESENT,
-    DXGI_SCALING_STRETCH, DXGI_SWAP_CHAIN_DESC1, DXGI_SWAP_CHAIN_FLAG,
-    DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, DXGI_USAGE_RENDER_TARGET_OUTPUT,
+    IDXGIDevice, IDXGIFactory2, IDXGISwapChain1, DXGI_SCALING_STRETCH, DXGI_SWAP_CHAIN_DESC1,
+    DXGI_SWAP_CHAIN_FLAG, DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, DXGI_USAGE_RENDER_TARGET_OUTPUT,
 };
 use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT, VK_ESCAPE,
+    ReleaseCapture, SetCapture, SetFocus, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT, VK_DOWN,
+    VK_END, VK_ESCAPE, VK_HOME, VK_LEFT, VK_RETURN, VK_RIGHT, VK_SPACE, VK_TAB, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GetWindowLongPtrW, IsWindowVisible,
-    LoadCursorW, PostMessageW, RegisterClassExW, SetCursor, SetForegroundWindow,
-    SetWindowLongPtrW, SetWindowPos, ShowWindow, GWLP_USERDATA, HCURSOR, HWND_TOPMOST, IDC_ARROW,
-    IDC_HAND, SWP_NOACTIVATE, SW_HIDE, SW_SHOW, WA_INACTIVE, WM_ACTIVATE, WM_KEYDOWN,
-    WM_KILLFOCUS, WM_LBUTTONUP, WM_MOUSEMOVE, WM_NCHITTEST, WNDCLASSEXW,
-    WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, IsWindowVisible, LoadCursorW, PostMessageW,
+    RegisterClassExW, SetForegroundWindow, SetWindowPos, ShowWindow, HWND_TOPMOST, IDC_ARROW,
+    SWP_NOACTIVATE, SW_HIDE, SW_SHOW, WA_INACTIVE, WM_ACTIVATE, WM_CHAR, WM_CLOSE, WM_KEYDOWN, WM_KILLFOCUS,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WNDCLASSEXW, WS_EX_NOREDIRECTIONBITMAP,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
-use windows_numerics::Vector2;
 
 const WM_MOUSELEAVE_MSG: u32 = 0x02A3;
 
@@ -85,7 +63,22 @@ pub enum TrayMenuItemId {
     OpenSettings = 9,
     CheckUpdates = 10,
     ExitApp = 11,
+    /// The song itself: shows it in the main window.
+    NowPlaying = 12,
 }
+
+/// What the arrow keys walk through: up and down from row to row, left and right inside one.
+const KEY_ROWS: [&[TrayMenuItemId]; 9] = [
+    &[TrayMenuItemId::OpenApp],
+    &[TrayMenuItemId::NowPlaying, TrayMenuItemId::LikeTrack],
+    &[TrayMenuItemId::PrevTrack, TrayMenuItemId::PlayPause, TrayMenuItemId::NextTrack],
+    &[TrayMenuItemId::ToggleDesktopLyrics],
+    &[TrayMenuItemId::ToggleDesktopLyricsLock],
+    &[TrayMenuItemId::ToggleMinimalMode],
+    &[TrayMenuItemId::OpenSettings],
+    &[TrayMenuItemId::CheckUpdates],
+    &[TrayMenuItemId::ExitApp],
+];
 
 impl TrayMenuItemId {
     #[inline]
@@ -107,6 +100,7 @@ impl TrayMenuItemId {
             9 => Some(Self::OpenSettings),
             10 => Some(Self::CheckUpdates),
             11 => Some(Self::ExitApp),
+            12 => Some(Self::NowPlaying),
             _ => None,
         }
     }
@@ -124,6 +118,20 @@ impl TrayMenuItemId {
                 | Self::ToggleDesktopLyricsLock
         )
     }
+
+    /// Text of the row in Simplified Chinese; empty for the buttons.
+    const fn label(self) -> &'static str {
+        match self {
+            Self::OpenApp => "显示主窗口",
+            Self::ToggleDesktopLyrics => "桌面歌词",
+            Self::ToggleDesktopLyricsLock => "锁定桌面歌词",
+            Self::ToggleMinimalMode => "极简模式",
+            Self::OpenSettings => "设置…",
+            Self::CheckUpdates => "检查更新…",
+            Self::ExitApp => "退出 AM Light",
+            Self::NowPlaying | Self::LikeTrack | Self::PrevTrack | Self::PlayPause | Self::NextTrack => "",
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -131,6 +139,8 @@ pub struct TrayMenuState {
     pub title: String,
     pub artist: String,
     pub artwork_key: Option<String>,
+    /// The cover is loaded and can be drawn.
+    pub has_cover: bool,
     pub is_playing: bool,
     pub is_liked: bool,
     pub can_like: bool,
@@ -138,6 +148,8 @@ pub struct TrayMenuState {
     pub desktop_lyrics_locked: bool,
     pub minimal_mode: bool,
     pub is_light: bool,
+    /// No acrylic: transparency is reduced or the contrast raised.
+    pub solid: bool,
     pub accent: Color,
 }
 
@@ -147,6 +159,7 @@ impl Default for TrayMenuState {
             title: String::new(),
             artist: String::new(),
             artwork_key: None,
+            has_cover: false,
             is_playing: false,
             is_liked: false,
             can_like: false,
@@ -154,60 +167,22 @@ impl Default for TrayMenuState {
             desktop_lyrics_locked: false,
             minimal_mode: false,
             is_light: false,
+            solid: false,
             accent: Color::rgb(250, 45, 72),
         }
     }
 }
 
-#[derive(Clone, Copy, Debug)]
-pub struct Rect {
-    pub x: f32,
-    pub y: f32,
-    pub w: f32,
-    pub h: f32,
-}
-
-impl Rect {
-    #[inline]
-    pub const fn new(x: f32, y: f32, w: f32, h: f32) -> Self {
-        Self { x, y, w, h }
-    }
-
-    #[inline]
-    pub fn contains(self, px: f32, py: f32) -> bool {
-        px >= self.x && px <= self.x + self.w && py >= self.y && py <= self.y + self.h
-    }
-
-    #[inline]
-    pub fn right(self) -> f32 {
-        self.x + self.w
-    }
-
-    #[inline]
-    pub fn cx(self) -> f32 {
-        self.x + self.w * 0.5
-    }
-
-    #[inline]
-    pub fn cy(self) -> f32 {
-        self.y + self.h * 0.5
-    }
-
-    #[inline]
-    fn d2d(self) -> D2D_RECT_F {
-        D2D_RECT_F {
-            left: self.x,
-            top: self.y,
-            right: self.x + self.w,
-            bottom: self.y + self.h,
-        }
+impl TrayMenuState {
+    fn has_song(&self) -> bool {
+        !self.title.trim().is_empty()
     }
 }
 
 #[derive(Clone, Debug)]
 pub struct TrayMenuHit {
     pub id: TrayMenuItemId,
-    pub rect: Rect,
+    pub rect: RectF,
     pub enabled: bool,
 }
 
@@ -215,21 +190,22 @@ pub struct TrayMenuHit {
 pub struct TrayMenuLayout {
     pub width: f32,
     pub height: f32,
-    pub open_row: Rect,
+    pub open_row: RectF,
     pub dividers: [f32; 3],
-    pub cover_rect: Rect,
-    pub title_rect: Rect,
-    pub artist_rect: Rect,
-    pub like_rect: Rect,
-    pub prev_rect: Rect,
-    pub play_rect: Rect,
-    pub next_rect: Rect,
-    pub toggle_lyrics_row: Rect,
-    pub toggle_lock_row: Rect,
-    pub toggle_mini_row: Rect,
-    pub settings_row: Rect,
-    pub updates_row: Rect,
-    pub exit_row: Rect,
+    pub song_row: RectF,
+    pub cover_rect: RectF,
+    pub title_rect: RectF,
+    pub artist_rect: RectF,
+    pub like_rect: RectF,
+    pub prev_rect: RectF,
+    pub play_rect: RectF,
+    pub next_rect: RectF,
+    pub toggle_lyrics_row: RectF,
+    pub toggle_lock_row: RectF,
+    pub toggle_mini_row: RectF,
+    pub settings_row: RectF,
+    pub updates_row: RectF,
+    pub exit_row: RectF,
     pub hits: Vec<TrayMenuHit>,
 }
 
@@ -241,70 +217,116 @@ impl TrayMenuLayout {
             .find(|h| h.enabled && h.rect.contains(x_dip, y_dip))
             .map(|h| h.id)
     }
+
+    fn is_enabled(&self, id: TrayMenuItemId) -> bool {
+        self.hits.iter().any(|h| h.id == id && h.enabled)
+    }
+
+    /// Item the keyboard moves to from `from`, or `None` for keys that move nothing. Up and down
+    /// go round at the ends, like the menus of Windows.
+    pub fn key_target(&self, from: Option<TrayMenuItemId>, key: u16) -> Option<TrayMenuItemId> {
+        let rows = KEY_ROWS.len();
+        let at = from.and_then(|id| KEY_ROWS.iter().position(|row| row.contains(&id)));
+        let (start, step) = match key {
+            k if k == VK_DOWN.0 => (at.map_or(0, |i| i + 1), 1),
+            k if k == VK_UP.0 => (at.unwrap_or(0) + rows - 1, rows - 1),
+            k if k == VK_HOME.0 => (0, 1),
+            k if k == VK_END.0 => (rows - 1, rows - 1),
+            k if k == VK_LEFT.0 || k == VK_RIGHT.0 => {
+                let (row, id) = (KEY_ROWS[at?], from?);
+                let i = row.iter().position(|&x| x == id)?;
+                let next = if k == VK_RIGHT.0 { i.checked_add(1) } else { i.checked_sub(1) };
+                return next.and_then(|i| row.get(i)).copied().filter(|&id| self.is_enabled(id));
+            }
+            _ => return None,
+        };
+        (0..rows).map(|n| KEY_ROWS[(start + n * step) % rows]).find_map(|row| {
+            // The middle of the three playback buttons is the one people mean.
+            let first = if row.len() == 3 { row[1] } else { row[0] };
+            std::iter::once(first)
+                .chain(row.iter().copied())
+                .find(|&id| self.is_enabled(id))
+        })
+    }
+
+    /// Next row after `from` whose text starts with `ch`, as in any menu.
+    fn letter_target(&self, from: Option<TrayMenuItemId>, ch: char) -> Option<TrayMenuItemId> {
+        let rows = KEY_ROWS.len();
+        let at = from.and_then(|id| KEY_ROWS.iter().position(|row| row.contains(&id)));
+        let wanted: Vec<char> = ch.to_lowercase().collect();
+        (1..=rows)
+            .map(|n| KEY_ROWS[(at.unwrap_or(rows - 1) + n) % rows][0])
+            .find(|&id| {
+                let text = crate::i18n::ui_label(id.label());
+                self.is_enabled(id)
+                    && text.chars().next().is_some_and(|c| c.to_lowercase().eq(wanted.iter().copied()))
+            })
+    }
 }
 
 pub fn compute_tray_menu_layout(state: &TrayMenuState) -> TrayMenuLayout {
     let w = TRAY_POPUP_WIDTH_DIP;
-    let inner_w = w - PAD_X * 2.0;
     let mut y = 8.0f32;
 
-    let open_row = Rect::new(6.0, y, w - 12.0, HEADER_H);
+    let open_row = RectF::new(6.0, y, w - 12.0, HEADER_H);
     y += HEADER_H;
 
     let div0 = y + DIVIDER_GAP * 0.5;
     y += DIVIDER_GAP;
 
     let cover_sz = 42.0f32;
-    let cover_rect = Rect::new(PAD_X + 2.0, y + (NOW_PLAYING_TOP_H - cover_sz) * 0.5, cover_sz, cover_sz);
+    let cover_rect = RectF::new(PAD_X + 2.0, y + (NOW_PLAYING_TOP_H - cover_sz) * 0.5, cover_sz, cover_sz);
     let like_sz = 30.0f32;
-    let like_rect = Rect::new(
+    let like_rect = RectF::new(
         w - PAD_X - like_sz,
         y + (NOW_PLAYING_TOP_H - like_sz) * 0.5,
         like_sz,
         like_sz,
     );
+    let song_row = RectF::new(6.0, y, like_rect.x - 12.0, NOW_PLAYING_TOP_H);
     let text_x = cover_rect.right() + 10.0;
     let text_w = (like_rect.x - text_x - 6.0).max(40.0);
-    let title_rect = Rect::new(text_x, y + 9.0, text_w, 19.0);
-    let artist_rect = Rect::new(text_x, y + 29.0, text_w, 16.0);
+    let title_rect = RectF::new(text_x, y + 9.0, text_w, 19.0);
+    let artist_rect = RectF::new(text_x, y + 29.0, text_w, 16.0);
     y += NOW_PLAYING_TOP_H;
 
     let play_sz = 40.0f32;
     let skip_sz = 34.0f32;
     let gap = 16.0f32;
     let cy = y + TRANSPORT_ROW_H * 0.5;
-    let play_rect = Rect::new((w - play_sz) * 0.5, cy - play_sz * 0.5, play_sz, play_sz);
-    let prev_rect = Rect::new(play_rect.x - gap - skip_sz, cy - skip_sz * 0.5, skip_sz, skip_sz);
-    let next_rect = Rect::new(play_rect.right() + gap, cy - skip_sz * 0.5, skip_sz, skip_sz);
+    let play_rect = RectF::new((w - play_sz) * 0.5, cy - play_sz * 0.5, play_sz, play_sz);
+    let prev_rect = RectF::new(play_rect.x - gap - skip_sz, cy - skip_sz * 0.5, skip_sz, skip_sz);
+    let next_rect = RectF::new(play_rect.right() + gap, cy - skip_sz * 0.5, skip_sz, skip_sz);
     y += TRANSPORT_ROW_H;
 
     let div1 = y + DIVIDER_GAP * 0.5;
     y += DIVIDER_GAP;
 
-    let toggle_lyrics_row = Rect::new(6.0, y, w - 12.0, ROW_H);
+    let toggle_lyrics_row = RectF::new(6.0, y, w - 12.0, ROW_H);
     y += ROW_H;
-    let toggle_lock_row = Rect::new(6.0, y, w - 12.0, ROW_H);
+    let toggle_lock_row = RectF::new(6.0, y, w - 12.0, ROW_H);
     y += ROW_H;
-    let toggle_mini_row = Rect::new(6.0, y, w - 12.0, ROW_H);
+    let toggle_mini_row = RectF::new(6.0, y, w - 12.0, ROW_H);
     y += ROW_H;
 
     let div2 = y + DIVIDER_GAP * 0.5;
     y += DIVIDER_GAP;
 
-    let settings_row = Rect::new(6.0, y, w - 12.0, ROW_H);
+    let settings_row = RectF::new(6.0, y, w - 12.0, ROW_H);
     y += ROW_H;
-    let updates_row = Rect::new(6.0, y, w - 12.0, ROW_H);
+    let updates_row = RectF::new(6.0, y, w - 12.0, ROW_H);
     y += ROW_H;
-    let exit_row = Rect::new(6.0, y, w - 12.0, ROW_H);
+    let exit_row = RectF::new(6.0, y, w - 12.0, ROW_H);
     y += ROW_H + 8.0;
 
-    let _ = inner_w;
+    let has_song = state.has_song();
     let hits = vec![
         TrayMenuHit { id: TrayMenuItemId::OpenApp, rect: open_row, enabled: true },
+        TrayMenuHit { id: TrayMenuItemId::NowPlaying, rect: song_row, enabled: has_song },
         TrayMenuHit { id: TrayMenuItemId::LikeTrack, rect: like_rect, enabled: state.can_like },
-        TrayMenuHit { id: TrayMenuItemId::PrevTrack, rect: prev_rect, enabled: true },
-        TrayMenuHit { id: TrayMenuItemId::PlayPause, rect: play_rect, enabled: true },
-        TrayMenuHit { id: TrayMenuItemId::NextTrack, rect: next_rect, enabled: true },
+        TrayMenuHit { id: TrayMenuItemId::PrevTrack, rect: prev_rect, enabled: has_song },
+        TrayMenuHit { id: TrayMenuItemId::PlayPause, rect: play_rect, enabled: has_song },
+        TrayMenuHit { id: TrayMenuItemId::NextTrack, rect: next_rect, enabled: has_song },
         TrayMenuHit { id: TrayMenuItemId::ToggleDesktopLyrics, rect: toggle_lyrics_row, enabled: true },
         TrayMenuHit {
             id: TrayMenuItemId::ToggleDesktopLyricsLock,
@@ -322,6 +344,7 @@ pub fn compute_tray_menu_layout(state: &TrayMenuState) -> TrayMenuLayout {
         height: y,
         open_row,
         dividers: [div0, div1, div2],
+        song_row,
         cover_rect,
         title_rect,
         artist_rect,
@@ -374,795 +397,196 @@ pub fn place_tray_popup_in_work_area(
     (x, y)
 }
 
-// ============================================================================
-// Pure Direct2D Rendering (shared by live popup window & offscreen PNG proofs!)
-// ============================================================================
-
-struct TrayRenderResources {
-    stroke_round: ID2D1StrokeStyle,
-    fmt_header: IDWriteTextFormat,
-    fmt_title: IDWriteTextFormat,
-    fmt_artist: IDWriteTextFormat,
-    fmt_row: IDWriteTextFormat,
-    fmt_status: IDWriteTextFormat,
-    ellipsis_title: Option<IDWriteInlineObject>,
-    ellipsis_artist: Option<IDWriteInlineObject>,
-}
-
-impl TrayRenderResources {
-    unsafe fn new(dc: &ID2D1DeviceContext, dwrite: &IDWriteFactory) -> Result<Self, String> {
-        let factory: ID2D1Factory = dc
-            .GetFactory()
-            .map_err(|e| format!("GetFactory: {e}"))?;
-        let sprops = D2D1_STROKE_STYLE_PROPERTIES {
-            startCap: D2D1_CAP_STYLE_ROUND,
-            endCap: D2D1_CAP_STYLE_ROUND,
-            dashCap: D2D1_CAP_STYLE_ROUND,
-            lineJoin: D2D1_LINE_JOIN_ROUND,
-            miterLimit: 4.0,
-            ..Default::default()
-        };
-        let stroke_round = factory
-            .CreateStrokeStyle(&sprops, None)
-            .map_err(|e| format!("CreateStrokeStyle: {e}"))?;
-
-        let make_fmt = |size: f32, weight: u32, align: windows::Win32::Graphics::DirectWrite::DWRITE_TEXT_ALIGNMENT| -> Result<IDWriteTextFormat, String> {
-            let fmt = dwrite
-                .CreateTextFormat(
-                    w!("Microsoft YaHei UI"),
-                    None,
-                    DWRITE_FONT_WEIGHT(weight as i32),
-                    DWRITE_FONT_STYLE_NORMAL,
-                    DWRITE_FONT_STRETCH_NORMAL,
-                    size,
-                    w!("zh-CN"),
-                )
-                .map_err(|e| format!("CreateTextFormat: {e}"))?;
-            let _ = fmt.SetTextAlignment(align);
-            let _ = fmt.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-            let _ = fmt.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
-            Ok(fmt)
-        };
-
-        let fmt_header = make_fmt(13.5, 600, DWRITE_TEXT_ALIGNMENT_LEADING)?;
-        let fmt_title = make_fmt(13.2, 600, DWRITE_TEXT_ALIGNMENT_LEADING)?;
-        let fmt_artist = make_fmt(11.4, 400, DWRITE_TEXT_ALIGNMENT_LEADING)?;
-        let fmt_row = make_fmt(13.0, 500, DWRITE_TEXT_ALIGNMENT_LEADING)?;
-        let fmt_status = make_fmt(11.5, 400, DWRITE_TEXT_ALIGNMENT_TRAILING)?;
-        let ellipsis_title = dwrite.CreateEllipsisTrimmingSign(&fmt_title).ok();
-        let ellipsis_artist = dwrite.CreateEllipsisTrimmingSign(&fmt_artist).ok();
-
-        Ok(Self {
-            stroke_round,
-            fmt_header,
-            fmt_title,
-            fmt_artist,
-            fmt_row,
-            fmt_status,
-            ellipsis_title,
-            ellipsis_artist,
-        })
-    }
-}
-
-unsafe fn build_squircle_geom(dc: &ID2D1DeviceContext, rect: Rect, radius: f32) -> Option<ID2D1PathGeometry> {
-    let factory: ID2D1Factory = dc.GetFactory().ok()?;
-    let path = crate::d2d_renderer::build_continuous_rounded_rect_path(
-        crate::theme::RectF::new(rect.x, rect.y, rect.w, rect.h),
-        radius,
-    );
-    let geo = factory.CreatePathGeometry().ok()?;
-    let sink = geo.Open().ok()?;
-    let v2 = |x: f32, y: f32| Vector2 { X: x, Y: y };
-    match path {
-        crate::d2d_renderer::ContinuousRectPath::Rect(rr) => {
-            sink.BeginFigure(v2(rr.x, rr.y), D2D1_FIGURE_BEGIN_FILLED);
-            sink.AddLine(v2(rr.right(), rr.y));
-            sink.AddLine(v2(rr.right(), rr.bottom()));
-            sink.AddLine(v2(rr.x, rr.bottom()));
-            sink.EndFigure(D2D1_FIGURE_END_CLOSED);
-        }
-        crate::d2d_renderer::ContinuousRectPath::Circle { start, cubics } => {
-            sink.BeginFigure(v2(start.0, start.1), D2D1_FIGURE_BEGIN_FILLED);
-            for c in cubics {
-                sink.AddBezier(&D2D1_BEZIER_SEGMENT {
-                    point1: v2(c.c1.0, c.c1.1),
-                    point2: v2(c.c2.0, c.c2.1),
-                    point3: v2(c.end.0, c.end.1),
-                });
-            }
-            sink.EndFigure(D2D1_FIGURE_END_CLOSED);
-        }
-        crate::d2d_renderer::ContinuousRectPath::Path { start, commands, .. } => {
-            sink.BeginFigure(v2(start.0, start.1), D2D1_FIGURE_BEGIN_FILLED);
-            for cmd in commands {
-                match cmd {
-                    crate::d2d_renderer::PathCmd2D::Line(pt) => sink.AddLine(v2(pt.0, pt.1)),
-                    crate::d2d_renderer::PathCmd2D::Cubic(c) => {
-                        sink.AddBezier(&D2D1_BEZIER_SEGMENT {
-                            point1: v2(c.c1.0, c.c1.1),
-                            point2: v2(c.c2.0, c.c2.1),
-                            point3: v2(c.end.0, c.end.1),
-                        });
-                    }
-                }
-            }
-            sink.EndFigure(D2D1_FIGURE_END_CLOSED);
-        }
-    }
-    sink.Close().ok()?;
-    Some(geo)
-}
-
-unsafe fn fill_squircle(dc: &ID2D1DeviceContext, brush: &ID2D1SolidColorBrush, rect: Rect, radius: f32, color: Color) {
-    if let Some(geo) = build_squircle_geom(dc, rect, radius) {
-        brush.SetColor(&to_d2d_color(color));
-        dc.FillGeometry(&geo, brush, None);
-    }
-}
-
-unsafe fn stroke_squircle(dc: &ID2D1DeviceContext, brush: &ID2D1SolidColorBrush, rect: Rect, radius: f32, color: Color, width: f32) {
-    if let Some(geo) = build_squircle_geom(dc, rect, radius) {
-        brush.SetColor(&to_d2d_color(color));
-        dc.DrawGeometry(&geo, brush, width, None);
-    }
-}
-
-unsafe fn draw_line(
-    dc: &ID2D1DeviceContext,
-    brush: &ID2D1SolidColorBrush,
-    x0: f32,
-    y0: f32,
-    x1: f32,
-    y1: f32,
-    color: Color,
-    width: f32,
-    style: &ID2D1StrokeStyle,
-) {
-    brush.SetColor(&to_d2d_color(color));
-    dc.DrawLine(
-        Vector2 { X: x0, Y: y0 },
-        Vector2 { X: x1, Y: y1 },
-        brush,
-        width,
-        Some(style),
-    );
-}
-
-unsafe fn draw_text_ellipsized(
-    dc: &ID2D1DeviceContext,
-    dwrite: &IDWriteFactory,
-    fmt: &IDWriteTextFormat,
-    ellipsis: Option<&IDWriteInlineObject>,
-    brush: &ID2D1SolidColorBrush,
-    text: &str,
-    rect: Rect,
-    color: Color,
-) {
-    let wide: Vec<u16> = text.encode_utf16().collect();
-    brush.SetColor(&to_d2d_color(color));
-    if let (Some(ell), Ok(layout)) = (
-        ellipsis,
-        dwrite.CreateTextLayout(&wide, fmt, rect.w.max(1.0), rect.h.max(1.0)),
-    ) {
-        let trim = windows::Win32::Graphics::DirectWrite::DWRITE_TRIMMING {
-            granularity: windows::Win32::Graphics::DirectWrite::DWRITE_TRIMMING_GRANULARITY_CHARACTER,
-            delimiter: 0,
-            delimiterCount: 0,
-        };
-        let _ = layout.SetTrimming(&trim, ell);
-        dc.DrawTextLayout(
-            Vector2 { X: rect.x, Y: rect.y },
-            &layout,
-            brush,
-            D2D1_DRAW_TEXT_OPTIONS_CLIP,
-        );
-    } else {
-        dc.DrawText(&wide, fmt, &rect.d2d(), brush, D2D1_DRAW_TEXT_OPTIONS_CLIP, Default::default());
-    }
-}
-
-unsafe fn draw_text_simple(
-    dc: &ID2D1DeviceContext,
-    fmt: &IDWriteTextFormat,
-    brush: &ID2D1SolidColorBrush,
-    text: &str,
-    rect: Rect,
-    color: Color,
-) {
-    let wide: Vec<u16> = text.encode_utf16().collect();
-    brush.SetColor(&to_d2d_color(color));
-    dc.DrawText(
-        &wide,
-        fmt,
-        &rect.d2d(),
-        brush,
-        D2D1_DRAW_TEXT_OPTIONS_CLIP,
-        Default::default(),
-    );
-}
-
-#[derive(Clone, Copy)]
-enum TrayIcon {
-    Home,
-    Note,
-    Heart { filled: bool },
-    Prev,
-    Play,
-    Pause,
-    Next,
-    Lyrics,
-    Lock { locked: bool },
-    MiniWindow,
-    Settings,
-    Refresh,
-    Exit,
-}
-
-unsafe fn draw_icon(
-    dc: &ID2D1DeviceContext,
-    brush: &ID2D1SolidColorBrush,
-    stroke: &ID2D1StrokeStyle,
-    cx: f32,
-    cy: f32,
-    s: f32,
-    icon: TrayIcon,
-    color: Color,
-) {
-    let Ok(factory) = dc.GetFactory() else {
-        return;
-    };
-    brush.SetColor(&to_d2d_color(color));
-    let sw = (s * 0.11).clamp(1.2, 1.8);
-    let r = s * 0.5;
-
-    match icon {
-        TrayIcon::Home => {
-            if let Ok(geom) = factory.CreatePathGeometry() {
-                if let Ok(sink) = geom.Open() {
-                    sink.BeginFigure(Vector2 { X: cx - r * 0.85, Y: cy - r * 0.05 }, D2D1_FIGURE_BEGIN_HOLLOW);
-                    sink.AddLine(Vector2 { X: cx, Y: cy - r * 0.82 });
-                    sink.AddLine(Vector2 { X: cx + r * 0.85, Y: cy - r * 0.05 });
-                    sink.EndFigure(D2D1_FIGURE_END_OPEN);
-
-                    sink.BeginFigure(Vector2 { X: cx - r * 0.62, Y: cy - r * 0.18 }, D2D1_FIGURE_BEGIN_HOLLOW);
-                    sink.AddLine(Vector2 { X: cx - r * 0.62, Y: cy + r * 0.72 });
-                    sink.AddLine(Vector2 { X: cx - r * 0.18, Y: cy + r * 0.72 });
-                    sink.AddLine(Vector2 { X: cx - r * 0.18, Y: cy + r * 0.24 });
-                    sink.AddLine(Vector2 { X: cx + r * 0.18, Y: cy + r * 0.24 });
-                    sink.AddLine(Vector2 { X: cx + r * 0.18, Y: cy + r * 0.72 });
-                    sink.AddLine(Vector2 { X: cx + r * 0.62, Y: cy + r * 0.72 });
-                    sink.AddLine(Vector2 { X: cx + r * 0.62, Y: cy - r * 0.18 });
-                    sink.EndFigure(D2D1_FIGURE_END_OPEN);
-                    let _ = sink.Close();
-                    dc.DrawGeometry(&geom, brush, sw, Some(stroke));
-                }
-            }
-        }
-        TrayIcon::Note => {
-            let e1 = D2D1_ELLIPSE {
-                point: Vector2 { X: cx - r * 0.28, Y: cy + r * 0.44 },
-                radiusX: r * 0.28,
-                radiusY: r * 0.21,
-            };
-            dc.FillEllipse(&e1, brush);
-            draw_line(dc, brush, cx - r * 0.03, cy + r * 0.42, cx - r * 0.03, cy - r * 0.58, color, sw * 1.05, stroke);
-            draw_line(dc, brush, cx - r * 0.03, cy - r * 0.58, cx + r * 0.48, cy - r * 0.34, color, sw * 1.25, stroke);
-        }
-        TrayIcon::Heart { filled } => {
-            if let Ok(geom) = factory.CreatePathGeometry() {
-                if let Ok(sink) = geom.Open() {
-                    let top_y = cy - r * 0.24;
-                    let bot_y = cy + r * 0.68;
-                    sink.BeginFigure(
-                        Vector2 { X: cx, Y: bot_y },
-                        if filled { D2D1_FIGURE_BEGIN_FILLED } else { D2D1_FIGURE_BEGIN_HOLLOW },
-                    );
-                    sink.AddBezier(&D2D1_BEZIER_SEGMENT {
-                        point1: Vector2 { X: cx - r * 0.92, Y: cy + r * 0.12 },
-                        point2: Vector2 { X: cx - r * 0.98, Y: cy - r * 0.68 },
-                        point3: Vector2 { X: cx - r * 0.38, Y: cy - r * 0.68 },
-                    });
-                    sink.AddBezier(&D2D1_BEZIER_SEGMENT {
-                        point1: Vector2 { X: cx - r * 0.12, Y: cy - r * 0.68 },
-                        point2: Vector2 { X: cx, Y: top_y - r * 0.18 },
-                        point3: Vector2 { X: cx, Y: top_y },
-                    });
-                    sink.AddBezier(&D2D1_BEZIER_SEGMENT {
-                        point1: Vector2 { X: cx, Y: top_y - r * 0.18 },
-                        point2: Vector2 { X: cx + r * 0.12, Y: cy - r * 0.68 },
-                        point3: Vector2 { X: cx + r * 0.38, Y: cy - r * 0.68 },
-                    });
-                    sink.AddBezier(&D2D1_BEZIER_SEGMENT {
-                        point1: Vector2 { X: cx + r * 0.98, Y: cy - r * 0.68 },
-                        point2: Vector2 { X: cx + r * 0.92, Y: cy + r * 0.12 },
-                        point3: Vector2 { X: cx, Y: bot_y },
-                    });
-                    sink.EndFigure(D2D1_FIGURE_END_CLOSED);
-                    let _ = sink.Close();
-                    if filled {
-                        dc.FillGeometry(&geom, brush, None);
-                    } else {
-                        dc.DrawGeometry(&geom, brush, sw, Some(stroke));
-                    }
-                }
-            }
-        }
-        TrayIcon::Play => {
-            if let Ok(geom) = factory.CreatePathGeometry() {
-                if let Ok(sink) = geom.Open() {
-                    let ox = r * 0.12;
-                    sink.BeginFigure(Vector2 { X: cx - r * 0.48 + ox, Y: cy - r * 0.66 }, D2D1_FIGURE_BEGIN_FILLED);
-                    sink.AddLine(Vector2 { X: cx + r * 0.66 + ox, Y: cy });
-                    sink.AddLine(Vector2 { X: cx - r * 0.48 + ox, Y: cy + r * 0.66 });
-                    sink.EndFigure(D2D1_FIGURE_END_CLOSED);
-                    let _ = sink.Close();
-                    dc.FillGeometry(&geom, brush, None);
-                }
-            }
-        }
-        TrayIcon::Pause => {
-            let bw = (s * 0.20).max(2.6);
-            let bh = s * 0.68;
-            let gap = s * 0.18;
-            fill_squircle(dc, brush, Rect::new(cx - gap * 0.5 - bw, cy - bh * 0.5, bw, bh), 1.5, color);
-            fill_squircle(dc, brush, Rect::new(cx + gap * 0.5, cy - bh * 0.5, bw, bh), 1.5, color);
-        }
-        TrayIcon::Prev | TrayIcon::Next => {
-            let dir = if matches!(icon, TrayIcon::Next) { 1.0f32 } else { -1.0f32 };
-            if let Ok(geom) = factory.CreatePathGeometry() {
-                if let Ok(sink) = geom.Open() {
-                    // Double chevron triangles matching reference tray transport controls.
-                    for off in [-0.36f32, 0.22f32] {
-                        let bx = cx + off * r * dir;
-                        sink.BeginFigure(
-                            Vector2 { X: bx - 0.26 * r * dir, Y: cy - 0.44 * r },
-                            D2D1_FIGURE_BEGIN_FILLED,
-                        );
-                        sink.AddLine(Vector2 { X: bx + 0.36 * r * dir, Y: cy });
-                        sink.AddLine(Vector2 { X: bx - 0.26 * r * dir, Y: cy + 0.44 * r });
-                        sink.EndFigure(D2D1_FIGURE_END_CLOSED);
-                    }
-                    let _ = sink.Close();
-                    dc.FillGeometry(&geom, brush, None);
-                }
-            }
-        }
-        TrayIcon::Lyrics => {
-            stroke_squircle(dc, brush, Rect::new(cx - r * 0.78, cy - r * 0.62, r * 1.56, r * 1.08), 2.2, color, sw);
-            draw_line(dc, brush, cx - r * 0.42, cy - r * 0.20, cx + r * 0.42, cy - r * 0.20, color, sw, stroke);
-            draw_line(dc, brush, cx - r * 0.42, cy + r * 0.14, cx + r * 0.14, cy + r * 0.14, color, sw, stroke);
-            draw_line(dc, brush, cx - r * 0.18, cy + r * 0.46, cx - r * 0.32, cy + r * 0.76, color, sw, stroke);
-        }
-        TrayIcon::Lock { locked } => {
-            stroke_squircle(dc, brush, Rect::new(cx - r * 0.62, cy - r * 0.08, r * 1.24, r * 0.84), 2.0, color, sw);
-            if let Ok(geom) = factory.CreatePathGeometry() {
-                if let Ok(sink) = geom.Open() {
-                    let sr = r * 0.38;
-                    sink.BeginFigure(
-                        Vector2 { X: cx - sr, Y: cy - r * 0.08 },
-                        D2D1_FIGURE_BEGIN_HOLLOW,
-                    );
-                    sink.AddLine(Vector2 { X: cx - sr, Y: cy - r * 0.44 });
-                    sink.AddArc(&D2D1_ARC_SEGMENT {
-                        point: Vector2 { X: cx + sr, Y: cy - r * 0.44 },
-                        size: D2D_SIZE_F { width: sr, height: sr },
-                        rotationAngle: 0.0,
-                        sweepDirection: D2D1_SWEEP_DIRECTION_CLOCKWISE,
-                        arcSize: D2D1_ARC_SIZE_SMALL,
-                    });
-                    if locked {
-                        sink.AddLine(Vector2 { X: cx + sr, Y: cy - r * 0.08 });
-                    }
-                    sink.EndFigure(D2D1_FIGURE_END_OPEN);
-                    let _ = sink.Close();
-                    dc.DrawGeometry(&geom, brush, sw, Some(stroke));
-                }
-            }
-        }
-        TrayIcon::MiniWindow => {
-            stroke_squircle(dc, brush, Rect::new(cx - r * 0.80, cy - r * 0.62, r * 1.60, r * 1.18), 2.0, color, sw);
-            fill_squircle(dc, brush, Rect::new(cx + r * 0.02, cy + r * 0.02, r * 0.80, r * 0.66), 1.5, color);
-        }
-        TrayIcon::Settings => {
-            let el = D2D1_ELLIPSE {
-                point: Vector2 { X: cx, Y: cy },
-                radiusX: r * 0.34,
-                radiusY: r * 0.34,
-            };
-            dc.DrawEllipse(&el, brush, sw, Some(stroke));
-            let outer_el = D2D1_ELLIPSE {
-                point: Vector2 { X: cx, Y: cy },
-                radiusX: r * 0.66,
-                radiusY: r * 0.66,
-            };
-            dc.DrawEllipse(&outer_el, brush, sw * 0.85, Some(stroke));
-            for k in 0..6 {
-                let a = (k as f32) * std::f32::consts::TAU / 6.0;
-                draw_line(
-                    dc,
-                    brush,
-                    cx + a.cos() * r * 0.60,
-                    cy + a.sin() * r * 0.60,
-                    cx + a.cos() * r * 0.84,
-                    cy + a.sin() * r * 0.84,
-                    color,
-                    sw * 1.15,
-                    stroke,
-                );
-            }
-        }
-        TrayIcon::Refresh => {
-            if let Ok(geom) = factory.CreatePathGeometry() {
-                if let Ok(sink) = geom.Open() {
-                    let ar = r * 0.66;
-                    let sx = cx + ar * 0.88;
-                    let sy = cy + ar * 0.42;
-                    let ex = cx + ar * 0.78;
-                    let ey = cy - ar * 0.56;
-                    sink.BeginFigure(Vector2 { X: sx, Y: sy }, D2D1_FIGURE_BEGIN_HOLLOW);
-                    sink.AddArc(&D2D1_ARC_SEGMENT {
-                        point: Vector2 { X: ex, Y: ey },
-                        size: D2D_SIZE_F { width: ar, height: ar },
-                        rotationAngle: 0.0,
-                        sweepDirection: D2D1_SWEEP_DIRECTION_CLOCKWISE,
-                        arcSize: windows::Win32::Graphics::Direct2D::D2D1_ARC_SIZE_LARGE,
-                    });
-                    sink.EndFigure(D2D1_FIGURE_END_OPEN);
-                    let _ = sink.Close();
-                    dc.DrawGeometry(&geom, brush, sw, Some(stroke));
-                    draw_line(dc, brush, ex, ey, ex - r * 0.06, ey - r * 0.36, color, sw, stroke);
-                    draw_line(dc, brush, ex, ey, ex - r * 0.38, ey + r * 0.04, color, sw, stroke);
-                }
-            }
-        }
-        TrayIcon::Exit => {
-            if let Ok(geom) = factory.CreatePathGeometry() {
-                if let Ok(sink) = geom.Open() {
-                    sink.BeginFigure(Vector2 { X: cx - r * 0.10, Y: cy - r * 0.68 }, D2D1_FIGURE_BEGIN_HOLLOW);
-                    sink.AddLine(Vector2 { X: cx - r * 0.72, Y: cy - r * 0.68 });
-                    sink.AddLine(Vector2 { X: cx - r * 0.72, Y: cy + r * 0.68 });
-                    sink.AddLine(Vector2 { X: cx - r * 0.10, Y: cy + r * 0.68 });
-                    sink.EndFigure(D2D1_FIGURE_END_OPEN);
-                    let _ = sink.Close();
-                    dc.DrawGeometry(&geom, brush, sw, Some(stroke));
-                }
-            }
-            draw_line(dc, brush, cx - r * 0.26, cy, cx + r * 0.74, cy, color, sw, stroke);
-            draw_line(dc, brush, cx + r * 0.36, cy - r * 0.36, cx + r * 0.74, cy, color, sw, stroke);
-            draw_line(dc, brush, cx + r * 0.36, cy + r * 0.36, cx + r * 0.74, cy, color, sw, stroke);
-        }
-    }
-}
-
-/// Renders the entire frosted tray popup menu onto `dc` in DIPs (`(0,0)-(layout.width, layout.height)`).
-/// Safe for both the live DirectComposition popup window AND offscreen PNG proof captures.
-pub unsafe fn render_tray_menu(
-    dc: &ID2D1DeviceContext,
-    dwrite: &IDWriteFactory,
+/// Draws the whole menu. `lit` is the row under the pointer or picked with the keyboard.
+pub fn render_tray_menu(
+    r: &mut D2DRenderer,
     state: &TrayMenuState,
     layout: &TrayMenuLayout,
-    hovered: Option<TrayMenuItemId>,
-    cover_bmp: Option<&ID2D1Bitmap1>,
-    has_dwm_acrylic: bool,
-) -> Result<(), String> {
-    let res = TrayRenderResources::new(dc, dwrite)?;
-    let brush = dc
-        .CreateSolidColorBrush(&to_d2d_color(Color::rgb(255, 255, 255)), None)
-        .map_err(|e| format!("CreateSolidColorBrush: {e}"))?;
+    lit: Option<TrayMenuItemId>,
+    pressed: bool,
+    look: win_compat::DwmPopupLook,
+) {
+    let full = RectF::new(0.0, 0.0, layout.width, layout.height);
+    let primary = Theme::text_primary();
+    let secondary = Theme::text_secondary();
+    let disabled = primary.with_alpha(primary.a * 0.35);
 
-    let is_light = state.is_light;
-    let fg_primary = if is_light {
-        Color::rgba(20, 20, 24, 0.94)
+    let surface = Theme::popover_surface();
+    if look.acrylic {
+        r.fill_rect(full, surface.with_alpha(if state.is_light { 0.72 } else { 0.56 }));
+    } else if look.rounded {
+        r.fill_rect(full, surface.with_alpha(1.0));
     } else {
-        Color::rgba(255, 255, 255, 0.94)
-    };
-    let fg_secondary = if is_light {
-        Color::rgba(60, 60, 67, 0.68)
-    } else {
-        Color::rgba(235, 235, 245, 0.62)
-    };
-    let fg_disabled = if is_light {
-        Color::rgba(60, 60, 67, 0.34)
-    } else {
-        Color::rgba(235, 235, 245, 0.34)
-    };
-    let hover_bg = if is_light {
-        Color::rgba(0, 0, 0, 0.065)
-    } else {
-        Color::rgba(255, 255, 255, 0.11)
-    };
-    let divider_col = if is_light {
-        Color::rgba(0, 0, 0, 0.09)
-    } else {
-        Color::rgba(255, 255, 255, 0.11)
-    };
-    let border_col = if is_light {
-        Color::rgba(0, 0, 0, 0.10)
-    } else {
-        Color::rgba(255, 255, 255, 0.16)
-    };
-
-    let full = D2D_RECT_F {
-        left: 0.0,
-        top: 0.0,
-        right: layout.width,
-        bottom: layout.height,
-    };
-
-    if has_dwm_acrylic {
-        // DWM owns the rounded corner mask and live blur behind the surface.
-        let tint = if is_light {
-            Color::rgba(248, 248, 252, 0.72)
-        } else {
-            Color::rgba(24, 24, 28, 0.56)
-        };
-        dc.Clear(Some(&to_d2d_color(tint)));
-    } else {
-        dc.Clear(Some(&to_d2d_color(Color::rgba(0, 0, 0, 0.0))));
-        let card_bg = if is_light {
-            Color::rgba(250, 250, 252, 0.97)
-        } else {
-            Color::rgba(30, 30, 34, 0.96)
-        };
-        let card_rect = Rect::new(0.5, 0.5, full.right - 1.0, full.bottom - 1.0);
-        fill_squircle(dc, &brush, card_rect, CARD_RADIUS_FALLBACK, card_bg);
-        stroke_squircle(dc, &brush, card_rect, CARD_RADIUS_FALLBACK, border_col, 1.0);
+        r.fill_rounded_rect(full, CARD_RADIUS_FALLBACK, surface.with_alpha(1.0));
+        r.stroke_rounded_rect(full, CARD_RADIUS_FALLBACK, Theme::separator(), 1.0);
     }
 
-    let draw_hover_row = |rect: Rect, id: TrayMenuItemId| {
-        if hovered == Some(id) {
-            fill_squircle(dc, &brush, rect, 7.0, hover_bg);
-        }
+    let wash = |id: TrayMenuItemId| {
+        let on = lit == Some(id) && layout.is_enabled(id);
+        let alpha = if pressed { 0.16 } else { 0.09 };
+        on.then(|| Theme::ink(if Theme::is_high_contrast() { alpha * 2.5 } else { alpha }))
     };
-
-    // Row 1: Open AM Light
-    draw_hover_row(layout.open_row, TrayMenuItemId::OpenApp);
-    draw_icon(
-        dc,
-        &brush,
-        &res.stroke_round,
-        layout.open_row.x + 19.0,
-        layout.open_row.cy(),
-        14.5,
-        TrayIcon::Home,
-        fg_secondary,
-    );
-    let open_lbl = crate::i18n::translate_ui_text("打开 AM Light");
-    draw_text_simple(
-        dc,
-        &res.fmt_header,
-        &brush,
-        &open_lbl,
-        Rect::new(layout.open_row.x + 36.0, layout.open_row.y, layout.open_row.w - 44.0, layout.open_row.h),
-        fg_primary,
-    );
-
-    // Dividers
-    for dy in layout.dividers {
-        draw_line(dc, &brush, 14.0, dy, layout.width - 14.0, dy, divider_col, 1.0, &res.stroke_round);
+    for y in layout.dividers {
+        r.draw_line(14.0, y, layout.width - 14.0, y, Theme::separator(), 1.0);
     }
 
-    // Now Playing Cover
-    let cov = layout.cover_rect;
-    if let Some(bmp) = cover_bmp {
-        if let Some(g) = build_squircle_geom(dc, cov, 8.0) {
-            let geom_iface = g.cast::<windows::Win32::Graphics::Direct2D::ID2D1Geometry>().ok();
-            let lp = D2D1_LAYER_PARAMETERS1 {
-                contentBounds: cov.d2d(),
-                geometricMask: ManuallyDrop::new(geom_iface),
-                maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
-                maskTransform: windows_numerics::Matrix3x2::identity(),
-                opacity: 1.0,
-                opacityBrush: ManuallyDrop::new(None),
-                layerOptions: D2D1_LAYER_OPTIONS1_NONE,
-            };
-            dc.PushLayer(&lp, None);
-            dc.DrawBitmap(bmp, Some(&cov.d2d()), 1.0, D2D1_INTERPOLATION_MODE_LINEAR, None, None);
-            dc.PopLayer();
-            let _ = ManuallyDrop::into_inner(lp.geometricMask);
-        } else {
-            dc.DrawBitmap(bmp, Some(&cov.d2d()), 1.0, D2D1_INTERPOLATION_MODE_LINEAR, None, None);
-        }
-    } else {
-        let placeholder_bg = if is_light {
-            Color::rgba(0, 0, 0, 0.07)
-        } else {
-            Color::rgba(255, 255, 255, 0.10)
-        };
-        fill_squircle(dc, &brush, cov, 8.0, placeholder_bg);
-        draw_icon(dc, &brush, &res.stroke_round, cov.cx(), cov.cy(), 18.0, TrayIcon::Note, fg_secondary);
+    // The song
+    if let Some(c) = wash(TrayMenuItemId::NowPlaying) {
+        r.fill_rounded_rect(layout.song_row, 8.0, c);
     }
-    stroke_squircle(dc, &brush, cov, 8.0, border_col, 0.75);
-
-    // Track title & artist
-    let title_txt = if state.title.trim().is_empty() {
-        crate::i18n::translate_ui_text("未在播放")
-    } else {
-        std::borrow::Cow::Borrowed(state.title.as_str())
-    };
-    let artist_txt = if state.artist.trim().is_empty() {
-        if state.title.trim().is_empty() {
-            crate::i18n::translate_ui_text("AM Light")
-        } else {
-            std::borrow::Cow::Borrowed("")
-        }
-    } else {
-        std::borrow::Cow::Borrowed(state.artist.as_str())
-    };
-    draw_text_ellipsized(
-        dc,
-        dwrite,
-        &res.fmt_title,
-        res.ellipsis_title.as_ref(),
-        &brush,
-        &title_txt,
-        layout.title_rect,
-        fg_primary,
-    );
-    draw_text_ellipsized(
-        dc,
-        dwrite,
-        &res.fmt_artist,
-        res.ellipsis_artist.as_ref(),
-        &brush,
-        &artist_txt,
-        layout.artist_rect,
-        fg_secondary,
-    );
-
-    // Heart / Like button
-    if hovered == Some(TrayMenuItemId::LikeTrack) && state.can_like {
-        brush.SetColor(&to_d2d_color(hover_bg));
-        dc.FillEllipse(
-            &windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE {
-                point: Vector2 { X: layout.like_rect.cx(), Y: layout.like_rect.cy() },
-                radiusX: 14.0,
-                radiusY: 14.0,
-            },
-            &brush,
-        );
+    let cover = layout.cover_rect;
+    let drawn = state.artwork_key.as_deref().is_some_and(|key| {
+        r.draw_rounded_artwork_flat(key, false, cover, 6.0, 1.0)
+            || r.draw_rounded_artwork_flat(key, true, cover, 6.0, 1.0)
+    });
+    if !drawn {
+        r.fill_rounded_rect(cover, 6.0, Theme::ink(0.08));
+        r.draw_icon(SfIcon::MusicNote, cover.inset(11.0, 11.0), secondary);
     }
-    let heart_col = if state.is_liked {
-        Color::rgb(250, 45, 72)
-    } else if state.can_like {
-        fg_secondary
-    } else {
-        fg_disabled
-    };
-    draw_icon(
-        dc,
-        &brush,
-        &res.stroke_round,
-        layout.like_rect.cx(),
-        layout.like_rect.cy(),
-        15.0,
-        TrayIcon::Heart { filled: state.is_liked },
-        heart_col,
-    );
-
-    // Centered transport buttons: Prev / Play-Pause / Next
-    let draw_circle_btn = |rect: Rect, id: TrayMenuItemId, base_fill: Option<Color>, icon: TrayIcon, icon_sz: f32| {
-        let is_hov = hovered == Some(id);
-        let fill = match (base_fill, is_hov) {
-            (Some(c), true) => c.with_alpha((c.a + 0.08).min(1.0)),
-            (Some(c), false) => c,
-            (None, true) => hover_bg,
-            (None, false) => Color::rgba(0, 0, 0, 0.0),
-        };
-        if fill.a > 0.001 {
-            brush.SetColor(&to_d2d_color(fill));
-            dc.FillEllipse(
-                &D2D1_ELLIPSE {
-                    point: Vector2 { X: rect.cx(), Y: rect.cy() },
-                    radiusX: rect.w * 0.5,
-                    radiusY: rect.h * 0.5,
-                },
-                &brush,
-            );
-        }
-        draw_icon(dc, &brush, &res.stroke_round, rect.cx(), rect.cy(), icon_sz, icon, fg_primary);
-    };
-    let play_bg = if is_light {
-        Color::rgba(0, 0, 0, 0.06)
-    } else {
-        Color::rgba(255, 255, 255, 0.12)
-    };
-    draw_circle_btn(layout.prev_rect, TrayMenuItemId::PrevTrack, None, TrayIcon::Prev, 14.5);
-    draw_circle_btn(
-        layout.play_rect,
-        TrayMenuItemId::PlayPause,
-        Some(play_bg),
-        if state.is_playing { TrayIcon::Pause } else { TrayIcon::Play },
-        16.5,
-    );
-    draw_circle_btn(layout.next_rect, TrayMenuItemId::NextTrack, None, TrayIcon::Next, 14.5);
-
-    // Toggle rows
-    let draw_menu_row = |rect: Rect, id: TrayMenuItemId, icon: TrayIcon, label: &str, status: Option<&str>, enabled: bool| {
-        if enabled {
-            draw_hover_row(rect, id);
-        }
-        let col = if enabled { fg_primary } else { fg_disabled };
-        let ic_col = if enabled { fg_secondary } else { fg_disabled };
-        draw_icon(dc, &brush, &res.stroke_round, rect.x + 19.0, rect.cy(), 14.5, icon, ic_col);
-        let right_pad = if status.is_some() { 70.0 } else { 14.0 };
-        let lbl_t = crate::i18n::translate_ui_text(label);
-        draw_text_simple(
-            dc,
-            &res.fmt_row,
-            &brush,
-            &lbl_t,
-            Rect::new(rect.x + 36.0, rect.y, rect.w - 36.0 - right_pad, rect.h),
-            col,
-        );
-        if let Some(st) = status {
-            let st_t = crate::i18n::translate_ui_text(st);
-            draw_text_simple(
-                dc,
-                &res.fmt_status,
-                &brush,
-                &st_t,
-                Rect::new(rect.right() - 78.0, rect.y, 66.0, rect.h),
-                if enabled { fg_secondary } else { fg_disabled },
-            );
-        }
-    };
-
-    draw_menu_row(
-        layout.toggle_lyrics_row,
-        TrayMenuItemId::ToggleDesktopLyrics,
-        TrayIcon::Lyrics,
-        "桌面歌词",
-        Some(if state.desktop_lyrics_enabled { "已开启" } else { "已关闭" }),
-        true,
-    );
-    draw_menu_row(
-        layout.toggle_lock_row,
-        TrayMenuItemId::ToggleDesktopLyricsLock,
-        TrayIcon::Lock { locked: state.desktop_lyrics_locked },
-        "锁定桌面歌词",
-        if state.desktop_lyrics_enabled {
-            Some(if state.desktop_lyrics_locked { "已锁定" } else { "未锁定" })
+    r.stroke_rounded_rect_inset(cover, 6.0, Theme::ink(0.10), 1.0);
+    if state.has_song() {
+        let (title, artist) = (layout.title_rect, layout.artist_rect);
+        if state.artist.trim().is_empty() {
+            let whole = RectF::new(title.x, cover.y, title.w, cover.h);
+            r.draw_text_raw(&state.title, whole, 13.0, 600, primary, TextAlign::Left, true, false);
         } else {
-            None
-        },
-        state.desktop_lyrics_enabled,
-    );
-    draw_menu_row(
-        layout.toggle_mini_row,
-        TrayMenuItemId::ToggleMinimalMode,
-        TrayIcon::MiniWindow,
-        "迷你窗口",
-        Some(if state.minimal_mode { "已开启" } else { "已关闭" }),
-        true,
-    );
+            r.draw_text_raw(&state.title, title, 13.0, 600, primary, TextAlign::Left, true, false);
+            r.draw_text_raw(&state.artist, artist, 11.5, 400, secondary, TextAlign::Left, true, false);
+        }
+    } else {
+        let whole = RectF::new(layout.title_rect.x, cover.y, layout.title_rect.w, cover.h);
+        r.draw_text("未在播放", whole, 13.0, 500, secondary, TextAlign::Left, true, false);
+    }
 
-    // Footer action rows
-    draw_menu_row(layout.settings_row, TrayMenuItemId::OpenSettings, TrayIcon::Settings, "设置…", None, true);
-    draw_menu_row(layout.updates_row, TrayMenuItemId::CheckUpdates, TrayIcon::Refresh, "检查更新…", None, true);
-    draw_menu_row(layout.exit_row, TrayMenuItemId::ExitApp, TrayIcon::Exit, "退出 AM Light", None, true);
+    let round_button = |id: TrayMenuItemId, rect: RectF, icon: SfIcon, size: f32, color: Color, plate: bool| {
+        let radius = rect.w * 0.5;
+        if plate {
+            r.fill_circle(rect.center_x(), rect.center_y(), radius, Theme::ink(0.07));
+        }
+        if let Some(c) = wash(id) {
+            r.fill_circle(rect.center_x(), rect.center_y(), radius, c);
+        }
+        let color = if layout.is_enabled(id) { color } else { disabled };
+        let inset = (rect.w - size) * 0.5;
+        r.draw_icon(icon, rect.inset(inset, inset), color);
+    };
+    let (heart, heart_color) = if state.is_liked {
+        (SfIcon::HeartFilled, state.accent)
+    } else {
+        (SfIcon::Heart, secondary)
+    };
+    round_button(TrayMenuItemId::LikeTrack, layout.like_rect, heart, 18.0, heart_color, false);
+    let play = if state.is_playing { SfIcon::Pause } else { SfIcon::Play };
+    round_button(TrayMenuItemId::PrevTrack, layout.prev_rect, SfIcon::Prev, 20.0, primary, false);
+    round_button(TrayMenuItemId::PlayPause, layout.play_rect, play, 20.0, primary, true);
+    round_button(TrayMenuItemId::NextTrack, layout.next_rect, SfIcon::Next, 20.0, primary, false);
 
-    Ok(())
+    let on_off = |on: bool| if on { "已开启" } else { "已关闭" };
+    let lock = if state.desktop_lyrics_locked { SfIcon::Lock } else { SfIcon::LockOpen };
+    let lock_text = if state.desktop_lyrics_locked { "已锁定" } else { "未锁定" };
+    let rows = [
+        (TrayMenuItemId::OpenApp, layout.open_row, SfIcon::House, ""),
+        (
+            TrayMenuItemId::ToggleDesktopLyrics,
+            layout.toggle_lyrics_row,
+            SfIcon::LyricsBubble,
+            on_off(state.desktop_lyrics_enabled),
+        ),
+        (
+            TrayMenuItemId::ToggleDesktopLyricsLock,
+            layout.toggle_lock_row,
+            lock,
+            if state.desktop_lyrics_enabled { lock_text } else { "" },
+        ),
+        (
+            TrayMenuItemId::ToggleMinimalMode,
+            layout.toggle_mini_row,
+            SfIcon::MinimalMode,
+            on_off(state.minimal_mode),
+        ),
+        (TrayMenuItemId::OpenSettings, layout.settings_row, SfIcon::Gear, ""),
+        (TrayMenuItemId::CheckUpdates, layout.updates_row, SfIcon::Refresh, ""),
+        (TrayMenuItemId::ExitApp, layout.exit_row, SfIcon::Power, ""),
+    ];
+    for (id, row, icon, status) in rows {
+        if let Some(c) = wash(id) {
+            r.fill_rounded_rect(row, 6.0, c);
+        }
+        let enabled = layout.is_enabled(id);
+        let (text_color, side_color) = if enabled { (primary, secondary) } else { (disabled, disabled) };
+        r.draw_icon(icon, RectF::new(row.x + 11.0, row.center_y() - 8.0, 16.0, 16.0), side_color);
+        let mut right = row.right() - 12.0;
+        if !status.is_empty() {
+            let shown = crate::i18n::ui_label(status);
+            let w = r.measure_single_line_text_width(&shown, 11.5, 400).ceil() + 1.0;
+            let at = RectF::new(right - w, row.y, w, row.h);
+            r.draw_text_raw(&shown, at, 11.5, 400, side_color, TextAlign::Right, true, false);
+            right -= w + 8.0;
+        }
+        let x = row.x + 36.0;
+        // Bold, because clicking the tray icon does the same.
+        let weight = if id == TrayMenuItemId::OpenApp { 600 } else { 500 };
+        let at = RectF::new(x, row.y, right - x, row.h);
+        let label = crate::i18n::ui_label(id.label());
+        r.draw_text_raw(&label, at, 13.0, weight, text_color, TextAlign::Left, true, false);
+    }
 }
 
 // ============================================================================
-// Live Win32 Borderless Popup Window (DirectComposition + DWM Acrylic)
+// The window
 // ============================================================================
 
 struct PopupCbState {
     owner_hwnd: HWND,
     layout: TrayMenuLayout,
     dpi_scale: f32,
-    hovered: Option<TrayMenuItemId>,
+    lit: Option<TrayMenuItemId>,
+    /// Item the mouse button went down on.
+    pressed: Option<TrayMenuItemId>,
+    last_mouse: Option<(i16, i16)>,
     tracking_leave: bool,
     visible: bool,
-    cursor_arrow: HCURSOR,
-    cursor_hand: HCURSOR,
+}
+
+impl PopupCbState {
+    fn hit(&self, at: (i16, i16)) -> Option<TrayMenuItemId> {
+        let scale = self.dpi_scale.max(0.5);
+        self.layout.hit_test(f32::from(at.0) / scale, f32::from(at.1) / scale)
+    }
+
+    fn reset(&mut self, visible: bool) {
+        self.visible = visible;
+        self.lit = None;
+        self.pressed = None;
+        self.last_mouse = None;
+        self.tracking_leave = false;
+    }
 }
 
 thread_local! {
     static POPUP_STATES: RefCell<HashMap<usize, PopupCbState>> = RefCell::new(HashMap::new());
+}
+
+fn with_popup<T>(hwnd: HWND, f: impl FnOnce(&mut PopupCbState) -> T) -> Option<T> {
+    POPUP_STATES.with(|cell| cell.borrow_mut().get_mut(&(hwnd.0 as usize)).map(f))
+}
+
+/// `item` is `None` when only the picture changed.
+unsafe fn post_action(owner: HWND, item: Option<TrayMenuItemId>) {
+    let (id, repaint) = item.map_or((0, 1), |id| (id.to_cmd_id(), 0));
+    let _ = PostMessageW(Some(owner), WM_APP_TRAY_POPUP_ACTION, WPARAM(id), LPARAM(repaint));
+}
+
+unsafe fn close_popup(hwnd: HWND) {
+    let owner = with_popup(hwnd, |st| {
+        let was_open = st.visible;
+        st.reset(false);
+        was_open.then_some(st.owner_hwnd)
+    });
+    if let Some(owner) = owner.flatten() {
+        let _ = ShowWindow(hwnd, SW_HIDE);
+        let _ = PostMessageW(Some(owner), WM_APP_TRAY_POPUP_CLOSED, WPARAM(0), LPARAM(0));
+    }
 }
 
 unsafe extern "system" fn tray_popup_wnd_proc(
@@ -1171,164 +595,135 @@ unsafe extern "system" fn tray_popup_wnd_proc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
-    let key = hwnd.0 as usize;
+    let point = || ((lparam.0 & 0xFFFF) as i16, ((lparam.0 >> 16) & 0xFFFF) as i16);
     match msg {
-        WM_NCHITTEST => LRESULT(1), // HTCLIENT
         WM_MOUSEMOVE => {
-            let x_px = (lparam.0 & 0xFFFF) as i16 as f32;
-            let y_px = ((lparam.0 >> 16) & 0xFFFF) as i16 as f32;
-            let (changed, owner, need_track, cursor) = POPUP_STATES.with(|cell| {
-                let mut map = cell.borrow_mut();
-                let Some(st) = map.get_mut(&key) else {
-                    return (false, HWND::default(), false, HCURSOR::default());
-                };
-                let scale = st.dpi_scale.max(0.5);
-                let hit = st.layout.hit_test(x_px / scale, y_px / scale);
-                let changed = hit != st.hovered;
-                st.hovered = hit;
-                let need_track = !st.tracking_leave;
-                st.tracking_leave = true;
-                let cur = if hit.is_some() { st.cursor_hand } else { st.cursor_arrow };
-                (changed, st.owner_hwnd, need_track, cur)
+            let at = point();
+            let moved = with_popup(hwnd, |st| {
+                // Windows repeats the position when the window appears or changes under a resting
+                // pointer; that must not take the row away from the keyboard.
+                if st.last_mouse.replace(at) == Some(at) {
+                    return (None, false);
+                }
+                let hit = st.hit(at).filter(|&id| st.pressed.is_none_or(|p| p == id));
+                let changed = std::mem::replace(&mut st.lit, hit) != hit;
+                let track = !std::mem::replace(&mut st.tracking_leave, true);
+                (changed.then_some(st.owner_hwnd), track)
             });
-            if !cursor.is_invalid() {
-                SetCursor(Some(cursor));
-            }
-            if need_track {
-                let mut tme = TRACKMOUSEEVENT {
-                    cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
-                    dwFlags: TME_LEAVE,
-                    hwndTrack: hwnd,
-                    dwHoverTime: 0,
-                };
-                let _ = TrackMouseEvent(&mut tme);
-            }
-            if changed && !owner.0.is_null() {
-                let _ = PostMessageW(Some(owner), WM_APP_TRAY_POPUP_ACTION, WPARAM(0), LPARAM(1));
+            if let Some((changed, track)) = moved {
+                if track {
+                    let mut tme = TRACKMOUSEEVENT {
+                        cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
+                        dwFlags: TME_LEAVE,
+                        hwndTrack: hwnd,
+                        dwHoverTime: 0,
+                    };
+                    let _ = TrackMouseEvent(&mut tme);
+                }
+                if let Some(owner) = changed {
+                    post_action(owner, None);
+                }
             }
             LRESULT(0)
         }
         WM_MOUSELEAVE_MSG => {
-            let (changed, owner) = POPUP_STATES.with(|cell| {
-                let mut map = cell.borrow_mut();
-                let Some(st) = map.get_mut(&key) else {
-                    return (false, HWND::default());
-                };
+            let owner = with_popup(hwnd, |st| {
                 st.tracking_leave = false;
-                let changed = st.hovered.take().is_some();
-                (changed, st.owner_hwnd)
+                st.last_mouse = None;
+                st.lit.take().map(|_| st.owner_hwnd)
             });
-            if changed && !owner.0.is_null() {
-                let _ = PostMessageW(Some(owner), WM_APP_TRAY_POPUP_ACTION, WPARAM(0), LPARAM(1));
+            if let Some(owner) = owner.flatten() {
+                post_action(owner, None);
+            }
+            LRESULT(0)
+        }
+        WM_LBUTTONDOWN => {
+            let owner = with_popup(hwnd, |st| {
+                st.pressed = st.hit(point());
+                st.lit = st.pressed;
+                st.owner_hwnd
+            });
+            SetCapture(hwnd);
+            if let Some(owner) = owner {
+                post_action(owner, None);
             }
             LRESULT(0)
         }
         WM_LBUTTONUP => {
-            let x_px = (lparam.0 & 0xFFFF) as i16 as f32;
-            let y_px = ((lparam.0 >> 16) & 0xFFFF) as i16 as f32;
-            let (hit, owner) = POPUP_STATES.with(|cell| {
-                let map = cell.borrow();
-                let Some(st) = map.get(&key) else {
-                    return (None, HWND::default());
-                };
-                let scale = st.dpi_scale.max(0.5);
-                (st.layout.hit_test(x_px / scale, y_px / scale), st.owner_hwnd)
+            let released = with_popup(hwnd, |st| {
+                let hit = st.hit(point());
+                let clicked = st.pressed.take().filter(|&id| hit == Some(id));
+                st.lit = hit;
+                (st.owner_hwnd, clicked)
             });
-            if let Some(id) = hit {
-                if !owner.0.is_null() {
-                    let _ = PostMessageW(
-                        Some(owner),
-                        WM_APP_TRAY_POPUP_ACTION,
-                        WPARAM(id.to_cmd_id()),
-                        LPARAM(0),
-                    );
+            let _ = ReleaseCapture();
+            if let Some((owner, clicked)) = released {
+                post_action(owner, None);
+                if clicked.is_some() {
+                    post_action(owner, clicked);
                 }
             }
             LRESULT(0)
         }
         WM_KEYDOWN => {
-            if (wparam.0 as u16) == VK_ESCAPE.0 {
-                let owner = POPUP_STATES.with(|cell| {
-                    let mut map = cell.borrow_mut();
-                    map.get_mut(&key).map(|st| {
-                        st.visible = false;
-                        st.hovered = None;
-                        st.owner_hwnd
-                    })
-                });
-                let _ = ShowWindow(hwnd, SW_HIDE);
-                if let Some(o) = owner.filter(|h| !h.0.is_null()) {
-                    let _ = PostMessageW(Some(o), WM_APP_TRAY_POPUP_CLOSED, WPARAM(0), LPARAM(0));
-                }
+            let key = wparam.0 as u16;
+            if key == VK_ESCAPE.0 || key == VK_TAB.0 {
+                close_popup(hwnd);
                 return LRESULT(0);
             }
-            DefWindowProcW(hwnd, msg, wparam, lparam)
-        }
-        WM_ACTIVATE => {
-            if (wparam.0 & 0xFFFF) == (WA_INACTIVE as usize) {
-                let owner = POPUP_STATES.with(|cell| {
-                    let mut map = cell.borrow_mut();
-                    map.get_mut(&key).and_then(|st| {
-                        if st.visible {
-                            st.visible = false;
-                            st.hovered = None;
-                            st.tracking_leave = false;
-                            Some(st.owner_hwnd)
-                        } else {
-                            None
-                        }
-                    })
-                });
-                if let Some(o) = owner {
-                    let _ = ShowWindow(hwnd, SW_HIDE);
-                    if !o.0.is_null() {
-                        let _ = PostMessageW(Some(o), WM_APP_TRAY_POPUP_CLOSED, WPARAM(0), LPARAM(0));
-                    }
+            let used = with_popup(hwnd, |st| {
+                if key == VK_RETURN.0 || key == VK_SPACE.0 {
+                    // Holding the key down must not press the button again and again.
+                    let repeated = lparam.0 & (1 << 30) != 0;
+                    return st.lit.filter(|_| !repeated).map(|id| (st.owner_hwnd, Some(id)));
                 }
+                let to = st.layout.key_target(st.lit, key)?;
+                st.lit = Some(to);
+                Some((st.owner_hwnd, None))
+            });
+            if let Some((owner, item)) = used.flatten() {
+                post_action(owner, item);
             }
             LRESULT(0)
         }
-        WM_KILLFOCUS => {
-            let owner = POPUP_STATES.with(|cell| {
-                let mut map = cell.borrow_mut();
-                map.get_mut(&key).and_then(|st| {
-                    if st.visible {
-                        st.visible = false;
-                        st.hovered = None;
-                        st.tracking_leave = false;
-                        Some(st.owner_hwnd)
-                    } else {
-                        None
-                    }
+        WM_CHAR => {
+            let found = char::from_u32(wparam.0 as u32).filter(|c| !c.is_control() && *c != ' ');
+            let owner = found.and_then(|ch| {
+                with_popup(hwnd, |st| {
+                    st.lit = Some(st.layout.letter_target(st.lit, ch)?);
+                    Some(st.owner_hwnd)
                 })
             });
-            if let Some(o) = owner {
-                let _ = ShowWindow(hwnd, SW_HIDE);
-                if !o.0.is_null() {
-                    let _ = PostMessageW(Some(o), WM_APP_TRAY_POPUP_CLOSED, WPARAM(0), LPARAM(0));
-                }
+            if let Some(owner) = owner.flatten() {
+                post_action(owner, None);
             }
             LRESULT(0)
         }
-        _ => {
-            let _ = GetWindowLongPtrW(hwnd, GWLP_USERDATA);
-            DefWindowProcW(hwnd, msg, wparam, lparam)
+        WM_ACTIVATE if (wparam.0 & 0xFFFF) == WA_INACTIVE as usize => {
+            close_popup(hwnd);
+            LRESULT(0)
         }
+        // Alt+F4 would destroy the window, and the menu could not open again.
+        WM_KILLFOCUS | WM_CLOSE => {
+            close_popup(hwnd);
+            LRESULT(0)
+        }
+        _ => DefWindowProcW(hwnd, msg, wparam, lparam),
     }
 }
 
 pub struct TrayMenuWindow {
     hwnd: HWND,
-    dc: ID2D1DeviceContext,
     swap_chain: IDXGISwapChain1,
-    dcomp_target: IDCompositionTarget,
-    dcomp_visual: IDCompositionVisual,
+    /// Keep the surface attached to the window.
+    _dcomp_target: IDCompositionTarget,
+    _dcomp_visual: IDCompositionVisual,
     dcomp_device: IDCompositionDevice,
     d2d_device_ptr: usize,
     swap_size_px: (u32, u32),
     last_state: TrayMenuState,
-    last_layout: TrayMenuLayout,
-    has_dwm_acrylic: bool,
+    dpi_scale: f32,
+    look: win_compat::DwmPopupLook,
 }
 
 impl TrayMenuWindow {
@@ -1363,7 +758,7 @@ impl TrayMenuWindow {
         let hwnd = CreateWindowExW(
             WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOREDIRECTIONBITMAP,
             w!("AMLightTrayPopupClass"),
-            w!(""),
+            w!("AM Light"),
             WS_POPUP,
             0,
             0,
@@ -1375,11 +770,6 @@ impl TrayMenuWindow {
             None,
         )
         .map_err(|e| format!("CreateWindowExW(tray popup): {e}"))?;
-        let _ = SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
-
-        let dc = d2d_device
-            .CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)
-            .map_err(|e| format!("CreateDeviceContext(tray popup): {e}"))?;
         let adapter = dxgi_device
             .GetAdapter()
             .map_err(|e| format!("GetAdapter: {e}"))?;
@@ -1418,36 +808,33 @@ impl TrayMenuWindow {
 
         let state = TrayMenuState::default();
         let layout = compute_tray_menu_layout(&state);
-        let cursor_arrow = LoadCursorW(None, IDC_ARROW).unwrap_or_default();
-        let cursor_hand = LoadCursorW(None, IDC_HAND).unwrap_or_default();
         POPUP_STATES.with(|cell| {
             cell.borrow_mut().insert(
                 hwnd.0 as usize,
                 PopupCbState {
                     owner_hwnd,
-                    layout: layout.clone(),
+                    layout,
                     dpi_scale: 1.0,
-                    hovered: None,
+                    lit: None,
+                    pressed: None,
+                    last_mouse: None,
                     tracking_leave: false,
                     visible: false,
-                    cursor_arrow,
-                    cursor_hand,
                 },
             );
         });
 
         Ok(Self {
             hwnd,
-            dc,
             swap_chain,
-            dcomp_target,
-            dcomp_visual,
+            _dcomp_target: dcomp_target,
+            _dcomp_visual: dcomp_visual,
             dcomp_device: dcomp_device.clone(),
             d2d_device_ptr: d2d_device.as_raw() as usize,
             swap_size_px: (268, 360),
             last_state: state,
-            last_layout: layout,
-            has_dwm_acrylic: false,
+            dpi_scale: 1.0,
+            look: win_compat::DwmPopupLook::default(),
         })
     }
 
@@ -1467,30 +854,23 @@ impl TrayMenuWindow {
     }
 
     pub unsafe fn hide(&mut self) {
-        POPUP_STATES.with(|cell| {
-            if let Some(st) = cell.borrow_mut().get_mut(&(self.hwnd.0 as usize)) {
-                st.visible = false;
-                st.hovered = None;
-                st.tracking_leave = false;
-            }
-        });
+        let _ = with_popup(self.hwnd, |st| st.reset(false));
         let _ = ShowWindow(self.hwnd, SW_HIDE);
     }
 
-    pub unsafe fn show_at_cursor(
+    /// Opens the menu next to a screen position: the pointer or the tray icon.
+    pub unsafe fn show_at(
         &mut self,
-        cursor_px: (i32, i32),
-        dwrite: &IDWriteFactory,
+        anchor_px: (i32, i32),
+        r: &mut D2DRenderer,
         state: TrayMenuState,
-        cover_bmp: Option<&ID2D1Bitmap1>,
     ) -> Result<(), String> {
-        let dpi = win_compat::get_dpi_for_window(self.hwnd).max(96) as f32;
-        let scale = (dpi / 96.0).clamp(1.0, 3.0);
+        // The window may still be on another monitor, so its own DPI is no guide.
+        self.dpi_scale = (win_compat::get_dpi_near(anchor_px).max(96) as f32 / 96.0).clamp(1.0, 3.0);
         let layout = compute_tray_menu_layout(&state);
-        let pw = (layout.width * scale).round().max(1.0) as u32;
-        let ph = (layout.height * scale).round().max(1.0) as u32;
+        let (pw, ph) = self.size_px(&layout);
 
-        let pt = POINT { x: cursor_px.0, y: cursor_px.1 };
+        let pt = POINT { x: anchor_px.0, y: anchor_px.1 };
         let hmon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
         let mut mi = MONITORINFO {
             cbSize: std::mem::size_of::<MONITORINFO>() as u32,
@@ -1502,10 +882,12 @@ impl TrayMenuWindow {
         } else {
             (0, 0, 1920, 1040)
         };
-        let margin = (8.0 * scale).round() as i32;
-        let (x, y) = place_tray_popup_in_work_area(cursor_px, (pw as i32, ph as i32), work, margin);
+        let margin = (8.0 * self.dpi_scale).round() as i32;
+        let (x, y) = place_tray_popup_in_work_area(anchor_px, (pw as i32, ph as i32), work, margin);
 
-        self.has_dwm_acrylic = win_compat::apply_dwm_acrylic_popup_compat(self.hwnd, state.is_light);
+        self.look = win_compat::apply_dwm_acrylic_popup_compat(self.hwnd, state.is_light, !state.solid);
+        let _ = with_popup(self.hwnd, |st| st.reset(false));
+        self.paint(r, state, layout)?;
         let _ = SetWindowPos(
             self.hwnd,
             Some(HWND_TOPMOST),
@@ -1515,106 +897,55 @@ impl TrayMenuWindow {
             ph as i32,
             SWP_NOACTIVATE,
         );
-
-        POPUP_STATES.with(|cell| {
-            if let Some(st) = cell.borrow_mut().get_mut(&(self.hwnd.0 as usize)) {
-                st.layout = layout.clone();
-                st.dpi_scale = scale;
-                st.hovered = None;
-                st.visible = true;
-            }
-        });
-        self.last_state = state;
-        self.last_layout = layout;
-        self.paint_inner(dwrite, cover_bmp, pw, ph, scale)?;
+        let _ = with_popup(self.hwnd, |st| st.reset(true));
         let _ = ShowWindow(self.hwnd, SW_SHOW);
         let _ = SetForegroundWindow(self.hwnd);
+        // Without the focus, keys arrive as Alt combinations and none of them would work.
+        let _ = SetFocus(Some(self.hwnd));
         Ok(())
     }
 
-    pub unsafe fn refresh(
-        &mut self,
-        dwrite: &IDWriteFactory,
-        state: TrayMenuState,
-        cover_bmp: Option<&ID2D1Bitmap1>,
-    ) -> Result<(), String> {
-        let light_changed = state.is_light != self.last_state.is_light;
-        let dpi = win_compat::get_dpi_for_window(self.hwnd).max(96) as f32;
-        let scale = (dpi / 96.0).clamp(1.0, 3.0);
-        let layout = compute_tray_menu_layout(&state);
-        let pw = (layout.width * scale).round().max(1.0) as u32;
-        let ph = (layout.height * scale).round().max(1.0) as u32;
-        if light_changed {
-            self.has_dwm_acrylic = win_compat::apply_dwm_acrylic_popup_compat(self.hwnd, state.is_light);
+    pub unsafe fn refresh(&mut self, r: &mut D2DRenderer, state: TrayMenuState) -> Result<(), String> {
+        if (state.is_light, state.solid) != (self.last_state.is_light, self.last_state.solid) {
+            self.look = win_compat::apply_dwm_acrylic_popup_compat(self.hwnd, state.is_light, !state.solid);
         }
-        POPUP_STATES.with(|cell| {
-            if let Some(st) = cell.borrow_mut().get_mut(&(self.hwnd.0 as usize)) {
-                st.layout = layout.clone();
-                st.dpi_scale = scale;
-            }
-        });
-        self.last_state = state;
-        self.last_layout = layout;
-        self.paint_inner(dwrite, cover_bmp, pw, ph, scale)
+        let layout = compute_tray_menu_layout(&state);
+        self.paint(r, state, layout)
     }
 
-    unsafe fn paint_inner(
+    fn size_px(&self, layout: &TrayMenuLayout) -> (u32, u32) {
+        let px = |dip: f32| (dip * self.dpi_scale).round().max(1.0) as u32;
+        (px(layout.width), px(layout.height))
+    }
+
+    unsafe fn paint(
         &mut self,
-        dwrite: &IDWriteFactory,
-        cover_bmp: Option<&ID2D1Bitmap1>,
-        pw: u32,
-        ph: u32,
-        scale: f32,
+        r: &mut D2DRenderer,
+        state: TrayMenuState,
+        layout: TrayMenuLayout,
     ) -> Result<(), String> {
+        let (pw, ph) = self.size_px(&layout);
         if self.swap_size_px != (pw, ph) {
-            self.dc.SetTarget(None::<&windows::Win32::Graphics::Direct2D::ID2D1Image>);
             self.swap_chain
                 .ResizeBuffers(2, pw, ph, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SWAP_CHAIN_FLAG(0))
                 .map_err(|e| format!("ResizeBuffers(tray popup): {e}"))?;
             self.swap_size_px = (pw, ph);
         }
-        let surface: IDXGISurface = self
-            .swap_chain
-            .GetBuffer(0)
-            .map_err(|e| format!("GetBuffer(tray popup): {e}"))?;
-        let props = D2D1_BITMAP_PROPERTIES1 {
-            pixelFormat: D2D1_PIXEL_FORMAT {
-                format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
-            },
-            dpiX: 96.0 * scale,
-            dpiY: 96.0 * scale,
-            bitmapOptions: D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
-            colorContext: ManuallyDrop::new(None),
-        };
-        let target = self
-            .dc
-            .CreateBitmapFromDxgiSurface(&surface, Some(&props))
-            .map_err(|e| format!("CreateBitmapFromDxgiSurface(tray popup): {e}"))?;
-        let hovered = POPUP_STATES.with(|cell| {
-            cell.borrow().get(&(self.hwnd.0 as usize)).and_then(|s| s.hovered)
-        });
-
-        self.dc.SetTarget(&target);
-        self.dc.SetDpi(96.0 * scale, 96.0 * scale);
-        self.dc.SetTransform(&windows_numerics::Matrix3x2::identity());
-        self.dc.BeginDraw();
-        let draw_res = render_tray_menu(
-            &self.dc,
-            dwrite,
-            &self.last_state,
-            &self.last_layout,
-            hovered,
-            cover_bmp,
-            self.has_dwm_acrylic,
-        );
-        let end_res = self.dc.EndDraw(None, None);
-        self.dc.SetTarget(None::<&windows::Win32::Graphics::Direct2D::ID2D1Image>);
-        draw_res?;
-        end_res.map_err(|e| format!("EndDraw(tray popup): {e}"))?;
-        let _ = self.swap_chain.Present(0, DXGI_PRESENT(0));
+        let scale = self.dpi_scale;
+        let (lit, pressed) = with_popup(self.hwnd, |st| {
+            st.layout = layout.clone();
+            st.dpi_scale = scale;
+            // What is under the pointer may have been switched off by the last click.
+            st.lit = st.lit.filter(|&id| layout.is_enabled(id));
+            (st.lit, st.pressed.is_some())
+        })
+        .unwrap_or((None, false));
+        let look = self.look;
+        r.paint_popup(&self.swap_chain, scale, |r| {
+            render_tray_menu(r, &state, &layout, lit, pressed, look);
+        })?;
+        self.last_state = state;
         let _ = self.dcomp_device.Commit();
-        let _ = (&self.dcomp_target, &self.dcomp_visual);
         Ok(())
     }
 }
@@ -1625,7 +956,6 @@ impl Drop for TrayMenuWindow {
             cell.borrow_mut().remove(&(self.hwnd.0 as usize));
         });
         unsafe {
-            self.dc.SetTarget(None::<&windows::Win32::Graphics::Direct2D::ID2D1Image>);
             let _ = DestroyWindow(self.hwnd);
         }
     }
@@ -1655,16 +985,16 @@ mod tests {
 
     #[test]
     fn tray_popup_layout_hit_tests_and_disables_lock_when_lyrics_off() {
-        let mut st = TrayMenuState::default();
+        let mut st = TrayMenuState { title: "Song".into(), ..Default::default() };
         let lay_off = compute_tray_menu_layout(&st);
-        assert_eq!(lay_off.hit_test(lay_off.toggle_lock_row.cx(), lay_off.toggle_lock_row.cy()), None);
-        assert_eq!(lay_off.hit_test(lay_off.like_rect.cx(), lay_off.like_rect.cy()), None);
+        assert_eq!(lay_off.hit_test(lay_off.toggle_lock_row.center_x(), lay_off.toggle_lock_row.center_y()), None);
+        assert_eq!(lay_off.hit_test(lay_off.like_rect.center_x(), lay_off.like_rect.center_y()), None);
         assert_eq!(
-            lay_off.hit_test(lay_off.toggle_lyrics_row.cx(), lay_off.toggle_lyrics_row.cy()),
+            lay_off.hit_test(lay_off.toggle_lyrics_row.center_x(), lay_off.toggle_lyrics_row.center_y()),
             Some(TrayMenuItemId::ToggleDesktopLyrics)
         );
         assert_eq!(
-            lay_off.hit_test(lay_off.play_rect.cx(), lay_off.play_rect.cy()),
+            lay_off.hit_test(lay_off.play_rect.center_x(), lay_off.play_rect.center_y()),
             Some(TrayMenuItemId::PlayPause)
         );
 
@@ -1672,209 +1002,71 @@ mod tests {
         st.can_like = true;
         let lay_on = compute_tray_menu_layout(&st);
         assert_eq!(
-            lay_on.hit_test(lay_on.toggle_lock_row.cx(), lay_on.toggle_lock_row.cy()),
+            lay_on.hit_test(lay_on.toggle_lock_row.center_x(), lay_on.toggle_lock_row.center_y()),
             Some(TrayMenuItemId::ToggleDesktopLyricsLock)
         );
         assert_eq!(
-            lay_on.hit_test(lay_on.like_rect.cx(), lay_on.like_rect.cy()),
+            lay_on.hit_test(lay_on.like_rect.center_x(), lay_on.like_rect.center_y()),
             Some(TrayMenuItemId::LikeTrack)
         );
     }
 
     #[test]
-    fn tray_menu_offscreen_png_proofs() {
-        let Ok(dir) = std::env::var("AM_LIGHT_PROOF_DIR") else {
-            return;
-        };
-        let proof_dir = std::path::PathBuf::from(dir);
-        let _ = std::fs::create_dir_all(&proof_dir);
+    fn nothing_playing_leaves_no_playback_button_to_press() {
+        let lay = compute_tray_menu_layout(&TrayMenuState::default());
+        for rect in [lay.song_row, lay.prev_rect, lay.play_rect, lay.next_rect] {
+            assert_eq!(lay.hit_test(rect.center_x(), rect.center_y()), None);
+        }
+    }
 
-        unsafe {
-            use windows::Win32::Graphics::Direct2D::{
-                D2D1CreateFactory, ID2D1Device, ID2D1Factory1, D2D1_FACTORY_TYPE_SINGLE_THREADED,
-            };
-            use windows::Win32::Graphics::Direct3D::{
-                D3D_DRIVER_TYPE_WARP, D3D_FEATURE_LEVEL_11_0,
-            };
-            use windows::Win32::Graphics::Direct3D11::{
-                D3D11CreateDevice, D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_SDK_VERSION,
-            };
-            use windows::Win32::Graphics::DirectWrite::{
-                DWriteCreateFactory, DWRITE_FACTORY_TYPE_SHARED,
-            };
-            use windows::Win32::Graphics::Imaging::{
-                GUID_ContainerFormatPng, GUID_WICPixelFormat32bppBGRA, IWICImagingFactory,
-                CLSID_WICImagingFactory,
-            };
-            use windows::Win32::System::Com::{
-                CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED,
-            };
+    #[test]
+    fn arrow_keys_walk_the_rows_and_skip_what_is_off() {
+        use TrayMenuItemId::*;
+        let idle = compute_tray_menu_layout(&TrayMenuState::default());
+        assert_eq!(idle.key_target(None, VK_DOWN.0), Some(OpenApp));
+        assert_eq!(idle.key_target(None, VK_UP.0), Some(ExitApp));
+        assert_eq!(idle.key_target(Some(OpenApp), VK_DOWN.0), Some(ToggleDesktopLyrics));
+        assert_eq!(idle.key_target(Some(ToggleDesktopLyrics), VK_DOWN.0), Some(ToggleMinimalMode));
+        assert_eq!(idle.key_target(Some(ToggleDesktopLyrics), VK_UP.0), Some(OpenApp));
+        assert_eq!(idle.key_target(Some(ExitApp), VK_DOWN.0), Some(OpenApp));
+        assert_eq!(idle.key_target(Some(OpenSettings), VK_HOME.0), Some(OpenApp));
+        assert_eq!(idle.key_target(Some(OpenApp), VK_END.0), Some(ExitApp));
+        assert_eq!(idle.key_target(Some(OpenApp), VK_RIGHT.0), None);
 
-            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-            let mut dev = None;
-            D3D11CreateDevice(
-                None,
-                D3D_DRIVER_TYPE_WARP,
-                windows::Win32::Foundation::HMODULE::default(),
-                D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-                Some(&[D3D_FEATURE_LEVEL_11_0]),
-                D3D11_SDK_VERSION,
-                Some(&mut dev),
-                None,
-                None,
-            )
-            .expect("WARP D3D11CreateDevice");
-            let dev = dev.unwrap();
-            let dxgi: IDXGIDevice = dev.cast().unwrap();
-            let factory: ID2D1Factory1 =
-                D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None).unwrap();
-            let d2d_dev: ID2D1Device = factory.CreateDevice(&dxgi).unwrap();
-            let dc = d2d_dev
-                .CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)
-                .unwrap();
-            let dwrite: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED).unwrap();
-            let wic: IWICImagingFactory =
-                CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).unwrap();
+        let playing = compute_tray_menu_layout(&TrayMenuState {
+            title: "Song".into(),
+            can_like: true,
+            ..Default::default()
+        });
+        assert_eq!(playing.key_target(Some(OpenApp), VK_DOWN.0), Some(NowPlaying));
+        assert_eq!(playing.key_target(Some(NowPlaying), VK_RIGHT.0), Some(LikeTrack));
+        assert_eq!(playing.key_target(Some(LikeTrack), VK_DOWN.0), Some(PlayPause));
+        assert_eq!(playing.key_target(Some(PlayPause), VK_LEFT.0), Some(PrevTrack));
+        assert_eq!(playing.key_target(Some(PrevTrack), VK_LEFT.0), None);
+        assert_eq!(playing.key_target(Some(PlayPause), VK_RIGHT.0), Some(NextTrack));
+        assert_eq!(playing.key_target(Some(NextTrack), VK_UP.0), Some(NowPlaying));
+    }
 
-            // Build a 64x64 colorful synthetic album cover bitmap
-            let mut cov_px = vec![0u8; 64 * 64 * 4];
-            for y in 0..64u32 {
-                for x in 0..64u32 {
-                    let i = ((y * 64 + x) * 4) as usize;
-                    cov_px[i] = (40 + x * 3).min(255) as u8;
-                    cov_px[i + 1] = (120 + y * 2).min(255) as u8;
-                    cov_px[i + 2] = (190u32.saturating_sub(x)).min(255) as u8;
-                    cov_px[i + 3] = 255;
-                }
-            }
-            let cov_props = D2D1_BITMAP_PROPERTIES1 {
-                pixelFormat: D2D1_PIXEL_FORMAT {
-                    format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                    alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
-                },
-                dpiX: 96.0,
-                dpiY: 96.0,
-                bitmapOptions: D2D1_BITMAP_OPTIONS_NONE_ZERO(),
-                colorContext: ManuallyDrop::new(None),
-            };
-            let cov_bmp = dc
-                .CreateBitmap(
-                    windows::Win32::Graphics::Direct2D::Common::D2D_SIZE_U { width: 64, height: 64 },
-                    Some(cov_px.as_ptr() as *const _),
-                    64 * 4,
-                    &cov_props,
-                )
-                .unwrap();
-
-            for (name, is_light) in [
-                ("04_tray_menu_dark.png", false),
-                ("05_tray_menu_light.png", true),
-            ] {
-                let state = TrayMenuState {
-                    title: "虞美人 (0.8x降调版)".to_string(),
-                    artist: "平生不晚".to_string(),
-                    artwork_key: Some("mock".to_string()),
-                    is_playing: false,
-                    is_liked: true,
-                    can_like: true,
-                    desktop_lyrics_enabled: true,
-                    desktop_lyrics_locked: false,
-                    minimal_mode: false,
-                    is_light,
-                    accent: Color::rgb(250, 45, 72),
-                };
-                let layout = compute_tray_menu_layout(&state);
-                let pw = (layout.width * 2.0).round() as u32;
-                let ph = (layout.height * 2.0).round() as u32;
-                let tgt_props = D2D1_BITMAP_PROPERTIES1 {
-                    pixelFormat: D2D1_PIXEL_FORMAT {
-                        format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                        alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
-                    },
-                    dpiX: 192.0,
-                    dpiY: 192.0,
-                    bitmapOptions: D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
-                    colorContext: ManuallyDrop::new(None),
-                };
-                let tgt = dc
-                    .CreateBitmap(
-                        windows::Win32::Graphics::Direct2D::Common::D2D_SIZE_U { width: pw, height: ph },
-                        None,
-                        0,
-                        &tgt_props,
-                    )
-                    .unwrap();
-                let read_props = D2D1_BITMAP_PROPERTIES1 {
-                    pixelFormat: D2D1_PIXEL_FORMAT {
-                        format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                        alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
-                    },
-                    dpiX: 96.0,
-                    dpiY: 96.0,
-                    bitmapOptions: windows::Win32::Graphics::Direct2D::D2D1_BITMAP_OPTIONS_CPU_READ
-                        | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
-                    colorContext: ManuallyDrop::new(None),
-                };
-                let read_bmp = dc
-                    .CreateBitmap(
-                        windows::Win32::Graphics::Direct2D::Common::D2D_SIZE_U { width: pw, height: ph },
-                        None,
-                        0,
-                        &read_props,
-                    )
-                    .unwrap();
-
-                dc.SetTarget(&tgt);
-                dc.SetDpi(192.0, 192.0);
-                dc.BeginDraw();
-                render_tray_menu(
-                    &dc,
-                    &dwrite,
-                    &state,
-                    &layout,
-                    Some(TrayMenuItemId::OpenApp),
-                    Some(&cov_bmp),
-                    false,
-                )
-                .unwrap();
-                dc.EndDraw(None, None).unwrap();
-                dc.SetTarget(None::<&windows::Win32::Graphics::Direct2D::ID2D1Image>);
-                read_bmp.CopyFromBitmap(None, &tgt, None).unwrap();
-                let mapped = read_bmp
-                    .Map(windows::Win32::Graphics::Direct2D::D2D1_MAP_OPTIONS_READ)
-                    .unwrap();
-                let mut raw = vec![0u8; (pw * ph * 4) as usize];
-                for y in 0..ph as usize {
-                    std::ptr::copy_nonoverlapping(
-                        mapped.bits.add(y * mapped.pitch as usize),
-                        raw.as_mut_ptr().add(y * pw as usize * 4),
-                        pw as usize * 4,
-                    );
-                }
-                read_bmp.Unmap().unwrap();
-
-                let out_path = proof_dir.join(name);
-                let stream = wic.CreateStream().unwrap();
-                let wpath: Vec<u16> = out_path.to_string_lossy().encode_utf16().chain([0]).collect();
-                stream.InitializeFromFilename(windows::core::PCWSTR(wpath.as_ptr()), 0x40000000).unwrap();
-                let enc = wic.CreateEncoder(&GUID_ContainerFormatPng, std::ptr::null()).unwrap();
-                enc.Initialize(&stream, windows::Win32::Graphics::Imaging::WICBitmapEncoderNoCache).unwrap();
-                let mut frame = None;
-                enc.CreateNewFrame(&mut frame, std::ptr::null_mut()).unwrap();
-                let frame = frame.unwrap();
-                frame.Initialize(None).unwrap();
-                frame.SetSize(pw, ph).unwrap();
-                let mut fmt = GUID_WICPixelFormat32bppBGRA;
-                frame.SetPixelFormat(&mut fmt).unwrap();
-                frame.WritePixels(ph, pw * 4, &raw).unwrap();
-                frame.Commit().unwrap();
-                enc.Commit().unwrap();
+    #[test]
+    fn every_text_of_the_menu_is_translated() {
+        use crate::i18n::{ui_label_for, ResolvedLang};
+        let rows = KEY_ROWS.iter().flat_map(|row| row.iter()).map(|id| id.label());
+        let states = ["已开启", "已关闭", "已锁定", "未锁定"];
+        for text in rows.chain(states).filter(|t| !t.is_empty()) {
+            for lang in [ResolvedLang::En, ResolvedLang::Ko] {
+                let shown = ui_label_for(text, lang);
+                let han = shown.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c));
+                assert!(!han, "{text} is shown as {shown}");
             }
         }
     }
 
-    #[allow(non_snake_case)]
-    fn D2D1_BITMAP_OPTIONS_NONE_ZERO() -> windows::Win32::Graphics::Direct2D::D2D1_BITMAP_OPTIONS {
-        windows::Win32::Graphics::Direct2D::D2D1_BITMAP_OPTIONS_NONE
+    #[test]
+    fn every_item_can_be_reached_with_the_keyboard() {
+        let lay = compute_tray_menu_layout(&TrayMenuState::default());
+        for hit in &lay.hits {
+            assert!(KEY_ROWS.iter().any(|row| row.contains(&hit.id)), "{:?}", hit.id);
+            assert_eq!(TrayMenuItemId::from_cmd_id(hit.id.to_cmd_id()), Some(hit.id));
+        }
     }
 }

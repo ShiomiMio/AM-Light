@@ -1060,6 +1060,7 @@ pub struct AppUi {
     pub confirm_prompt: Option<ConfirmPrompt>,
     pub close_prompt_remember: bool,
     last_tray_tooltip_title: String,
+    last_tray_tooltip_artist: String,
     // Floating Audio Output Device Popover (`跟随系统默认` + WASAPI render endpoints)
     pub show_output_device_popover: bool,
     pub output_device_popover_anchor: RectF,

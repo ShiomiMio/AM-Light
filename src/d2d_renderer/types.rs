@@ -1534,6 +1534,13 @@ pub enum SfIcon {
     BiliTv,
     /// Circled "i" (About).
     Info,
+    /// Like button of the tray menu.
+    Heart,
+    HeartFilled,
+    Lock,
+    LockOpen,
+    /// Quit.
+    Power,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

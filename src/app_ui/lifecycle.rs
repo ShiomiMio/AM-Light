@@ -886,6 +886,7 @@ impl AppUi {
             confirm_prompt: None,
             close_prompt_remember: true,
             last_tray_tooltip_title: String::new(),
+            last_tray_tooltip_artist: String::new(),
             show_output_device_popover: false,
             output_device_popover_anchor: RectF::default(),
             output_device_popover_rect: RectF::default(),
