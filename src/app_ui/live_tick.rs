@@ -61,7 +61,7 @@ impl MiniProgress {
                 r.draw_mono_text_volatile(
                     &label,
                     rect,
-                    9.5,
+                    10.0,
                     500,
                     Theme::text_secondary(),
                     align,

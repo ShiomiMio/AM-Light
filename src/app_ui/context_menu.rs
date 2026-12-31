@@ -6,6 +6,7 @@ const DL_LOCKED_HINT: &str = "已锁定（鼠标穿透）";
 const MENU_MARK_W: f32 = 20.0;
 /// Minus, value and plus of the row for the lyrics offset.
 const STEPPER_W: f32 = 128.0;
+const BACK_HISTORY_ROWS: usize = 10;
 const FOOTER_MENU_PAD: f32 = 8.0;
 const FOOTER_MENU_ROW_H: f32 = 30.0;
 const FOOTER_MENU_MIN_ROW_H: f32 = 26.0;
@@ -748,7 +749,7 @@ impl AppUi {
                 lbl,
                 pr.inset(2.0, 0.0),
                 10.8,
-                if active || phov_t > 0.5 { 600 } else { 500 },
+                if active { 600 } else { 500 },
                 if active && code != 0 {
                     Theme::on_accent(sleep_accent)
                 } else {
@@ -1330,7 +1331,6 @@ impl AppUi {
         if open_t <= 0.012 {
             return;
         }
-        let ios_blue = Color::rgb(10, 132, 255);
         let pop_w = 376.0f32.min((win_rect.w - 32.0).max(260.0));
         let follow_h = 52.0f32;
         let div_h = 9.0f32;
@@ -1499,29 +1499,23 @@ impl AppUi {
             let hov = follow_hit.h > 1.0 && follow_hit.contains(self.mouse_pos.0, self.mouse_pos.1);
             let hov_t = self.eval_hover_alpha(
                 fnv1a_hover_key("out_dev", "follow_sys"),
-                !follow_active && hov,
+                hov,
             );
-            if follow_active {
-                r.fill_rounded_rect(follow_row, 10.0, ios_blue.with_alpha(0.16));
-            } else if hov_t > 0.005 {
+            if hov_t > 0.005 {
                 let rh = Theme::row_hover();
                 r.fill_rounded_rect(follow_row, 10.0, rh.with_alpha(rh.a * hov_t));
             }
             r.draw_icon(
                 SfIcon::Speaker,
-                RectF::new(follow_row.x + 13.0, follow_row.center_y() - 9.0, 18.0, 18.0),
-                if follow_active { ios_blue } else { Theme::text_secondary() },
+                RectF::new(follow_row.x + 32.0, follow_row.center_y() - 9.0, 18.0, 18.0),
+                Theme::text_primary().with_alpha(0.86),
             );
             r.draw_text(
                 "跟随系统默认",
-                RectF::new(follow_row.x + 42.0, follow_row.y + 6.0, follow_row.w - 72.0, 18.0),
-                13.4,
-                600,
-                if follow_active {
-                    ios_blue
-                } else {
-                    Theme::text_primary()
-                },
+                RectF::new(follow_row.x + 60.0, follow_row.y + 6.0, follow_row.w - 70.0, 18.0),
+                13.0,
+                500,
+                Theme::text_primary(),
                 TextAlign::Left,
                 true,
                 false,
@@ -1531,7 +1525,7 @@ impl AppUi {
                 .unwrap_or("使用 Windows 默认设备");
             r.draw_text(
                 sub_txt,
-                RectF::new(follow_row.x + 42.0, follow_row.y + 25.0, follow_row.w - 72.0, 16.0),
+                RectF::new(follow_row.x + 60.0, follow_row.y + 25.0, follow_row.w - 70.0, 16.0),
                 11.4,
                 400,
                 Theme::text_secondary(),
@@ -1540,11 +1534,7 @@ impl AppUi {
                 false,
             );
             if follow_active {
-                r.draw_icon(
-                    SfIcon::Check,
-                    RectF::new(follow_row.right() - 26.0, follow_row.center_y() - 7.0, 14.0, 14.0),
-                    ios_blue,
-                );
+                r.draw_menu_mark(follow_row, Theme::text_primary());
             }
             if follow_hit.h > 2.0 {
                 self.hit_regions.push(HitRegion {
@@ -1603,29 +1593,23 @@ impl AppUi {
                 let hov = hit_r.h > 1.0 && hit_r.contains(self.mouse_pos.0, self.mouse_pos.1);
                 let hov_t = self.eval_hover_alpha(
                     fnv1a_hover_key("out_dev", &dev_id) ^ (idx as u64),
-                    !is_selected && hov,
+                    hov,
                 );
-                if is_selected {
-                    r.fill_rounded_rect(row, 10.0, ios_blue.with_alpha(0.16));
-                } else if hov_t > 0.005 {
+                if hov_t > 0.005 {
                     let rh = Theme::row_hover();
                     r.fill_rounded_rect(row, 10.0, rh.with_alpha(rh.a * hov_t));
                 }
                 r.draw_icon(
                     output_device_icon(&dev_name),
-                    RectF::new(row.x + 13.0, row.center_y() - 9.0, 18.0, 18.0),
-                    if is_selected { ios_blue } else { Theme::text_secondary() },
+                    RectF::new(row.x + 32.0, row.center_y() - 9.0, 18.0, 18.0),
+                    Theme::text_primary().with_alpha(0.86),
                 );
                 r.draw_text_raw(
                     &dev_name,
-                    RectF::new(row.x + 42.0, row.y + 5.0, row.w - 72.0, 18.0),
+                    RectF::new(row.x + 60.0, row.y + 5.0, row.w - 70.0, 18.0),
                     13.0,
-                    if is_selected { 600 } else { 400 },
-                    if is_selected {
-                        ios_blue
-                    } else {
-                        Theme::text_primary()
-                    },
+                    500,
+                    Theme::text_primary(),
                     TextAlign::Left,
                     true,
                     false,
@@ -1634,11 +1618,11 @@ impl AppUi {
                 let spec_w = if dev_is_default {
                     (row.w - 138.0).max(96.0)
                 } else {
-                    row.w - 72.0
+                    row.w - 70.0
                 };
                 r.draw_mono_text(
                     &spec_txt,
-                    RectF::new(row.x + 42.0, row.y + 24.0, spec_w, 16.0),
+                    RectF::new(row.x + 60.0, row.y + 24.0, spec_w, 16.0),
                     11.2,
                     400,
                     Theme::text_secondary(),
@@ -1647,7 +1631,7 @@ impl AppUi {
                 );
                 if dev_is_default {
                     let badge_w = 56.0;
-                    let badge_r = RectF::new(row.right() - 32.0 - badge_w, row.y + 23.0, badge_w, 17.0);
+                    let badge_r = RectF::new(row.right() - 12.0 - badge_w, row.y + 23.0, badge_w, 17.0);
                     r.fill_rounded_rect(badge_r, 8.5, Theme::control_fill());
                     r.draw_text(
                         "系统默认",
@@ -1661,11 +1645,7 @@ impl AppUi {
                     );
                 }
                 if is_selected {
-                    r.draw_icon(
-                        SfIcon::Check,
-                        RectF::new(row.right() - 26.0, row.center_y() - 7.0, 14.0, 14.0),
-                        ios_blue,
-                    );
+                    r.draw_menu_mark(row, Theme::text_primary());
                 }
                 if hit_r.h > 2.0 {
                     self.hit_regions.push(HitRegion {
@@ -1996,6 +1976,28 @@ impl AppUi {
         }
     }
 
+    /// Whether the open page is that of the artist or album `name`: a menu does not lead to where
+    /// you are.
+    pub(in crate::app_ui) fn is_page_of(&self, is_kind: impl Fn(&str) -> bool, name: &str) -> bool {
+        let PageRoute::ContainerDetail { kind, id, .. } = &self.route else {
+            return false;
+        };
+        is_kind(kind)
+            && self
+                .detail_data
+                .as_ref()
+                .is_some_and(|d| d.id == *id && d.title.trim().eq_ignore_ascii_case(name.trim()))
+    }
+
+    /// A playlist of one's own is deleted, not merely taken out of the library.
+    fn remove_container_label(&self, kind: &str, id: &str) -> &'static str {
+        if kind == "ne-playlist" && self.is_owned_netease_playlist(id) {
+            "删除播放列表"
+        } else {
+            "从资料库移除"
+        }
+    }
+
     pub(in crate::app_ui) fn draw_context_menu(&mut self, r: &mut D2DRenderer, win_rect: RectF) {
         let is_closing = self.context_menu.is_none();
         let Some(mut cm) = (if is_closing {
@@ -2022,7 +2024,8 @@ impl AppUi {
             // Opened from the keyboard, it starts on its first row.
             self.menu_nav.hot = self.key_focus.visible.then_some((false, 0));
         }
-        self.menu_nav.rows.clear();
+        // While it fades out the keyboard may already belong to another menu.
+        let others = std::mem::take(&mut self.menu_nav.rows);
 
         // Context menus invoked from Lyrics Overlay stay Dark Mode to match the dark artwork backdrop.
         let prev_r_light = r.is_light_mode();
@@ -2042,7 +2045,6 @@ impl AppUi {
                 icon: SfIcon,
                 label: String,
                 action: Option<UiAction>,
-                accent: bool,
                 toggle_state: Option<bool>,
                 disabled: bool,
             },
@@ -2059,7 +2061,7 @@ impl AppUi {
                     action: UiAction::LocalPlaylist(LocalPlaylistAction::Rename(id.to_string())),
                 },
                 CtxMenuItem::Action {
-                    label: "删除播放列表…".to_string(),
+                    label: "删除播放列表".to_string(),
                     action: UiAction::LocalPlaylist(LocalPlaylistAction::Delete(id.to_string())),
                 },
             ]
@@ -2217,6 +2219,12 @@ impl AppUi {
                             action: UiAction::PlayNextTrack(tr.clone()),
                         });
                     }
+                    if self.can_play_last(tr) {
+                        items.push(CtxMenuItem::Action {
+                            label: "最后播放".to_string(),
+                            action: UiAction::PlayLastTrack(tr.clone()),
+                        });
+                    }
                     if self.is_track_downloadable(tr) {
                         items.push(CtxMenuItem::Action {
                             label: "下载歌曲".to_string(),
@@ -2342,8 +2350,20 @@ impl AppUi {
                         }
                     }
                 }
-                let parsed_artists =
+                // The queue may have moved on since the menu was opened.
+                let queue_row = cm.queue_row.filter(|&row| {
+                    self.queue_row_editable(row, self.cached_queue_upcoming_at)
+                        && self.cached_queue_tracks.get(row).is_some_and(|t| t.id == tr.id)
+                });
+                if let Some(row) = queue_row {
+                    items.push(CtxMenuItem::Action {
+                        label: "从待播清单中移除".to_string(),
+                        action: UiAction::RemoveQueueIndex(row),
+                    });
+                }
+                let mut parsed_artists =
                     backends::split_artist_names(&tr.artist_name, Some(&tr.name));
+                parsed_artists.retain(|name| !self.is_page_of(is_artist_media_kind, name));
                 if parsed_artists.len() == 1 {
                     let a = parsed_artists[0].clone();
                     items.push(CtxMenuItem::Action {
@@ -2358,7 +2378,9 @@ impl AppUi {
                         action: UiAction::ToggleContextArtistSubmenu,
                     });
                 }
-                if !tr.album_name.trim().is_empty() {
+                if !tr.album_name.trim().is_empty()
+                    && !self.is_page_of(|kind| kind.contains("album"), &tr.album_name)
+                {
                     items.push(CtxMenuItem::Action {
                         label: format!("前往专辑 · {}", tr.album_name),
                         action: UiAction::GoToAlbumByName {
@@ -2482,20 +2504,22 @@ impl AppUi {
                         action: UiAction::OpenPlaylistTransferModal,
                     });
                     items.push(CtxMenuItem::Action {
-                        label: "导出播放列表…".to_string(),
+                        label: if is_album { "导出曲目列表…" } else { "导出播放列表…" }.to_string(),
                         action: UiAction::ExportCurrentDetailJson,
                     });
                 }
                 if is_virtual_pl {
                     items.push(CtxMenuItem::Action {
                         label: "删除播放列表".to_string(),
-                        action: UiAction::DeleteVirtualPlaylist(id.clone()),
+                        action: UiAction::AskBefore(Box::new(UiAction::DeleteVirtualPlaylist(
+                            id.clone(),
+                        ))),
                     });
                 } else if local_media::is_user_playlist_id(id) {
                     items.extend(local_playlist_menu_items(id));
                 } else if self.can_remove_container_from_library(kind, id) {
                     items.push(CtxMenuItem::Action {
-                        label: "从资料库移除".to_string(),
+                        label: self.remove_container_label(kind, id).to_string(),
                         action: UiAction::AskBefore(Box::new(UiAction::RemoveContainerFromLibrary {
                             kind: kind.clone(),
                             id: id.clone(),
@@ -2600,7 +2624,7 @@ impl AppUi {
                 }
                 if self.can_remove_container_from_library(&card.kind, &card.id) {
                     items.push(CtxMenuItem::Action {
-                        label: "从资料库移除".to_string(),
+                        label: self.remove_container_label(&card.kind, &card.id).to_string(),
                         action: UiAction::AskBefore(Box::new(UiAction::RemoveContainerFromLibrary {
                             kind: card.kind.clone(),
                             id: card.id.clone(),
@@ -2629,7 +2653,9 @@ impl AppUi {
                 if is_virtual_pl {
                     items.push(CtxMenuItem::Action {
                         label: "删除播放列表".to_string(),
-                        action: UiAction::DeleteVirtualPlaylist(card.id.clone()),
+                        action: UiAction::AskBefore(Box::new(UiAction::DeleteVirtualPlaylist(
+                            card.id.clone(),
+                        ))),
                     });
                 }
                 if local_media::is_user_playlist_id(&card.id) {
@@ -2652,6 +2678,16 @@ impl AppUi {
                     playlist_track_opt = Some(np_tr);
                 }
                 let has_track = !self.smtc.title.trim().is_empty();
+                if let Some(line) = cm.lyrics_line.clone() {
+                    items.push(CtxMenuItem::IconAction {
+                        icon: SfIcon::Copy,
+                        label: "复制这句歌词".to_string(),
+                        action: Some(UiAction::CopyLyrics(line)),
+                        toggle_state: None,
+                        disabled: false,
+                    });
+                    items.push(CtxMenuItem::Divider);
+                }
                 let mut had_track_rows = false;
                 if !self.smtc.album.trim().is_empty() {
                     items.push(CtxMenuItem::IconAction {
@@ -2661,7 +2697,6 @@ impl AppUi {
                             album_name: self.smtc.album.clone(),
                             artist_name: self.smtc.artist.clone(),
                         }),
-                        accent: false,
                         toggle_state: None,
                         disabled: false,
                     });
@@ -2677,7 +2712,6 @@ impl AppUi {
                         icon: SfIcon::Folder,
                         label: "在资源管理器中显示".to_string(),
                         action: Some(UiAction::RevealLocalTrackInExplorer(aid)),
-                        accent: false,
                         toggle_state: None,
                         disabled: false,
                     });
@@ -2703,8 +2737,7 @@ impl AppUi {
                             icon: SfIcon::Refresh,
                             label: "重新匹配封面".to_string(),
                             action: Some(UiAction::RematchLocalTrackCover(rem_tr)),
-                            accent: false,
-                            toggle_state: None,
+                                toggle_state: None,
                             disabled: false,
                         });
                         had_track_rows = true;
@@ -2724,21 +2757,6 @@ impl AppUi {
                         icon: SfIcon::PlaylistNote,
                         label: "添加到…".to_string(),
                         action: Some(UiAction::ToggleContextPlaylistSubmenu),
-                        accent: false,
-                        toggle_state: None,
-                        disabled: false,
-                    });
-                    had_track_rows = true;
-                }
-                if let Some(aid) = np_remove_lib_aid {
-                    items.push(CtxMenuItem::IconAction {
-                        icon: SfIcon::Trash,
-                        label: "从资料库移除".to_string(),
-                        action: Some(UiAction::RemoveSongFromLibrary {
-                            id: aid,
-                            title: self.smtc.title.clone(),
-                        }),
-                        accent: true,
                         toggle_state: None,
                         disabled: false,
                     });
@@ -2753,7 +2771,6 @@ impl AppUi {
                     icon: SfIcon::LyricsBubble,
                     label: "歌词".to_string(),
                     action: Some(UiAction::ToggleContextLyricsSubmenu),
-                    accent: false,
                     toggle_state: None,
                     disabled: false,
                 });
@@ -2834,7 +2851,6 @@ impl AppUi {
                     icon: SfIcon::ExpandWindow,
                     label: "左侧放大显示".to_string(),
                     action: Some(UiAction::ToggleLyricsLeftEnlarged),
-                    accent: false,
                     toggle_state: Some(self.settings.lyrics_left_enlarged),
                     disabled: false,
                 });
@@ -2843,7 +2859,6 @@ impl AppUi {
                         icon: SfIcon::Speaker,
                         label: "WASAPI 独占输出".to_string(),
                         action: Some(UiAction::ToggleAmExclusiveMode),
-                        accent: false,
                         toggle_state: Some(self.settings.am_exclusive_enabled),
                         disabled: false,
                     });
@@ -2861,7 +2876,6 @@ impl AppUi {
                         icon: SfIcon::Speaker,
                         label: "无损直通".to_string(),
                         action: Some(UiAction::ToggleLocalBitPerfect),
-                        accent: false,
                         toggle_state: Some(self.settings.local_bitperfect_enabled),
                         disabled: false,
                     });
@@ -2879,7 +2893,6 @@ impl AppUi {
                     icon: SfIcon::SparklesOutline,
                     label: crate::i18n::ui_label("显示").into_owned(),
                     action: Some(UiAction::ToggleContextDisplaySubmenu),
-                    accent: false,
                     toggle_state: None,
                     disabled: false,
                 });
@@ -2974,8 +2987,8 @@ impl AppUi {
                         "进入全屏".to_string()
                     },
                     action: UiAction::ToggleFullscreen,
-                    selected: self.is_window_fullscreen,
-                    toggle_state: Some(self.is_window_fullscreen),
+                    selected: false,
+                    toggle_state: None,
                     disabled: false,
                     chevron: None,
                 });
@@ -3008,12 +3021,24 @@ impl AppUi {
                 items.push(CtxMenuItem::Divider);
                 items.push(CtxMenuItem::IconAction {
                     icon: SfIcon::Gear,
-                    label: "设置".to_string(),
+                    label: "打开设置".to_string(),
                     action: Some(UiAction::Navigate(PageRoute::Settings)),
-                    accent: false,
                     toggle_state: None,
                     disabled: false,
                 });
+                if let Some(aid) = np_remove_lib_aid {
+                    items.push(CtxMenuItem::Divider);
+                    items.push(CtxMenuItem::IconAction {
+                        icon: SfIcon::Trash,
+                        label: "从资料库移除".to_string(),
+                        action: Some(UiAction::RemoveSongFromLibrary {
+                            id: aid,
+                            title: self.smtc.title.clone(),
+                        }),
+                        toggle_state: None,
+                        disabled: false,
+                    });
+                }
             }
             ContextMenuTarget::LyricsTranslate => {
                 // As in Apple Music, what this song does not have is greyed out.
@@ -3024,7 +3049,6 @@ impl AppUi {
                     icon: SfIcon::Translate,
                     label: "显示翻译".to_string(),
                     action: Some(UiAction::ToggleLyricsShowTranslation),
-                    accent: false,
                     toggle_state: Some(self.lyrics_view.effective_show_translation()),
                     disabled: !has_translation,
                 });
@@ -3032,7 +3056,6 @@ impl AppUi {
                     icon: SfIcon::Phonetic,
                     label: "显示发音".to_string(),
                     action: Some(UiAction::ToggleLyricsShowRomaji),
-                    accent: false,
                     toggle_state: Some(self.settings.lyrics_show_romaji),
                     disabled: !has_pronunciation,
                 });
@@ -3042,7 +3065,6 @@ impl AppUi {
                         icon: SfIcon::Ruby,
                         label: "显示假名".to_string(),
                         action: Some(UiAction::ToggleLyricsShowFurigana),
-                        accent: false,
                         toggle_state: Some(self.settings.lyrics_show_furigana),
                         disabled: false,
                     });
@@ -3050,14 +3072,47 @@ impl AppUi {
                 items.push(CtxMenuItem::Divider);
                 items.push(CtxMenuItem::IconAction {
                     icon: SfIcon::Gear,
-                    label: "前往设置".to_string(),
+                    label: "歌词设置…".to_string(),
                     action: Some(UiAction::OpenSettingsSubpage(
                         settings_nav::SettingsSectionId::Lyrics,
                     )),
-                    accent: false,
                     toggle_state: None,
                     disabled: false,
                 });
+            }
+            ContextMenuTarget::LibrarySort => {
+                let page = self.library_page().unwrap_or(LibraryPage::Songs);
+                let now = self.library_sort(page);
+                let fields: &[DetailSortField] = match page {
+                    LibraryPage::Songs => &[
+                        DetailSortField::Title,
+                        DetailSortField::Artist,
+                        DetailSortField::Album,
+                        DetailSortField::Duration,
+                        DetailSortField::Default,
+                    ],
+                    _ => &[DetailSortField::Title, DetailSortField::Artist, DetailSortField::Default],
+                };
+                for &field in fields {
+                    items.push(CtxMenuItem::Action {
+                        label: sort_field_label(field).to_string(),
+                        action: UiAction::SetLibrarySort(DetailSortMode { field, ..now }),
+                    });
+                }
+                items.push(CtxMenuItem::Divider);
+                for (label, descending) in [("升序", false), ("降序", true)] {
+                    items.push(CtxMenuItem::Action {
+                        label: label.to_string(),
+                        action: UiAction::SetLibrarySort(DetailSortMode { descending, ..now }),
+                    });
+                }
+                if page == LibraryPage::Albums {
+                    items.push(CtxMenuItem::Divider);
+                    items.push(CtxMenuItem::Action {
+                        label: "封面浏览".to_string(),
+                        action: UiAction::ToggleAlbumsCoverFlow,
+                    });
+                }
             }
             ContextMenuTarget::MinimalNowPlaying => {
                 items.push(CtxMenuItem::Action {
@@ -3077,6 +3132,14 @@ impl AppUi {
                     label: "退出极简模式".to_string(),
                     action: UiAction::ToggleMinimalMode,
                 });
+            }
+            ContextMenuTarget::BackHistory => {
+                items.extend(self.nav_history.iter().rev().take(BACK_HISTORY_ROWS).enumerate().map(
+                    |(i, page)| CtxMenuItem::Action {
+                        label: self.minimal_route_title(&page.route),
+                        action: UiAction::NavigateBackBy(i + 1),
+                    },
+                ));
             }
         }
 
@@ -3127,7 +3190,10 @@ impl AppUi {
                         "is_playing": self.smtc.status == "Playing",
                     }),
                 )),
-                ContextMenuTarget::LyricsTranslate | ContextMenuTarget::MinimalNowPlaying => None,
+                ContextMenuTarget::LyricsTranslate
+                | ContextMenuTarget::MinimalNowPlaying
+                | ContextMenuTarget::LibrarySort
+                | ContextMenuTarget::BackHistory => None,
             };
             if let Some((target, payload)) = plugin_ctx {
                 let plugin_items = crate::plugins::bridge::cached_menu_items(target);
@@ -3150,7 +3216,13 @@ impl AppUi {
         }
 
         // Song, album and playlist menus: one order for all of them, what deletes comes last.
-        if !is_now_playing && !matches!(cm.target, ContextMenuTarget::MinimalNowPlaying) {
+        let sort_menu = matches!(cm.target, ContextMenuTarget::LibrarySort);
+        let fixed_order = sort_menu
+            || matches!(
+                cm.target,
+                ContextMenuTarget::MinimalNowPlaying | ContextMenuTarget::BackHistory
+            );
+        if !is_now_playing && !fixed_order {
             let mut grouped: Vec<(u8, CtxMenuItem)> = items
                 .drain(..)
                 .filter_map(|item| match &item {
@@ -3263,6 +3335,8 @@ impl AppUi {
             matches!(it, CtxMenuItem::Action { action, .. } if menu_nav::icon(action).is_some())
         }) {
             36.0f32
+        } else if sort_menu {
+            12.0 + MENU_MARK_W
         } else {
             12.0f32
         };
@@ -3303,7 +3377,13 @@ impl AppUi {
             max_row_w.clamp(min_w, max_w)
         } else {
             let is_minimal = matches!(cm.target, ContextMenuTarget::MinimalNowPlaying);
-            let mut widest = if is_minimal { 196.0f32 } else { 224.0f32 };
+            let mut widest = if is_minimal {
+                196.0f32
+            } else if sort_menu {
+                176.0
+            } else {
+                224.0
+            };
             for it in &items {
                 let (label, size, around) = match it {
                     CtxMenuItem::Action { label, action } => {
@@ -3430,6 +3510,7 @@ impl AppUi {
             }
             if is_closing {
                 self.hit_regions.truncate(hit_mark);
+                self.menu_nav.rows = others;
                 self.closing_context_menu = Some(cm);
             } else {
                 self.context_menu = Some(cm);
@@ -3510,7 +3591,6 @@ impl AppUi {
                     icon,
                     label: lbl,
                     action: act_opt,
-                    accent,
                     toggle_state,
                     disabled,
                 } => {
@@ -3549,12 +3629,15 @@ impl AppUi {
                     let under_pointer =
                         rr_hit.is_some_and(|hr| hr.contains(self.mouse_pos.0, self.mouse_pos.1));
                     let hov = !disabled && self.menu_nav.next_is_hot(false, under_pointer);
+                    let destructive = act_opt.as_ref().is_some_and(menu_nav::is_destructive);
                     let hov_t = self.eval_hover_alpha(
                         fnv1a_hover_key("ctx_lgd_row", &lbl),
                         hov || submenu_open,
                     );
                     if !disabled && hov_t > 0.005 {
-                        let pill_col = if Theme::is_light() {
+                        let pill_col = if destructive {
+                            Theme::signal_red().with_alpha(0.14 * hov_t)
+                        } else if Theme::is_light() {
                             Color::rgba(0, 0, 0, 0.065 * hov_t)
                         } else {
                             Color::rgba(255, 255, 255, 0.10 * hov_t)
@@ -3563,8 +3646,8 @@ impl AppUi {
                     }
                     let fg = if disabled {
                         Theme::text_primary().with_alpha(0.36)
-                    } else if accent {
-                        Theme::accent()
+                    } else if destructive {
+                        menu_nav::destructive_ink()
                     } else {
                         Theme::text_primary()
                     };
@@ -3666,11 +3749,7 @@ impl AppUi {
                         r.fill_menu_row(rr, pill_col);
                     }
                     let fg = if destructive {
-                        if Theme::is_light() {
-                            Color::rgb(215, 0, 21)
-                        } else {
-                            Theme::signal_red()
-                        }
+                        menu_nav::destructive_ink()
                     } else {
                         Theme::text_primary()
                     };
@@ -3680,6 +3759,11 @@ impl AppUi {
                             RectF::new(rr.x + 12.0, rr.center_y() - 7.5, 15.0, 15.0),
                             fg.with_alpha(0.86),
                         );
+                    }
+                    if matches!(act, UiAction::SetLibrarySort(sort)
+                        if self.library_page().is_some_and(|p| self.library_sort(p) == sort))
+                    {
+                        r.draw_menu_mark(rr, fg);
                     }
                     let right_reserve = if sub_kind != 0 { 28.0 } else { 12.0 };
                     r.draw_text(
@@ -3847,8 +3931,10 @@ impl AppUi {
         }
         if is_closing {
             self.hit_regions.truncate(hit_mark);
+            self.menu_nav.rows = others;
             self.closing_context_menu = Some(cm);
         } else {
+            self.menu_nav.follow_hot();
             self.context_menu = Some(cm);
         }
     }
@@ -3956,7 +4042,7 @@ impl AppUi {
         *scroll_y = (*scroll_y).clamp(0.0, max_scroll_y);
         let clipped = max_scroll_y > 0.5;
         let right_pad = if clipped { 14.0f32 } else { 8.0f32 };
-        let max_sub_w = if has_stepper { 316.0 } else { 280.0 };
+        let max_sub_w = 320.0;
         let sub_w = (max_row_w + right_pad).clamp(168.0, max_sub_w);
 
         let (sub_r, opened_right) =
@@ -4256,25 +4342,26 @@ impl AppUi {
                     disabled,
                     chevron,
                 } => {
+                    let rr = RectF::new(
+                        sub_r.x + 8.0,
+                        cy,
+                        (sub_r.w - 8.0 - right_pad).max(48.0),
+                        row_h - 2.0,
+                    );
+                    let rr_hit = if *disabled { None } else { hit_of(rr) };
+                    let under_pointer = emit_hits
+                        && rr_hit.is_some_and(|hr| hr.contains(self.mouse_pos.0, self.mouse_pos.1));
+                    let hov =
+                        emit_hits && !*disabled && self.menu_nav.next_is_hot(true, under_pointer);
+                    // Rows out of view count as well: the keyboard goes by their number.
+                    if !*disabled {
+                        self.menu_nav.sub_rows.push(menu_nav::MenuRow {
+                            rect: rr,
+                            action: action.clone(),
+                            label: i18n::translate_ui_text(label).into_owned(),
+                        });
+                    }
                     if !clipped || (cy + row_h >= clip_r.y && cy <= clip_r.bottom()) {
-                        let rr = RectF::new(
-                            sub_r.x + 8.0,
-                            cy,
-                            (sub_r.w - 8.0 - right_pad).max(48.0),
-                            row_h - 2.0,
-                        );
-                        let rr_hit = if *disabled { None } else { hit_of(rr) };
-                        let under_pointer = emit_hits
-                            && !*disabled
-                            && rr_hit.is_some_and(|hr| hr.contains(self.mouse_pos.0, self.mouse_pos.1));
-                        let hov = emit_hits && !*disabled && self.menu_nav.next_is_hot(true, under_pointer);
-                        if !*disabled {
-                            self.menu_nav.sub_rows.push(menu_nav::MenuRow {
-                                rect: rr,
-                                action: action.clone(),
-                                label: i18n::translate_ui_text(label).into_owned(),
-                            });
-                        }
                         let hov_t = if *disabled {
                             0.0
                         } else {
@@ -4350,7 +4437,6 @@ impl AppUi {
                     action,
                     selected,
                 } => {
-                    if !clipped || (cy + row_h >= clip_r.y && cy <= clip_r.bottom()) {
                     let rr = RectF::new(
                         sub_r.x + 6.0,
                         cy,
@@ -4366,6 +4452,10 @@ impl AppUi {
                         action: action.clone(),
                         label: i18n::translate_ui_text(label).into_owned(),
                     });
+                    cy += row_h;
+                    let Some(hr) = rr_hit else {
+                        continue;
+                    };
                     let hov_t = self.eval_hover_alpha(
                         fnv1a_hover_key(key_prefix, label) ^ (idx as u64),
                         hov,
@@ -4398,15 +4488,11 @@ impl AppUi {
                         false,
                     );
                     if emit_hits {
-                        if let Some(hr) = rr_hit {
-                            self.hit_regions.push(HitRegion {
-                                rect: hr,
-                                action: action.clone(),
-                            });
-                        }
+                        self.hit_regions.push(HitRegion {
+                            rect: hr,
+                            action: action.clone(),
+                        });
                     }
-                    }
-                    cy += row_h;
                 }
             }
         }
@@ -4490,32 +4576,6 @@ impl AppUi {
             row(output_device_icon(&d.name), &d.name, action, selected)
         }));
         items
-    }
-
-    pub(in crate::app_ui) fn update_cascading_submenu_hover(&mut self, x: f32, y: f32) {
-        if self.context_menu.is_some() {
-            self.hover_context_menu(x, y);
-            return;
-        }
-        if self.show_more_popover {
-            let (artists, devices) =
-                (self.more_popover_artist_row_rect, self.more_popover_devices_row_rect);
-            let over = |row: RectF| row.w > 1.0 && row.contains(x, y);
-            let open_row = if self.more_popover_submenu_devices { devices } else { artists };
-            if over(artists) || over(devices) {
-                let wants_devices = over(devices);
-                if !self.more_popover_artist_submenu_open
-                    || self.more_popover_submenu_devices != wants_devices
-                {
-                    self.open_more_popover_submenu(wants_devices);
-                }
-            } else if self.more_popover_artist_submenu_open
-                && !is_in_submenu_hover_corridor((x, y), open_row, self.more_popover_submenu_rect)
-                && self.more_popover_rect.contains(x, y)
-            {
-                self.more_popover_artist_submenu_open = false;
-            }
-        }
     }
 
     /// Renders optional subtle `StatusPill` chips registered by enabled `ExtensionHooks` plugins.

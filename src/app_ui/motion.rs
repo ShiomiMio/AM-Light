@@ -221,6 +221,7 @@ pub(in crate::app_ui) enum GlideList {
     ContextMenu,
     ContextSubmenu,
     MoreSubmenu,
+    NetEaseInbox,
 }
 
 /// Wheel travel still to be made in a [`GlideList`].
@@ -318,6 +319,31 @@ impl ScrollRestore {
     }
 }
 
+/// The parts of `area` outside `hole`: above, below, left and right of it.
+fn around(area: RectF, hole: RectF) -> impl Iterator<Item = RectF> {
+    let x0 = hole.x.clamp(area.x, area.right());
+    let x1 = hole.right().clamp(x0, area.right());
+    let y0 = hole.y.clamp(area.y, area.bottom());
+    let y1 = hole.bottom().clamp(y0, area.bottom());
+    [
+        RectF::new(area.x, area.y, area.w, y0 - area.y),
+        RectF::new(area.x, y1, area.w, area.bottom() - y1),
+        RectF::new(area.x, y0, x0 - area.x, y1 - y0),
+        RectF::new(x1, y0, area.right() - x1, y1 - y0),
+    ]
+    .into_iter()
+    .filter(|part| part.w > 0.0 && part.h > 0.0)
+}
+
+/// What a page shows besides its route: a tab, covers or a grid, placeholders or content.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(in crate::app_ui) struct PageView {
+    route: Option<std::mem::Discriminant<PageRoute>>,
+    tab: u64,
+    cover_flow: bool,
+    waiting: bool,
+}
+
 /// How long the old page takes to fade out over the new one.
 pub(in crate::app_ui) const PAGE_FADE_SEC: f32 = 0.20;
 
@@ -346,27 +372,82 @@ impl AppUi {
         window: RectF,
         page: Option<RectF>,
     ) {
-        let (area, t) = if self.theme_crossfade_t > 0.004 {
-            (window, self.theme_crossfade_t)
-        } else if let Some(page) = page {
-            (page, self.page_fade_t)
-        } else {
+        if self.theme_crossfade_t > 0.004 {
+            r.draw_crossfade_overlay(window, smoothstep(0.0, 1.0, self.theme_crossfade_t));
+            return;
+        }
+        let Some(page) = page.filter(|_| self.page_fade_t > 0.0) else {
             return;
         };
-        r.draw_crossfade_overlay(area, smoothstep(0.0, 1.0, t));
+        let alpha = smoothstep(0.0, 1.0, self.page_fade_t);
+        // The old picture still holds the cover that is now on its way.
+        match self.flying_cover {
+            Some((from, at)) => {
+                for part in around(page, from).flat_map(|part| around(part, at)) {
+                    r.draw_crossfade_overlay(part, alpha);
+                }
+            }
+            None => r.draw_crossfade_overlay(page, alpha),
+        }
     }
 
-    /// Takes a picture of the old page when the route has changed, then fades it out.
+    fn page_view(&self) -> PageView {
+        use std::hash::{Hash, Hasher};
+        let mut tab = std::collections::hash_map::DefaultHasher::new();
+        match &self.route {
+            PageRoute::Search => self.search_filter.hash(&mut tab),
+            PageRoute::LocalMusic => self.local_music_subtab.hash(&mut tab),
+            PageRoute::ContainerDetail { .. } => self.artist_release_tab.hash(&mut tab),
+            PageRoute::Home if self.is_bili_video_mode() => self.bili_home.active_tab.hash(&mut tab),
+            PageRoute::Settings => {
+                (self.settings_nav.active_subpage, self.settings_nav.active_detail).hash(&mut tab)
+            }
+            _ => {}
+        }
+        PageView {
+            route: Some(std::mem::discriminant(&self.route)),
+            tab: tab.finish(),
+            cover_flow: self.is_any_cover_flow_active(),
+            // These two bring their own fade for what they were waiting for.
+            waiting: !matches!(self.route, PageRoute::ContainerDetail { .. } | PageRoute::Search)
+                && !self.show_lyrics_overlay
+                && self.is_showing_loading_skeleton(),
+        }
+    }
+
+    /// Another view of the same page fades in like another page.
+    fn notice_page_view(&mut self) {
+        let now = self.page_view();
+        let before = std::mem::replace(&mut self.page_view_shown, now);
+        if before != now && before.route == now.route && self.theme_crossfade_t <= 0.0 {
+            self.page_fade_pending = true;
+        }
+    }
+
+    /// Glides a scrolled page back to its top. `false` when it is there already.
+    pub(in crate::app_ui) fn scroll_page_to_top(&mut self) -> bool {
+        let lists = self.route == PageRoute::LocalMusic && self.local_master_scroll_target_y > 1.0;
+        if self.scroll_target_y <= 1.0 && !lists {
+            return false;
+        }
+        self.scroll_restore = None;
+        self.scroll_target_y = 0.0;
+        if lists {
+            self.local_master_scroll_target_y = 0.0;
+        }
+        true
+    }
+
+    /// Takes a picture of the old page when the route or its view has changed, then fades it out.
     pub(in crate::app_ui) fn step_page_fade(&mut self, r: &mut D2DRenderer, dt: f32) {
+        self.notice_page_view();
+        self.flying_cover = None;
         if std::mem::take(&mut self.page_fade_pending) {
-            // A flying cover, the lyrics sheet and the drawer bring their own transition.
+            // The lyrics sheet and the drawer bring their own transition.
             let has_own = self.minimal_mode
                 || self.is_window_minimized
                 || self.bili_video_stage.open
                 || self.lyrics_open_spring.value > 0.02
-                || self.cover_launch_anim.is_some()
-                || self.cover_return_anim.is_some()
-                || self.cover_colour_retracts()
                 || (self.last_win_w < Theme::SIDEBAR_AUTO_COLLAPSE_WIDTH
                     && self.sidebar_open_spring.value > 0.02);
             self.page_fade_t = if !has_own && r.capture_crossfade_snapshot() {
@@ -419,6 +500,8 @@ impl AppUi {
                 }
                 self.scroll_y = y;
                 self.scroll_target_y = y;
+                // Nobody scrolled, so the bar has nothing to show.
+                self.page_scrollbar.last_observed_scroll_y = y;
                 if back.want > max + 1.0 {
                     back.held_at = Some(y);
                     self.scroll_restore = Some(back);
@@ -460,6 +543,10 @@ impl AppUi {
                 &mut self.more_popover_submenu_scroll_y,
                 self.more_popover_submenu_max_scroll_y,
             )),
+            GlideList::NetEaseInbox => self
+                .ne_inbox
+                .open
+                .then_some((&mut self.ne_inbox.scroll_y, self.ne_inbox.max_scroll_y)),
         }
     }
 
@@ -1252,6 +1339,14 @@ mod tests {
         }
         assert_eq!(ui.route, PageRoute::LibSongs);
         assert_eq!(ui.scroll_y, scrolled, "back where it was");
+        assert_eq!(ui.page_scrollbar.activity_t, 0.0, "nobody scrolled");
+
+        // Its own sidebar row leads back to the top, and stays on the page.
+        ui.navigate_to(PageRoute::LibSongs);
+        for _ in 0..90 {
+            ui.step_and_render(&mut r, DT);
+        }
+        assert_eq!((&ui.route, ui.scroll_y), (&PageRoute::LibSongs, 0.0));
 
         // No movement, but still a fade.
         ui.settings.reduce_motion = true;
@@ -1285,6 +1380,60 @@ mod tests {
         drop(ui);
         drop(r);
         destroy_offscreen_test_window(hwnd, com);
+    }
+
+    #[test]
+    fn the_old_page_is_cut_out_around_a_flying_cover() {
+        let page = RectF::new(200.0, 0.0, 800.0, 600.0);
+        let area = |parts: &[RectF]| parts.iter().map(|p| p.w * p.h).sum::<f32>();
+        for (hole, left) in [
+            (RectF::new(300.0, 100.0, 100.0, 100.0), 470_000.0),
+            (RectF::new(100.0, -50.0, 200.0, 100.0), 475_000.0),
+            (RectF::new(0.0, 0.0, 100.0, 100.0), 480_000.0),
+            (RectF::new(0.0, 0.0, 2000.0, 900.0), 0.0),
+        ] {
+            let parts: Vec<_> = around(page, hole).collect();
+            assert_eq!(area(&parts), left, "{hole:?}");
+            assert!(parts.iter().all(|p| p.x >= 200.0 && p.right() <= 1000.0 && p.bottom() <= 600.0));
+        }
+    }
+
+    #[test]
+    fn another_view_of_a_page_fades_in_and_another_route_is_left_to_its_own() {
+        let mut ui = page_ui();
+        ui.settings.playback_backend = PlaybackBackend::Local;
+        let look = |ui: &mut AppUi| {
+            ui.notice_page_view();
+            std::mem::take(&mut ui.page_fade_pending)
+        };
+        assert!(!look(&mut ui), "nothing on the first frame");
+        ui.route = PageRoute::LocalMusic;
+        assert!(!look(&mut ui));
+        ui.execute_action(UiAction::SetLocalMusicSubTab(LocalMusicSubTab::Albums));
+        assert!(look(&mut ui));
+        assert!(!look(&mut ui), "once");
+        // A change of theme fades the window already.
+        ui.execute_action(UiAction::SetLocalMusicSubTab(LocalMusicSubTab::Songs));
+        ui.fade_whole_window();
+        assert!(!look(&mut ui));
+    }
+
+    #[test]
+    fn the_scrollbar_waits_without_frames_and_wakes_to_fade() {
+        let mut bar = PageScrollbarState::default();
+        for i in 1..40 {
+            bar.step(1.0 / 60.0, i as f32 * 10.0, 600.0, 4000.0, false, false, false);
+        }
+        assert_eq!(bar.activity_t, 1.0);
+        assert!(!bar.is_animating(false), "nothing moves while it waits");
+        let ms = bar.wake_ms().expect("asks for the frame that starts the fade");
+        bar.pass_time(ms as f32 / 1000.0 - 0.08);
+        bar.step(0.08, 390.0, 0.0, 4000.0, false, false, false);
+        assert!(bar.is_animating(false) && bar.wake_ms().is_none());
+        for _ in 0..120 {
+            bar.step(1.0 / 60.0, 390.0, 0.0, 4000.0, false, false, false);
+        }
+        assert_eq!((bar.activity_t, bar.is_animating(false)), (0.0, false));
     }
 
     /// Opening a page tinted by its cover, from the sidebar or from a card, with the cover at hand

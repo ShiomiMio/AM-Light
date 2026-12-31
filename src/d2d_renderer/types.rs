@@ -1479,7 +1479,13 @@ pub enum SfIcon {
     Translate,
     LyricsBubble,
     QueueList,
+    /// Play next: the first of the lines that wait.
+    QueueNext,
+    /// Play last: behind all of them.
+    QueueLast,
     MoreDots,
+    /// Lines that get shorter: the order of a list.
+    Sort,
     Plus,
     Check,
     Gear,
@@ -1506,6 +1512,10 @@ pub enum SfIcon {
     ThumbUp,
     /// Solid filled thumbs-up (Bilibili web style liked state).
     ThumbUpFilled,
+    ThumbDown,
+    ThumbDownFilled,
+    /// Round coin with the sign for money (Bilibili coins).
+    Coin,
     /// Outlined sun with 8 radial rays (Light mode / Classic).
     Sun,
     /// Outlined crescent moon (Dark mode).
@@ -1534,6 +1544,8 @@ pub enum SfIcon {
     BiliTv,
     /// Circled "i" (About).
     Info,
+    /// One sheet in front of another (copy to the clipboard).
+    Copy,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1611,6 +1623,7 @@ pub(in crate::d2d_renderer) enum IconGeomKind {
     MoonCrescent,
     SparklesOutlineStar,
     LayersStrokes,
+    CopyBackSheet,
     SpotifyWaves,
     QqMusicNote,
     KuGouEmblem,

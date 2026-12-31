@@ -1960,6 +1960,16 @@ impl AppUi {
                 "播放列表与收藏将停止同步。",
                 "清除",
             ),
+            UiAction::DeleteVirtualPlaylist(id) => prompt(
+                "删除播放列表？",
+                self.am_virtual_playlists
+                    .iter()
+                    .find(|p| p.id == *id)
+                    .map(|p| p.name.clone())
+                    .unwrap_or_default(),
+                "删除后无法恢复，Apple Music 中的歌曲不受影响。",
+                "删除",
+            ),
             UiAction::RemoveContainerFromLibrary { kind, id, title } => {
                 if kind == "ne-playlist" && self.is_owned_netease_playlist(id) {
                     prompt(
@@ -2015,6 +2025,22 @@ impl AppUi {
                     plugin.name.clone(),
                     "插件文件将从磁盘中删除。",
                     "移除",
+                )
+            }
+            UiAction::PluginTrust(id) => {
+                let plugin = self.plugins_ui.plugins.iter().find(|p| p.id == *id)?;
+                let note = "它会运行自己的程序，可以读取和更改你的文件。请只信任来源可靠的插件。";
+                Some(ConfirmPrompt {
+                    destructive: false,
+                    ..prompt("信任此插件？", plugin.name.clone(), note, "信任插件")?
+                })
+            }
+            UiAction::ResetCompanionToken if self.settings.companion_gateway_token_enc.is_some() => {
+                prompt(
+                    "重置访问令牌？",
+                    String::new(),
+                    "使用旧令牌的挂件会断开，需要换成新令牌才能重新连接。",
+                    "重置",
                 )
             }
             UiAction::LayoutResetDefault if self.ui_layout.path().is_some_and(|p| p.exists()) => {

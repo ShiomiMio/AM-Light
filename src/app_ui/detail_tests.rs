@@ -392,5 +392,18 @@ fn detail_page_rows_header_and_buttons_react_where_they_are_drawn() {
         assert_eq!(ui.detail_title_collapse_t(), 1.0);
         ui.route = PageRoute::Home;
         assert_eq!(ui.detail_title_collapse_t(), 0.0);
+
+        // So does the large title of any other page.
+        ui.route = PageRoute::LibSongs;
+        ui.settings.user_token = "token".into();
+        ui.lib_songs = (0..60).map(|i| song(&format!("s{i}"), "x", "y", &[])).collect();
+        ui.lib_songs_rev += 1;
+        for (scroll, shown) in [(0.0, 0.0), (120.0, 1.0), (0.0, 0.0)] {
+            ui.scroll_y = scroll;
+            ui.scroll_target_y = scroll;
+            ui.step_and_render_ex(r, 0.016, false);
+            assert_eq!(ui.detail_title_collapse_t(), shown, "at {scroll}");
+        }
+        assert_eq!(ui.page_title, "歌曲");
     });
 }

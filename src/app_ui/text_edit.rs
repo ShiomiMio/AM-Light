@@ -199,6 +199,10 @@ pub(in crate::app_ui) enum TextFieldId {
     Danmaku,
     PlaylistName,
     DanmakuBlocklistInput,
+    NetEaseMessage,
+    NetEasePlaylistName,
+    /// A field on the plugin page.
+    Plugin { key: u64, secret: bool },
 }
 
 impl TextFieldId {
@@ -210,11 +214,17 @@ impl TextFieldId {
             Self::Danmaku => bilibili_api::BILI_DANMAKU_MAX_CHARS,
             Self::PlaylistName => local_playlists::MAX_NAME_CHARS,
             Self::DanmakuBlocklistInput => 128,
+            Self::NetEaseMessage => 280,
+            Self::NetEasePlaylistName => 40,
+            Self::Plugin { .. } => page_plugins::MAX_FIELD_INPUT_BYTES,
         }
     }
 
     fn counts_chars(self) -> bool {
-        matches!(self, Self::Danmaku | Self::PlaylistName)
+        matches!(
+            self,
+            Self::Danmaku | Self::PlaylistName | Self::NetEaseMessage | Self::NetEasePlaylistName
+        )
     }
 
     /// What counts towards `max_len`: characters for danmaku (as the site does) and playlist
@@ -228,7 +238,7 @@ impl TextFieldId {
     }
 
     fn is_secret(self) -> bool {
-        self == Self::Nas(2)
+        matches!(self, Self::Nas(2) | Self::Plugin { secret: true, .. })
     }
 }
 
@@ -480,8 +490,14 @@ impl AppUi {
         if let Some(dialog) = &self.local_playlist_dialog {
             return dialog.edits_name().then_some(TextFieldId::PlaylistName);
         }
-        if self.language_picker_focused() || self.plugins_ui.focused_input.is_some() {
+        if let Some(id) = self.ne_inbox.focused_text_field() {
+            return Some(id);
+        }
+        if self.language_picker_focused() {
             return None;
+        }
+        if self.plugins_ui.focused_input.is_some() {
+            return self.plugins_ui.focused_text_field();
         }
         if let Some((target, _)) = self.network_proxy_editor.as_ref() {
             return Some(TextFieldId::Proxy(*target));
@@ -492,7 +508,7 @@ impl AppUi {
         if self.has_nas_editor_focus() {
             return self.nas_editor.focused_field.map(TextFieldId::Nas);
         }
-        if self.route == PageRoute::LocalMusic && self.local_filter_focused {
+        if self.filter_field_focused() {
             return Some(TextFieldId::LocalFilter);
         }
         if self.bili_video_stage.open
@@ -524,27 +540,49 @@ impl AppUi {
         id: TextFieldId,
         run: impl FnOnce(&mut FieldEdit, &mut String) -> T,
     ) -> Option<T> {
+        if id == TextFieldId::LocalFilter {
+            // Each library page starts with an empty filter.
+            self.page_filter_mut();
+        }
         let text = match id {
+            TextFieldId::LocalFilter if self.library_page().is_some() => &mut self.lib_filter.query,
+            TextFieldId::LocalFilter => &mut self.local_filter_query,
             TextFieldId::Proxy(_) => &mut self.network_proxy_editor.as_mut()?.1,
             TextFieldId::CustomSourceUrl => &mut self.custom_source_ui.url_input,
             TextFieldId::Nas(0) => &mut self.nas_editor.path_or_url,
             TextFieldId::Nas(1) => &mut self.nas_editor.username,
             TextFieldId::Nas(2) => &mut self.nas_editor.password,
-            TextFieldId::LocalFilter => &mut self.local_filter_query,
             TextFieldId::Danmaku => &mut self.bili_video_stage.danmaku_input,
             TextFieldId::PlaylistName => self.local_playlist_dialog.as_mut()?.name_mut(),
             TextFieldId::DanmakuBlocklistInput => &mut self.bili_video_stage.dm_block_input,
+            TextFieldId::NetEaseMessage => &mut self.ne_inbox.composer_text,
+            TextFieldId::NetEasePlaylistName => &mut self.ne_inbox.create_playlist_name,
+            TextFieldId::Plugin { .. } => self.plugins_ui.focused_text()?,
             TextFieldId::Nas(_) | TextFieldId::SettingsSearch => return None,
         };
         Some(run(&mut self.field_edit, text))
     }
 
+    fn after_text_field_edit(&mut self, id: TextFieldId, edited: bool) {
+        if edited && id == TextFieldId::LocalFilter {
+            self.page_filter_changed();
+        }
+        if edited && matches!(id, TextFieldId::Plugin { .. }) {
+            self.plugins_ui.bump_rev();
+        }
+    }
+
     pub(in crate::app_ui) fn text_field_char(&mut self, id: TextFieldId, ch: char) -> bool {
-        self.with_text_field(id, |edit, text| edit.type_char(id, text, ch)).flatten().is_some()
+        let edited = self
+            .with_text_field(id, |edit, text| edit.type_char(id, text, ch))
+            .flatten();
+        self.after_text_field_edit(id, edited == Some(true));
+        edited.is_some()
     }
 
     pub(in crate::app_ui) fn text_field_paste(&mut self, id: TextFieldId, pasted: &str) {
-        self.with_text_field(id, |edit, text| edit.paste(id, text, pasted));
+        let edited = self.with_text_field(id, |edit, text| edit.paste(id, text, pasted));
+        self.after_text_field_edit(id, edited == Some(true));
     }
 
     /// Editing keys for whichever text field has focus. Returns `(handled, text to copy)`.
@@ -567,11 +605,12 @@ impl AppUi {
             return self.on_search_key_down(vk, ctrl, shift);
         };
         self.note_user_interaction();
-        let Some((outcome, _)) =
+        let Some((outcome, edited)) =
             self.with_text_field(id, |edit, text| edit.key_down(id, text, vk, ctrl, shift))
         else {
             return (false, None);
         };
+        self.after_text_field_edit(id, edited);
         (outcome.handled, outcome.copied)
     }
 

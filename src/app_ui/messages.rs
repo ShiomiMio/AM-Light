@@ -2084,7 +2084,7 @@ impl AppUi {
                                 rec.meta.name,
                                 rec.meta.format.badge_label()
                             );
-                            self.custom_source_ui.status_msg = Some((msg.clone(), false));
+                            self.custom_source_ui.status_msg = None;
                             self.set_banner(msg, false);
                         }
                         Err(e) => {
@@ -2101,7 +2101,7 @@ impl AppUi {
                         Ok(rec) => {
                             self.reload_custom_source_registry();
                             let msg = format!("已更新在线音源「{}」", rec.meta.name);
-                            self.custom_source_ui.status_msg = Some((msg.clone(), false));
+                            self.custom_source_ui.status_msg = None;
                             self.set_banner(msg, false);
                         }
                         Err(e) => {
@@ -2136,9 +2136,7 @@ impl AppUi {
                     message,
                     is_error,
                 } => {
-                    self.plugins_ui.status_msg = Some((message.clone(), is_error));
-                    self.plugins_ui.bump_rev();
-                    self.set_banner(message, is_error);
+                    self.set_plugin_feedback(message, is_error, true);
                 }
                 AsyncMsg::PluginRuntimeSynced => {
                     self.plugins_ui.bump_rev();
@@ -3321,8 +3319,8 @@ impl AppUi {
                     if account != self.ne_inbox.account {
                         continue;
                     }
-                    let res = res.map(|list| self.ne_inbox.conversations = list);
-                    self.ne_inbox.finish_tab_load(0, res);
+                    let err = res.map(|list| self.ne_inbox.conversations = list).err();
+                    self.ne_inbox.finish_tab_fetch(0, err);
                 }
                 AsyncMsg::NetEaseInboxThreadLoaded { account, peer_uid, res } => {
                     if account != self.ne_inbox.account || !self.ne_inbox.is_open_thread(peer_uid) {
@@ -3332,7 +3330,7 @@ impl AppUi {
                     match res {
                         Ok(msgs) => {
                             self.ne_inbox.thread_messages = msgs;
-                            self.ne_inbox.scroll_to_end = true;
+                            self.ne_inbox.stick_to_end = true;
                         }
                         Err(e) => {
                             self.set_banner(format!("加载私信失败：{e}"), true);
@@ -3357,7 +3355,7 @@ impl AppUi {
                                     is_self: true,
                                     invite_room_id: listen_together::parse_invite_input(&text).map(|i| i.room_id),
                                 });
-                                self.ne_inbox.scroll_to_end = true;
+                                self.ne_inbox.stick_to_end = true;
                             }
                             if let Some(conv) = self.ne_inbox.conversations.iter_mut().find(|c| c.user_id == peer_uid) {
                                 conv.last_msg_preview = text;
@@ -3374,12 +3372,14 @@ impl AppUi {
                     if account != self.ne_inbox.account {
                         continue;
                     }
-                    let res = res.map(|list| match tab {
-                        1 => self.ne_inbox.comments = list,
-                        2 => self.ne_inbox.mentions = list,
-                        _ => self.ne_inbox.notices = list,
-                    });
-                    self.ne_inbox.finish_tab_load(tab, res);
+                    let err = res
+                        .map(|list| match tab {
+                            1 => self.ne_inbox.comments = list,
+                            2 => self.ne_inbox.mentions = list,
+                            _ => self.ne_inbox.notices = list,
+                        })
+                        .err();
+                    self.ne_inbox.finish_tab_fetch(tab, err);
                 }
                 AsyncMsg::NetEasePlaylistCreated(res) => {
                     self.ne_inbox.create_playlist_busy = false;
@@ -4502,6 +4502,9 @@ impl AppUi {
 
     pub(in crate::app_ui) fn set_banner_with_duration(&mut self, msg: String, is_err: bool, duration_ms: u64) {
         self.banner_duration_ms = duration_ms.max(1500);
+        if is_err {
+            crate::logger::warn("ui", &msg);
+        }
         let replaces = self
             .banner_text
             .as_ref()

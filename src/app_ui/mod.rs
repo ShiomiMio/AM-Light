@@ -268,6 +268,8 @@ mod fetch;
 mod helpers;
 mod input;
 mod key_focus;
+mod library_view;
+use library_view::*;
 mod lifecycle;
 mod live_tick;
 mod menu_nav;
@@ -312,7 +314,10 @@ mod settings_window;
 mod shelf;
 pub(crate) use settings_window::{SettingsSurface, SettingsWindowCmd, SETTINGS_TITLEBAR_H};
 mod sidebar;
+mod sidebar_edit;
+pub use sidebar_edit::SidebarRowDrag;
 mod sidebar_nav;
+use sidebar_nav::SIDEBAR_ROW_STEP;
 mod text_edit;
 mod tooltip;
 use text_edit::{FieldTextStyle, TextFieldId};
@@ -366,6 +371,9 @@ pub struct AppUi {
     /// Opacity left of the old page while it fades over the new one, `1.0` at the start.
     page_fade_t: f32,
     page_fade_pending: bool,
+    page_view_shown: PageView,
+    /// Where the cover in flight set off and where it is, in this frame.
+    flying_cover: Option<(RectF, RectF)>,
     page_stretch: PageStretch,
     scroll_restore: Option<ScrollRestore>,
     pub lyrics_open_spring: lyrics::Spring1D,
@@ -398,6 +406,9 @@ pub struct AppUi {
     pub sidebar_sel_y_spring: lyrics::Spring1D,
     pub sidebar_sel_alpha_spring: lyrics::Spring1D,
     sidebar_sel_initialized: bool,
+    sidebar_fx: sidebar_edit::SidebarEditFx,
+    /// Last press on the edge of the sidebar, for the double click.
+    sidebar_edge_pressed_at: Option<Instant>,
     /// Hash of the row the selection pill rests on or travels to.
     sidebar_sel_key: u64,
     last_hovered_interactive: bool,
@@ -519,6 +530,9 @@ pub struct AppUi {
     home_fallback_rev: u64,
     radio_cards_rev: u64,
     detail_data_rev: u64,
+    /// Large title of the page as drawn last, and where its middle is. Empty without one.
+    page_title: String,
+    page_title_y: f32,
     lib_cards_rev: u64,
     lib_songs_rev: u64,
     search_results_rev: u64,
@@ -622,6 +636,8 @@ pub struct AppUi {
     pub local_filter_query: String,
     pub local_filter_focused: bool,
     pub local_filter_rect: RectF,
+    pub(in crate::app_ui) lib_filter: LibraryFilter,
+    pub(in crate::app_ui) last_library_sort_btn: RectF,
     pub local_music_subtab: LocalMusicSubTab,
     pub local_selected_artist_key: Option<String>,
     pub local_selected_album_key: Option<String>,
@@ -730,6 +746,7 @@ pub struct AppUi {
     cached_queue_tracks: std::sync::Arc<[AgentTrackInput]>,
     // Zero-clone tracklist & precomputed lowercase local-search caches (O(1) Arc clone per frame!)
     cached_lib_songs_hybrid: std::cell::RefCell<CachedLibSongsHybrid>,
+    cached_library_view: std::cell::RefCell<LibraryViewCache>,
     cached_detail_tracks_hybrid: std::cell::RefCell<CachedDetailTracksHybrid>,
     cached_detail_tracks_sorted: std::cell::RefCell<CachedDetailTracksSorted>,
     cached_local_search: std::cell::RefCell<LocalSearchCache>,

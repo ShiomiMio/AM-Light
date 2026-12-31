@@ -255,6 +255,28 @@ impl AppUi {
         })
     }
 
+    /// Small buttons that would show no name, for the gallery.
+    #[cfg(test)]
+    pub(in crate::app_ui) fn buttons_without_tip(&self) -> Vec<String> {
+        let small = |r: RectF| r.w <= MAX_BUTTON && r.h <= MAX_BUTTON && r.w < r.h * 1.5;
+        let line = |r: RectF, action: String| {
+            let action: String = action.chars().take(60).collect();
+            format!("{action} {:.0},{:.0} {:.0}x{:.0}", r.x, r.y, r.w, r.h)
+        };
+        if self.show_lyrics_overlay && !self.bili_video_stage.open {
+            let zones = self.lyrics_view.hit_zones.iter();
+            return zones
+                .filter(|z| small(z.rect) && self.tip_for_lyrics(&z.action).is_none())
+                .map(|z| line(z.rect, format!("{:?}", z.action)))
+                .collect();
+        }
+        self.hit_regions
+            .iter()
+            .filter(|h| small(h.rect) && self.tip_for_action(&h.action).is_none())
+            .map(|h| line(h.rect, format!("{:?}", h.action)))
+            .collect()
+    }
+
     fn tip_play_pause(&self) -> Tip {
         if self.smtc.status == "Playing" {
             ("暂停", "空格键")
@@ -282,10 +304,11 @@ impl AppUi {
     }
 
     fn tip_fullscreen(&self) -> Tip {
+        let keys = if self.bili_video_stage.open { "F" } else { "F11" };
         if self.is_window_fullscreen {
-            ("退出全屏", "F11")
+            ("退出全屏", keys)
         } else {
-            ("进入全屏", "F11")
+            ("进入全屏", keys)
         }
     }
 
@@ -349,6 +372,8 @@ impl AppUi {
             }
             UiAction::ToggleBiliVideoStage => ("打开视频", ""),
             UiAction::OpenCommentsModal => ("评论", ""),
+            UiAction::Comments(CommentsModalAction::Refresh) => ("刷新", ""),
+            UiAction::Comments(CommentsModalAction::Close) => ("关闭评论", "Esc"),
             // Video page
             UiAction::CloseBiliVideoStage => ("关闭视频", "Esc"),
             UiAction::SwitchBiliVideoToLyrics => ("歌词", ""),
@@ -360,7 +385,17 @@ impl AppUi {
                 ("弹幕设置", "")
             }
             UiAction::ToggleBiliVideoPopover(BiliVideoPopover::PlayerSettings) => ("播放设置", ""),
+            UiAction::ToggleBiliVideoPopover(BiliVideoPopover::Quality) => ("清晰度", ""),
+            UiAction::ToggleBiliVideoPopover(BiliVideoPopover::Speed) => ("播放速度", ""),
+            UiAction::ToggleBiliVideoPopover(BiliVideoPopover::Codec) => ("视频编码", ""),
+            UiAction::ToggleBiliVideoPopover(BiliVideoPopover::Volume) => ("音量", ""),
+            UiAction::ExpandBiliPiP => ("返回播放器", ""),
+            UiAction::ToggleBiliVideoStats => ("关闭统计信息", ""),
             UiAction::SubmitBiliDanmaku => ("发送", ""),
+            UiAction::AddBiliToView(_) => ("稍后再看", ""),
+            UiAction::PlayBiliVideo { open_stage: false, .. } => ("听音频", ""),
+            UiAction::BiliCarouselStep(step) if *step < 0 => ("上一个视频", ""),
+            UiAction::BiliCarouselStep(_) => ("下一个视频", ""),
             UiAction::BiliPortraitStepVideo(step) if *step < 0 => ("上一个视频", ""),
             UiAction::BiliPortraitStepVideo(_) => ("下一个视频", ""),
             UiAction::ToggleBiliVideoLike => ("点赞", ""),
@@ -371,6 +406,7 @@ impl AppUi {
             UiAction::OpenListenTogetherModal => ("一起听", ""),
             UiAction::StartNetEaseHeartbeatMode { .. } => ("心动模式", ""),
             // Top bar and sidebar
+            UiAction::Navigate(PageRoute::Settings) => ("设置", "Ctrl+,"),
             UiAction::NavigateBack => ("返回", "Alt+←"),
             UiAction::MinimalNavigateBack => ("返回", ""),
             UiAction::ToggleSidebar if self.settings.sidebar_collapsed => ("显示侧栏", ""),
@@ -386,10 +422,15 @@ impl AppUi {
             UiAction::SetThemeMode(AppThemeMode::Light) => ("切换到浅色外观", ""),
             UiAction::SetThemeMode(AppThemeMode::Dark) => ("切换到深色外观", ""),
             UiAction::SetThemeMode(AppThemeMode::System) => ("跟随系统外观", ""),
+            UiAction::OpenNetEaseInbox => ("私信", ""),
+            UiAction::OpenNetEaseCreatePlaylist => ("新建网易云歌单", ""),
+            UiAction::NetEaseInboxMarkAllRead => ("一键全读", ""),
+            UiAction::NetEaseInboxBackToList => ("返回", "Esc"),
             // Pages
             UiAction::RefreshCurrentDetail | UiAction::RefreshCurrentView => ("刷新", "F5"),
             UiAction::RescanLocalMedia => ("重新扫描", ""),
             UiAction::AddContainerToLibrary { .. } => ("添加到资料库", ""),
+            UiAction::PlayDetailTracks { shuffle: true, .. } => ("随机播放", ""),
             UiAction::DownloadTrack(_) => ("下载歌曲", ""),
             UiAction::CancelDownloadTask(_) => ("取消下载", ""),
             UiAction::RetryDownloadTask(_) => ("重试", ""),
@@ -398,6 +439,7 @@ impl AppUi {
             }
             UiAction::DeleteDownload(_) => ("删除下载", ""),
             UiAction::ToggleAlbumsCoverFlow => ("封面浏览", ""),
+            UiAction::OpenLibrarySortMenu { .. } => ("排序方式", ""),
             _ => return None,
         })
     }

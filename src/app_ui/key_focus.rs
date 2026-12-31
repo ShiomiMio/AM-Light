@@ -275,6 +275,7 @@ fn is_reachable(action: &UiAction) -> bool {
             | UiAction::WindowMinimize
             | UiAction::WindowToggleMaximize
             | UiAction::WindowClose
+            | UiAction::DragSidebarEdge
             | UiAction::ScrubPageScrollbar { .. }
             | UiAction::ScrubAlphaIndex(_)
             | UiAction::ScrubBiliDanmakuOpacity(_)
@@ -942,6 +943,9 @@ impl AppUi {
     }
 
     fn reveal_key_focus(&mut self, scope: &FocusScope, rect: RectF) {
+        if scope.kind == ScopeKind::Page && self.key_focus.zone == Zone::Content {
+            self.shelves.bring_into_view(rect);
+        }
         let Some(s) = self.scroller_at(scope, self.key_focus.zone, rect) else {
             self.key_focus.reveal = false;
             return;
@@ -1157,7 +1161,6 @@ impl AppUi {
             || (self.show_settings_overlay && !self.settings_overlay_has_child_modal())
     }
 
-    #[cfg(test)]
     pub(in crate::app_ui) fn focused_action(&self) -> Option<&UiAction> {
         let hit = self.hit_regions.iter().find(|h| action_key(&h.action) == self.key_focus.key)?;
         Some(&hit.action)
@@ -1173,7 +1176,7 @@ impl AppUi {
             self.search_focused = false;
             self.search_sel_anchor = None;
             self.search_box_rect
-        } else if self.route == PageRoute::LocalMusic && self.local_filter_focused {
+        } else if self.filter_field_focused() {
             self.local_filter_focused = false;
             self.local_filter_rect
         } else if self.bili_video_stage.open && self.bili_video_stage.danmaku_focused {

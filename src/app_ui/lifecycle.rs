@@ -236,6 +236,8 @@ impl AppUi {
             route_trans_dir: 1.0,
             page_fade_t: 0.0,
             page_fade_pending: false,
+            page_view_shown: PageView::default(),
+            flying_cover: None,
             page_stretch: PageStretch::default(),
             scroll_restore: None,
             lyrics_open_spring: lyrics::Spring1D::paced(0.0, pace::SHEET_IN),
@@ -268,6 +270,8 @@ impl AppUi {
             sidebar_sel_y_spring: lyrics::Spring1D::paced(0.0, pace::CONTROL),
             sidebar_sel_alpha_spring: lyrics::Spring1D::paced(1.0, pace::CONTROL),
             sidebar_sel_initialized: false,
+            sidebar_fx: Default::default(),
+            sidebar_edge_pressed_at: None,
             sidebar_sel_key: 0,
             last_hovered_interactive: false,
             last_comments_hover_hit: None,
@@ -379,6 +383,8 @@ impl AppUi {
             home_fallback_rev: 0,
             radio_cards_rev: 0,
             detail_data_rev: 0,
+            page_title: String::new(),
+            page_title_y: 0.0,
             lib_cards_rev: 0,
             lib_songs_rev: 0,
             search_results_rev: 0,
@@ -488,6 +494,8 @@ impl AppUi {
             local_filter_query: String::new(),
             local_filter_focused: false,
             local_filter_rect: RectF::default(),
+            lib_filter: LibraryFilter::default(),
+            last_library_sort_btn: RectF::default(),
             local_music_subtab: LocalMusicSubTab::Songs,
             local_selected_artist_key: None,
             local_selected_album_key: None,
@@ -566,6 +574,7 @@ impl AppUi {
             cached_queue_sig: (u8::MAX, 0, 0, 0, 0, false, 0, 0),
             cached_queue_tracks: std::sync::Arc::from(Vec::<AgentTrackInput>::new()),
             cached_lib_songs_hybrid: std::cell::RefCell::new(CachedLibSongsHybrid::default()),
+            cached_library_view: std::cell::RefCell::new(LibraryViewCache::default()),
             cached_detail_tracks_hybrid: std::cell::RefCell::new(CachedDetailTracksHybrid::default()),
             cached_detail_tracks_sorted: std::cell::RefCell::new(CachedDetailTracksSorted::default()),
             cached_local_search: std::cell::RefCell::new(LocalSearchCache::default()),
@@ -2236,10 +2245,17 @@ impl AppUi {
             && !self.bili_video_stage.open
             && !self.has_active_scroll_or_drag())
             .then_some(fetch::VIEWPORT_COVER_PAUSE.as_millis() as u32);
-        [self.marquee_next_wake_ms(), self.tooltip.wake_ms(), banner_ends, covers_wait]
-            .into_iter()
-            .flatten()
-            .min()
+        [
+            self.marquee_next_wake_ms(),
+            self.tooltip.wake_ms(),
+            banner_ends,
+            covers_wait,
+            self.page_scrollbar.wake_ms(),
+            self.sidebar_scrollbar.wake_ms(),
+        ]
+        .into_iter()
+        .flatten()
+        .min()
     }
 
     pub fn set_test_mini_player_marquee_metrics(
@@ -3397,6 +3413,8 @@ impl AppUi {
         self.minimal_sec_ne_sub_playlists_open.hash(&mut h);
         self.sidebar_playlists.len().hash(&mut h);
         self.settings.hidden_sidebar_keys.hash(&mut h);
+        self.settings.sidebar_order.hash(&mut h);
+        self.sidebar_edit_fp().hash(&mut h);
         self.settings.liquid_glass_enabled.hash(&mut h);
         self.surface_style().as_u8().hash(&mut h);
         (self.settings.frosted_glass_opacity * 100.0).round().to_bits().hash(&mut h);
@@ -3583,6 +3601,7 @@ impl AppUi {
             }
             _ => {}
         }
+        self.hash_library_view(&mut rh);
         self.detail_loading.hash(&mut rh);
         self.search_loading.hash(&mut rh);
         top_bar_solid_bg_active.hash(&mut rh);
@@ -3994,6 +4013,7 @@ impl AppUi {
                 self.bili_social.dyn_items.len().hash(&mut ch);
                 self.bili_social.dyn_loading.hash(&mut ch);
                 self.bili_social.dyn_error.hash(&mut ch);
+                self.bili_social.expanded_posts.len().hash(&mut ch);
             }
             PageRoute::BiliMessages => {
                 self.bili_account.logged_in.hash(&mut ch);
@@ -4475,6 +4495,16 @@ impl AppUi {
             true,
             rm,
         ) || Self::overlay_spring_is_animating(
+            &self.ne_inbox.open_spring,
+            self.ne_inbox.open,
+            true,
+            rm,
+        ) || Self::overlay_spring_is_animating(
+            &self.ne_inbox.create_spring,
+            self.ne_inbox.create_playlist_open,
+            true,
+            rm,
+        ) || Self::overlay_spring_is_animating(
             &self.transfer_modal_open_spring,
             self.transfer_modal.is_some(),
             self.closing_transfer_modal.is_some(),
@@ -4566,6 +4596,8 @@ impl AppUi {
             || self.local_folder_modal.is_some()
             || self.comments_modal.open
             || self.listen_together.modal_open
+            || self.ne_inbox.open
+            || self.ne_inbox.create_playlist_open
             || self.update_modal.is_some()
             || self.whats_new_modal.is_some()
             || self.show_more_popover
@@ -4621,6 +4653,7 @@ impl AppUi {
             || self.closing_transfer_modal.is_some()
             || self.listen_together.modal_open
             || self.lt_modal_open_spring.value > 0.012
+            || self.ne_inbox.is_visible()
             || self.comments_modal.open
             || self.comments_modal.open_t > 0.0
             || self.update_modal.is_some()
@@ -5699,6 +5732,7 @@ impl AppUi {
             || self.detail_refresh_anim.is_active()
             || self.sidebar_refresh_anim.is_active()
             || (!self.settings.reduce_motion && self.is_showing_loading_skeleton())
+            || self.ne_inbox.shows_spinner()
         {
             return true;
         }
@@ -5735,6 +5769,7 @@ impl AppUi {
             || !self.sec_bili_seasons_spring.is_settled_norm()
             || !self.sec_ne_sub_playlists_spring.is_settled_norm()
             || !self.sidebar_edit_spring.is_settled_norm()
+            || self.sidebar_fx.moving
             || !self.sidebar_sel_y_spring.is_settled()
             || !self.sidebar_sel_alpha_spring.is_settled_norm()
             || !self.minimal_sec_discover_spring.is_settled_norm()
@@ -6116,6 +6151,7 @@ impl AppUi {
             || !self.sec_bili_seasons_spring.is_settled_norm()
             || !self.sec_ne_sub_playlists_spring.is_settled_norm()
             || !self.sidebar_edit_spring.is_settled_norm()
+            || self.sidebar_fx.moving
             || !self.sidebar_sel_y_spring.is_settled()
             || !self.sidebar_sel_alpha_spring.is_settled_norm()
             || !self.minimal_sec_discover_spring.is_settled_norm()

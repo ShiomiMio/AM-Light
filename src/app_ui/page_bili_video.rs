@@ -309,6 +309,8 @@ pub struct BiliVideoStageState {
     pub presented_frame_session_id: u64,
     pub right_key_down_at: Option<Instant>,
     pub right_key_long_press_active: bool,
+    /// Playback speed chosen in the player; kept for the next videos, not saved.
+    pub speed: f32,
     pub shortcut_osd: Option<(String, Instant)>,
     /// `0.0` = full video height, `1.0` = half video height (50%) when scrolling down into comments.
     pub comment_scroll_shrink_t: f32,
@@ -469,6 +471,7 @@ impl Default for BiliVideoStageState {
             presented_frame_session_id: 0,
             right_key_down_at: None,
             right_key_long_press_active: false,
+            speed: 1.0,
             shortcut_osd: None,
             comment_scroll_shrink_t: 0.0,
             active_aspect_class: BiliVideoAspectClass::Widescreen,
@@ -601,7 +604,7 @@ impl BiliVideoStageState {
 }
 
 /// Unified auto-hide evaluation for both windowed player box and fullscreen video stage.
-/// - Forces `1.0` when paused, seeking/popover open, loading, or under `reduce_motion`.
+/// - Forces `1.0` when paused, seeking/popover open or loading. Reduced motion only makes it snap.
 /// - When cursor leaves the player area while playing, hides after `0.8s`.
 /// - When cursor idles inside the player area, hides after `2.5s` (`4.5s` near control chrome).
 pub fn eval_bili_video_player_hud_target(
@@ -611,9 +614,8 @@ pub fn eval_bili_video_player_hud_target(
     left_player_sec: f32,
     is_playing: bool,
     force_visible: bool,
-    reduce_motion: bool,
 ) -> f32 {
-    if force_visible || !is_playing || reduce_motion {
+    if force_visible || !is_playing {
         return 1.0;
     }
     if in_player {
@@ -990,7 +992,6 @@ pub fn eval_bili_video_hud_target(
     idle_sec: f32,
     is_playing: bool,
     force_visible: bool,
-    reduce_motion: bool,
 ) -> f32 {
     let in_win = mouse_pos.0 >= 0.0 && mouse_pos.1 >= 0.0;
     let near_chrome =
@@ -1002,8 +1003,13 @@ pub fn eval_bili_video_hud_target(
         idle_sec,
         is_playing,
         force_visible,
-        reduce_motion,
     )
+}
+
+/// `1.25x`, and `1.0x` for the normal speed.
+fn bili_speed_label(speed: f32) -> String {
+    let text = format!("{speed:.2}");
+    format!("{}x", text.strip_suffix('0').unwrap_or(&text))
 }
 
 /// Chevron that points down, and up once `open_t` reaches 1.
@@ -1028,6 +1034,9 @@ fn follow_button_width(r: &mut D2DRenderer, size: f32) -> f32 {
     let mut w = |label: &str| r.measure_single_line_text_width(&ui_label(label), size, 600);
     w("+ 关注").max(w("已关注")).ceil() + 24.0
 }
+
+/// Choices of the speed menu.
+const BILI_SPEEDS: [f32; 6] = [2.0, 1.5, 1.25, 1.0, 0.75, 0.5];
 
 const COMMENT_SIZE: f32 = 13.0;
 /// Comments below the video; the rest are in the comments window.
@@ -1287,6 +1296,9 @@ impl AppUi {
         self.clear_bili_video_seek_wait();
         self.clear_bili_video_startup_wait();
         self.release_bili_speed_boost();
+        if self.bili_video_stage.speed != 1.0 {
+            native_player::set_playback_rate(1.0);
+        }
         self.bili_video_stage.shortcut_osd = None;
         self.bili_video_stage.popover_shown = None;
         self.bili_video_stage.confirm_shown = None;
@@ -1868,8 +1880,26 @@ impl AppUi {
         self.bili_video_stage.right_key_down_at = None;
         if self.bili_video_stage.right_key_long_press_active {
             self.bili_video_stage.right_key_long_press_active = false;
-            native_player::set_playback_rate(1.0);
+            native_player::set_playback_rate(self.bili_video_rate());
         }
+    }
+
+    /// Speed chosen in the player for the open video. Everything else plays at normal speed.
+    fn bili_video_rate(&self) -> f64 {
+        if self.bili_video_stage.open && self.is_playing_bilibili_track() {
+            self.bili_video_stage.speed as f64
+        } else {
+            1.0
+        }
+    }
+
+    pub(in crate::app_ui) fn set_bili_video_speed(&mut self, speed: f32) {
+        self.bili_video_stage.speed = speed.clamp(0.5, 2.0);
+        self.bili_video_stage.active_popover = None;
+        if !self.bili_video_stage.right_key_long_press_active {
+            native_player::set_playback_rate(self.bili_video_rate());
+        }
+        self.show_bili_shortcut_osd(format!("播放速度 {}", bili_speed_label(self.bili_video_stage.speed)));
     }
 
     fn resolve_and_cache_bili_video_dimensions(&mut self) -> (u32, u32) {
@@ -2169,6 +2199,13 @@ impl AppUi {
         if !self.bili_video_stage.open {
             self.release_bili_speed_boost();
             return;
+        }
+        // Each new stream starts at normal speed.
+        if self.bili_video_stage.speed != 1.0 && !self.bili_video_stage.right_key_long_press_active {
+            let rate = self.bili_video_rate();
+            if native_player::get_playback_rate() != rate {
+                native_player::set_playback_rate(rate);
+            }
         }
         if let Some(down_at) = self.bili_video_stage.right_key_down_at {
             if !self.bili_video_stage.right_key_long_press_active
@@ -2801,7 +2838,6 @@ impl AppUi {
             left_player_sec,
             is_playing,
             force_hud,
-            reduce_motion,
         );
         let pop_target = if self.bili_video_stage.active_popover.is_some() {
             1.0f32
@@ -4351,10 +4387,10 @@ impl AppUi {
         self.draw_bili_seek_bar(r, seek, player_r);
 
         let cy = bar_r.y + 20.0;
-        let btn = |x: f32| RectF::new(x, cy - 11.0, 22.0, 22.0);
+        let btn = |x: f32| RectF::new(x, cy - 12.0, 24.0, 24.0);
         let play_r = btn(bar_r.x + 8.0);
         let play_icon = if is_playing { SfIcon::Pause } else { SfIcon::Play };
-        self.draw_bili_hud_button(r, play_r, "pip_play", play_icon, 5.0, None, UiAction::TogglePlayPause);
+        self.draw_bili_hud_button(r, play_r, "pip_play", play_icon, 6.0, None, UiAction::TogglePlayPause);
         r.draw_mono_text(
             &format_bili_duration(self.smtc.position_sec),
             RectF::new(play_r.right() + 5.0, cy - 7.0, 52.0, 14.0),
@@ -4365,10 +4401,10 @@ impl AppUi {
             true,
         );
 
-        let fs_r = btn(bar_r.right() - 30.0);
+        let fs_r = btn(bar_r.right() - 32.0);
         let fs_icon = SfIcon::FullscreenEnter;
-        self.draw_bili_hud_button(r, fs_r, "pip_fullscreen", fs_icon, 5.0, None, UiAction::ToggleFullscreen);
-        self.draw_bili_volume_menu_button(r, btn(fs_r.x - 26.0), "pip_volume", 5.0);
+        self.draw_bili_hud_button(r, fs_r, "pip_fullscreen", fs_icon, 6.0, None, UiAction::ToggleFullscreen);
+        self.draw_bili_volume_menu_button(r, btn(fs_r.x - 28.0), "pip_volume", 6.0);
         if pushed {
             r.pop_layer();
         }
@@ -4433,42 +4469,34 @@ impl AppUi {
             .map(format_bili_count)
             .unwrap_or_else(|| "分享".to_string());
 
-        let rail_items: [(Option<SfIcon>, &str, &str, bool, UiAction); 4] = [
+        let rail_items: [(SfIcon, &str, bool, UiAction); 4] = [
             (
-                Some(if self.bili_video_stage.liked {
-                    SfIcon::ThumbUpFilled
-                } else {
-                    SfIcon::ThumbUp
-                }),
-                "",
+                if self.bili_video_stage.liked { SfIcon::ThumbUpFilled } else { SfIcon::ThumbUp },
                 &like_lbl,
                 self.bili_video_stage.liked,
                 UiAction::ToggleBiliVideoLike,
             ),
             (
-                None,
-                "币",
+                SfIcon::Coin,
                 &coin_lbl,
                 self.bili_video_stage.coined == Some(true),
                 UiAction::CoinBiliVideo,
             ),
             (
-                Some(SfIcon::Star),
-                "",
+                SfIcon::Star,
                 &fav_lbl,
                 self.bili_video_stage.is_favored,
                 UiAction::ToggleBiliVideoFavorite,
             ),
             (
-                Some(SfIcon::Share),
-                "",
+                SfIcon::Share,
                 &share_lbl,
                 false,
                 UiAction::ShareBiliVideo,
             ),
         ];
 
-        for (idx, (icon_opt, glyph, lbl, active, act)) in rail_items.into_iter().enumerate() {
+        for (idx, (icon, lbl, active, act)) in rail_items.into_iter().enumerate() {
             if rail_y + btn_sz + 14.0 > dock_r.bottom() + 4.0 {
                 break;
             }
@@ -4492,21 +4520,8 @@ impl AppUi {
                 0.9,
             );
             let fg = bili_text_primary(is_light).lerp(bili_pink_text(is_light), on_t);
-            if let Some(ic) = icon_opt {
-                let inset = 10.0 - if active { pop_scale(on_t) * 3.0 } else { 0.0 };
-                r.draw_icon(ic, br.inset(inset, inset), fg);
-            } else {
-                r.draw_text(
-                    &ui_label(glyph),
-                    br,
-                    14.0,
-                    700,
-                    fg,
-                    TextAlign::Center,
-                    true,
-                    false,
-                );
-            }
+            let inset = 10.0 - if active { pop_scale(on_t) * 3.0 } else { 0.0 };
+            r.draw_icon(icon, br.inset(inset, inset), fg);
             r.draw_text(
                 &ui_label(lbl),
                 RectF::new(dock_r.x - 4.0, br.bottom() + 2.0, dock_r.w + 8.0, 15.0),
@@ -4550,7 +4565,7 @@ impl AppUi {
                 pill_r,
                 13.0,
                 if vol_mode {
-                    BILI_BLUE.with_alpha((if pill_hov { 0.42 } else { 0.30 }) * player_bar_a)
+                    BILI_PINK.with_alpha((if pill_hov { 0.42 } else { 0.30 }) * player_bar_a)
                 } else {
                     Color::rgba(14, 16, 22, (if pill_hov { 0.84 } else { 0.68 }) * player_bar_a)
                 },
@@ -4559,7 +4574,7 @@ impl AppUi {
                 pill_r,
                 13.0,
                 if vol_mode {
-                    BILI_BLUE.with_alpha(0.65 * player_bar_a)
+                    BILI_PINK.with_alpha(0.65 * player_bar_a)
                 } else {
                     Color::rgba(255, 255, 255, 0.20 * player_bar_a)
                 },
@@ -4765,42 +4780,34 @@ impl AppUi {
             .map(format_bili_count)
             .unwrap_or_else(|| "分享".to_string());
 
-        let rail_items: [(Option<SfIcon>, &str, &str, bool, UiAction); 4] = [
+        let rail_items: [(SfIcon, &str, bool, UiAction); 4] = [
             (
-                Some(if self.bili_video_stage.liked {
-                    SfIcon::ThumbUpFilled
-                } else {
-                    SfIcon::ThumbUp
-                }),
-                "",
+                if self.bili_video_stage.liked { SfIcon::ThumbUpFilled } else { SfIcon::ThumbUp },
                 &like_lbl,
                 self.bili_video_stage.liked,
                 UiAction::ToggleBiliVideoLike,
             ),
             (
-                None,
-                "币",
+                SfIcon::Coin,
                 &coin_lbl,
                 self.bili_video_stage.coined == Some(true),
                 UiAction::CoinBiliVideo,
             ),
             (
-                Some(SfIcon::Star),
-                "",
+                SfIcon::Star,
                 &fav_lbl,
                 self.bili_video_stage.is_favored,
                 UiAction::ToggleBiliVideoFavorite,
             ),
             (
-                Some(SfIcon::Share),
-                "",
+                SfIcon::Share,
                 &share_lbl,
                 false,
                 UiAction::ShareBiliVideo,
             ),
         ];
 
-        for (idx, (icon_opt, glyph, lbl, active, act)) in rail_items.into_iter().enumerate() {
+        for (idx, (icon, lbl, active, act)) in rail_items.into_iter().enumerate() {
             if rail_y + 46.0 > player_r.bottom() - eff_bar_h - 4.0 {
                 break;
             }
@@ -4815,21 +4822,8 @@ impl AppUi {
                 Color::rgba(14, 16, 22, 0.58 + 0.24 * hov_t).lerp(BILI_PINK.with_alpha(0.36), on_t),
             );
             let fg = Color::rgb(248, 249, 252).lerp(BILI_PINK, on_t);
-            if let Some(ic) = icon_opt {
-                let inset = 9.5 - if active { pop_scale(on_t) * 3.0 } else { 0.0 };
-                r.draw_icon(ic, br.inset(inset, inset), fg);
-            } else {
-                r.draw_text(
-                    &ui_label(glyph),
-                    br,
-                    13.5,
-                    700,
-                    fg,
-                    TextAlign::Center,
-                    true,
-                    false,
-                );
-            }
+            let inset = 9.5 - if active { pop_scale(on_t) * 3.0 } else { 0.0 };
+            r.draw_icon(icon, br.inset(inset, inset), fg);
             r.draw_text(
                 &ui_label(lbl),
                 RectF::new(rail_x - 8.0, br.bottom() + 1.0, btn_sz + 16.0, 14.0),
@@ -5350,7 +5344,7 @@ impl AppUi {
 
         let mut round = |ui: &mut Self, r: &mut D2DRenderer, key: &str, icon, open: bool, action| {
             let rect = RectF::new(rx - m.btn, cy - m.btn * 0.5, m.btn, m.btn);
-            let tint = open.then_some(BILI_BLUE);
+            let tint = open.then_some(BILI_PINK);
             ui.draw_bili_hud_button(r, rect, key, icon, m.icon_inset, tint, action);
             rx = rect.x - m.gap;
             rect
@@ -5369,7 +5363,7 @@ impl AppUi {
         let codec_on = codec != bilibili_api::BiliVideoCodecPref::Auto;
         let codec_lbl = format!("编码 {} ▾", ui_label(codec.label()));
         let codec_lbl = without_menu_mark(&codec_lbl);
-        let codec_tint = codec_on.then_some(BILI_BLUE);
+        let codec_tint = codec_on.then_some(BILI_PINK);
         let codec_act = UiAction::ToggleBiliVideoPopover(BiliVideoPopover::Codec);
         let dm_menu_lbl = without_menu_mark("弹幕▾");
         let dm_menu_act = UiAction::ToggleBiliVideoPopover(BiliVideoPopover::DanmakuSettings);
@@ -5384,6 +5378,10 @@ impl AppUi {
         };
         let quality_act = UiAction::ToggleBiliVideoPopover(BiliVideoPopover::Quality);
         place(self, r, &mut rx, left + 4.0 + volume_slot, &quality, None, quality_act);
+        let speed = self.bili_video_stage.speed;
+        let speed_lbl = if speed == 1.0 { ui_label("倍速").into_owned() } else { bili_speed_label(speed) };
+        let speed_act = UiAction::ToggleBiliVideoPopover(BiliVideoPopover::Speed);
+        place(self, r, &mut rx, left + 4.0 + volume_slot, &speed_lbl, on(speed != 1.0), speed_act);
         if fullscreen {
             place(self, r, &mut rx, min_x + 26.0, &codec_lbl, codec_tint, codec_act.clone());
             place(self, r, &mut rx, min_x, &dm_menu_lbl, None, dm_menu_act.clone());
@@ -5463,6 +5461,7 @@ impl AppUi {
         }
         let key = match (&action, popover) {
             (_, Some(BiliVideoPopover::Quality)) => "quality",
+            (_, Some(BiliVideoPopover::Speed)) => "speed",
             (_, Some(BiliVideoPopover::Codec)) => "codec",
             (_, Some(BiliVideoPopover::DanmakuSettings)) => "danmaku_menu",
             (UiAction::ToggleBiliDanmaku, _) => "danmaku",
@@ -5646,6 +5645,11 @@ impl AppUi {
                 let n = self.normalized_bili_heights().len();
                 (156.0f32, n as f32 * 32.0 + 42.0, "清晰度")
             }
+            BiliVideoPopover::Speed => {
+                let title = "播放速度";
+                let w = fit(title, 11.4, 600, 32.0).max(120.0);
+                (w, BILI_SPEEDS.len() as f32 * 32.0 + 42.0, title)
+            }
             BiliVideoPopover::Codec => {
                 let hw_row = fit(codec_hw, 11.4, 500, 76.0);
                 let hints = CODEC_HINTS
@@ -5654,7 +5658,7 @@ impl AppUi {
                     .fold(hw_row, f32::max);
                 (hints.clamp(224.0, 360.0), CODEC_HINTS.len() as f32 * 38.0 + 82.0, "视频编码")
             }
-            BiliVideoPopover::DanmakuSettings => (324.0f32, 388.0f32, "弹幕设置"),
+            BiliVideoPopover::DanmakuSettings => (324.0f32, 408.0f32, "弹幕设置"),
             BiliVideoPopover::PlayerSettings => {
                 let rows = player_toggles
                     .iter()
@@ -5685,7 +5689,7 @@ impl AppUi {
         } else {
             win_rect
         };
-        let px = (anchor.center_x() - pop_w * 0.5)
+        let mut px = (anchor.center_x() - pop_w * 0.5)
             .clamp(bounds.x + 10.0, (bounds.right() - pop_w - 10.0).max(bounds.x + 10.0));
         let slide = (1.0 - t) * 8.0;
         let anchor_gap = if pop == BiliVideoPopover::Volume {
@@ -5697,9 +5701,20 @@ impl AppUi {
             24.0
         };
         let mut py = anchor.y - items_h - anchor_gap + slide;
-        if py < win_rect.y + 50.0 {
-            py = (anchor.bottom() + 8.0 - slide)
-                .min((win_rect.bottom() - items_h - 12.0).max(win_rect.y + 12.0));
+        // In the window the title bar stays free.
+        let top = win_rect.y + if self.is_window_fullscreen { 8.0 } else { 50.0 };
+        if py < top {
+            let below = anchor.bottom() + 8.0;
+            if below + items_h <= win_rect.bottom() - 8.0 {
+                py = below - slide;
+            } else {
+                // Too tall for either side of its button: next to it, so the button stays free.
+                py = (win_rect.bottom() - items_h - 8.0).clamp(top, (anchor.bottom() - items_h).max(top));
+                px = anchor.x - pop_w - 8.0;
+                if px < win_rect.x + 8.0 {
+                    px = (anchor.right() + 8.0).min(win_rect.right() - pop_w - 8.0);
+                }
+            }
         }
         let pop_r = RectF::new(px, py, pop_w, items_h);
         self.bili_video_stage.popover_rect = pop_r;
@@ -5748,30 +5763,28 @@ impl AppUi {
             BiliVideoPopover::Quality => {
                 let cur_h = self.current_bili_quality_row();
                 for h in self.normalized_bili_heights() {
-                    let row_r = RectF::new(pop_r.x + 6.0, iy, pop_r.w - 12.0, 30.0);
-                    let active = h == cur_h;
-                    self.draw_bili_menu_row(
+                    self.draw_bili_check_row(
                         r,
-                        row_r,
+                        RectF::new(pop_r.x + 6.0, iy, pop_r.w - 12.0, 30.0),
                         fnv1a_hover_key("bv_quality", "") ^ h as u64,
-                        active.then_some(BILI_PINK),
+                        &bilibili_api::bili_height_label(h),
+                        h == cur_h,
                         UiAction::SetBiliVideoMaxHeight(h),
                     );
-                    label(
+                    iy += 32.0;
+                }
+            }
+            BiliVideoPopover::Speed => {
+                let current = self.bili_video_stage.speed;
+                for (i, speed) in BILI_SPEEDS.into_iter().enumerate() {
+                    self.draw_bili_check_row(
                         r,
-                        &bilibili_api::bili_height_label(h),
-                        RectF::new(row_r.x + 10.0, row_r.y, row_r.w - 34.0, row_r.h),
-                        12.0,
-                        if active { 600 } else { 500 },
-                        if active { BILI_PINK } else { HUD_FG },
+                        RectF::new(pop_r.x + 6.0, iy, pop_r.w - 12.0, 30.0),
+                        fnv1a_hover_key("bv_speed", "") ^ i as u64,
+                        &bili_speed_label(speed),
+                        speed == current,
+                        UiAction::SetBiliVideoSpeed(speed),
                     );
-                    if active {
-                        r.draw_icon(
-                            SfIcon::Check,
-                            RectF::new(row_r.right() - 22.0, row_r.center_y() - 6.0, 12.0, 12.0),
-                            BILI_PINK,
-                        );
-                    }
                     iy += 32.0;
                 }
             }
@@ -5784,7 +5797,7 @@ impl AppUi {
                         r,
                         row_r,
                         fnv1a_hover_key("bv_codec", "") ^ i as u64,
-                        active.then_some(BILI_BLUE),
+                        active.then_some(BILI_PINK),
                         UiAction::SetBiliVideoCodecPref(pref),
                     );
                     label(
@@ -5793,7 +5806,7 @@ impl AppUi {
                         RectF::new(row_r.x + 10.0, row_r.y + 3.0, row_r.w - 34.0, 16.0),
                         12.0,
                         600,
-                        if active { BILI_BLUE } else { HUD_FG },
+                        if active { BILI_PINK } else { HUD_FG },
                     );
                     label(
                         r,
@@ -5807,7 +5820,7 @@ impl AppUi {
                         r.draw_icon(
                             SfIcon::Check,
                             RectF::new(row_r.right() - 22.0, row_r.center_y() - 6.0, 12.0, 12.0),
-                            BILI_BLUE,
+                            BILI_PINK,
                         );
                     }
                     iy += 38.0;
@@ -5839,7 +5852,6 @@ impl AppUi {
                     r,
                     RectF::new(x_in, iy, w_in, 26.0),
                     "dm_tab",
-                    BILI_PINK,
                     [
                         (ui_label("外观设置"), tab == 0, UiAction::SetBiliDanmakuSettingsTab(0)),
                         (
@@ -5902,9 +5914,9 @@ impl AppUi {
                 // Rows 2 and 3: opacity and font scale sliders
                 let op = self.settings.bili_danmaku_opacity.clamp(0.20, 1.0);
                 let fs = self.settings.bili_danmaku_font_scale.clamp(0.65, 1.60);
-                for (key, lbl, value, part, accent) in [
-                    ("opacity", "不透明度", op, (op - 0.20) / 0.80, BILI_PINK),
-                    ("font", "字号大小", fs, (fs - 0.65) / 0.95, BILI_BLUE),
+                for (key, lbl, value, part) in [
+                    ("opacity", "不透明度", op, (op - 0.20) / 0.80),
+                    ("font", "字号大小", fs, (fs - 0.65) / 0.95),
                 ] {
                     label(r, lbl, RectF::new(x_in, iy, w_in - 60.0, 16.0), 11.0, 500, caption);
                     r.draw_mono_text(
@@ -5912,7 +5924,7 @@ impl AppUi {
                         RectF::new(pop_r.right() - 64.0, iy, 50.0, 16.0),
                         11.0,
                         600,
-                        accent,
+                        HUD_FG.with_alpha(0.90),
                         TextAlign::Right,
                         true,
                     );
@@ -5935,7 +5947,7 @@ impl AppUi {
                     r.fill_rounded_rect(
                         RectF::new(bar.x, bar.y, (bar.w * part).max(5.0), bar.h),
                         2.5,
-                        accent,
+                        BILI_PINK,
                     );
                     let knob = 6.0 + 1.6 * hov_t;
                     r.fill_circle(knob_x, bar.center_y() + 0.5, knob + 0.8, Color::rgba(0, 0, 0, 0.25));
@@ -5954,7 +5966,6 @@ impl AppUi {
                     r,
                     RectF::new(x_in, iy, w_in, 24.0),
                     "area",
-                    BILI_BLUE,
                     areas.map(|(lbl, v)| {
                         (ui_label(lbl), (area - v).abs() < 0.08, UiAction::SetBiliDanmakuArea(v))
                     }),
@@ -5970,7 +5981,6 @@ impl AppUi {
                     r,
                     RectF::new(x_in, iy, w_in, 24.0),
                     "speed",
-                    BILI_BLUE,
                     speeds.map(|(lbl, v)| {
                         (ui_label(lbl), (speed - v).abs() < 0.12, UiAction::SetBiliDanmakuSpeed(v))
                     }),
@@ -5978,16 +5988,16 @@ impl AppUi {
                 iy += 34.0;
 
                 // Row 6: Density pills
+                label(r, "弹幕密度", RectF::new(x_in, iy, w_in, 16.0), 11.0, 500, caption);
+                iy += 20.0;
                 let visible = self.settings.bili_danmaku_max_visible;
                 let densities: [(&str, usize); 3] = [("精简", 24), ("适中", 48), ("海量", 84)];
                 self.draw_bili_choice_row(
                     r,
                     RectF::new(x_in, iy, w_in, 24.0),
                     "density",
-                    BILI_PINK,
                     densities.map(|(lbl, v)| {
-                        let text = ui_label(&format!("密度:{lbl}")).into_owned();
-                        (text.into(), visible == v, UiAction::SetBiliDanmakuMaxVisible(v))
+                        (ui_label(lbl), visible == v, UiAction::SetBiliDanmakuMaxVisible(v))
                     }),
                 );
                 iy += 34.0;
@@ -6040,7 +6050,6 @@ impl AppUi {
                     r,
                     RectF::new(x_in, iy, w_in, 26.0),
                     "aspect",
-                    BILI_PINK,
                     BiliVideoAspectMode::ALL.map(|mode| {
                         (
                             ui_label(mode.label()),
@@ -6533,49 +6542,49 @@ impl AppUi {
         let coin_lbl = count(info_opt.map(|p| p.coin), "投币");
         let fav_lbl = count(info_opt.map(|p| p.favorite), "收藏");
         let share_lbl = count(info_opt.map(|p| p.share), "分享");
-        let actions_bar: [(&str, Option<SfIcon>, &str, bool, UiAction); 5] = [
+        let actions_bar: [(&str, SfIcon, &str, bool, UiAction); 5] = [
             (
                 "点赞",
-                Some(if self.bili_video_stage.liked {
-                    SfIcon::ThumbUpFilled
-                } else {
-                    SfIcon::ThumbUp
-                }),
+                if self.bili_video_stage.liked { SfIcon::ThumbUpFilled } else { SfIcon::ThumbUp },
                 &like_lbl,
                 self.bili_video_stage.liked,
                 UiAction::ToggleBiliVideoLike,
             ),
             (
                 "踩",
-                None,
+                if self.bili_video_stage.disliked {
+                    SfIcon::ThumbDownFilled
+                } else {
+                    SfIcon::ThumbDown
+                },
                 "不喜欢",
                 self.bili_video_stage.disliked,
                 UiAction::ToggleBiliVideoDislike,
             ),
             (
                 "币",
-                None,
+                SfIcon::Coin,
                 &coin_lbl,
                 self.bili_video_stage.coined == Some(true),
                 UiAction::CoinBiliVideo,
             ),
             (
                 "收藏",
-                Some(SfIcon::Star),
+                SfIcon::Star,
                 &fav_lbl,
                 self.bili_video_stage.is_favored,
                 UiAction::ToggleBiliVideoFavorite,
             ),
             (
                 "分享",
-                Some(SfIcon::Share),
+                SfIcon::Share,
                 &share_lbl,
                 false,
                 UiAction::ShareBiliVideo,
             ),
         ];
 
-        for (idx, (glyph_txt, icon_opt, lbl, active, act)) in actions_bar.into_iter().enumerate() {
+        for (idx, (key, icon, lbl, active, act)) in actions_bar.into_iter().enumerate() {
             let (row, col, cols) = match (two_rows, idx) {
                 (false, _) => (0.0, idx, 5.0),
                 (true, 0..=2) => (0.0, idx, 3.0),
@@ -6588,7 +6597,7 @@ impl AppUi {
                 act_w,
                 act_h,
             );
-            let id = fnv1a_hover_key("bv_act", glyph_txt);
+            let id = fnv1a_hover_key("bv_act", key);
             let hov_t = self.eval_hover_alpha(id, allow_hov && br.contains(mx, my));
             let on_t = self.eval_bili_slide(!id, if active { 1.0 } else { 0.0 }, 0.01);
             r.fill_rounded_rect(
@@ -6602,26 +6611,13 @@ impl AppUi {
                 .lerp(bili_text_primary(is_light), hov_t)
                 .lerp(bili_pink_text(is_light), on_t);
             let icon_cy = br.y + if compact { 12.75 } else { 14.5 };
-            if let Some(ic) = icon_opt {
-                let half =
-                    if compact { 7.75 } else { 8.5 } + if active { pop_scale(on_t) * 3.0 } else { 0.0 };
-                r.draw_icon(
-                    ic,
-                    RectF::new(br.center_x() - half, icon_cy - half, half * 2.0, half * 2.0),
-                    fg,
-                );
-            } else {
-                r.draw_text(
-                    &ui_label(glyph_txt),
-                    RectF::new(br.x, icon_cy - 9.5, br.w, 19.0),
-                    if compact { 12.6 } else { 13.5 },
-                    700,
-                    fg,
-                    TextAlign::Center,
-                    true,
-                    false,
-                );
-            }
+            let half =
+                if compact { 7.75 } else { 8.5 } + if active { pop_scale(on_t) * 3.0 } else { 0.0 };
+            r.draw_icon(
+                icon,
+                RectF::new(br.center_x() - half, icon_cy - half, half * 2.0, half * 2.0),
+                fg,
+            );
             r.draw_text(
                 &ui_label(lbl),
                 RectF::new(br.x + 2.0, br.y + if compact { 22.0 } else { 25.0 }, br.w - 4.0, 17.0),
@@ -6784,7 +6780,7 @@ impl AppUi {
                 bili_text_muted(is_light).with_alpha(0.55),
             );
             r.draw_text(
-                err.as_deref().unwrap_or("暂无评论"),
+                err.as_deref().map_or("暂无评论", page_bili_ui::bili_error_text),
                 RectF::new(x0, y + 46.0, w, 34.0),
                 12.5,
                 400,
@@ -7479,7 +7475,7 @@ impl AppUi {
                     false,
                 );
                 r.draw_text(
-                    msg,
+                    page_bili_ui::bili_error_text(msg),
                     RectF::new(card.x + 24.0, card.y + 52.0, card.w - 48.0, 38.0),
                     13.0,
                     400,

@@ -92,6 +92,10 @@ pub enum ContextMenuTarget {
     NowPlaying,
     LyricsTranslate,
     MinimalNowPlaying,
+    /// Order of the open library page.
+    LibrarySort,
+    /// The pages Back leads to.
+    BackHistory,
 }
 
 #[derive(Clone, Debug)]
@@ -107,6 +111,10 @@ pub struct ContextMenuState {
     pub last_floating_submenu: u8,
     pub lyrics_source_expanded: bool,
     pub from_lyrics: bool,
+    /// The row of the queue it was opened on.
+    pub queue_row: Option<usize>,
+    /// The line of lyrics under the pointer when the menu was opened.
+    pub lyrics_line: Option<String>,
     pub scroll_y: f32,
     pub max_scroll_y: f32,
     pub menu_rect: RectF,
@@ -139,6 +147,8 @@ impl ContextMenuState {
             last_floating_submenu: 0,
             lyrics_source_expanded: false,
             from_lyrics,
+            queue_row: None,
+            lyrics_line: None,
             scroll_y: 0.0,
             max_scroll_y: 0.0,
             menu_rect: RectF::default(),
@@ -1376,6 +1386,7 @@ pub struct CachedSmtcEnrichment {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BiliVideoPopover {
     Quality,
+    Speed,
     Codec,
     DanmakuSettings,
     PlayerSettings,
@@ -1450,6 +1461,11 @@ pub enum ActiveDrag {
         dragged: bool,
     },
     QueueRow(QueueRowDrag),
+    SidebarRow(SidebarRowDrag),
+    SidebarEdge {
+        grab: f32,
+        press_x: f32,
+    },
     SearchTextSelect,
 }
 
@@ -1619,9 +1635,11 @@ pub enum UiAction {
     CoverFlowSelect(i32),
     ToggleAlbumsCoverFlow,
     NavigateBack,
+    NavigateBackBy(usize),
     ToggleSidebar,
     ToggleSidebarEdit,
     ToggleSidebarItemHidden(String),
+    DragSidebarEdge,
     ToggleSectionLibrary,
     ToggleSectionPlaylists,
     ToggleSectionBiliSeasons,
@@ -2113,6 +2131,7 @@ pub enum UiAction {
     ToggleAggressiveMemoryRelease,
     TogglePerfMonitorOverlay,
     ToggleLyricsBlurMode,
+    CopyLyrics(String),
     SetLyricsBackdropStyle(LyricsBackdropStyle),
     CycleLyricsBackdropStyle,
     ToggleLyricsAudioLink,
@@ -2202,6 +2221,7 @@ pub enum UiAction {
     },
     CloseContextMenu,
     PlayNextTrack(AgentTrackInput),
+    PlayLastTrack(AgentTrackInput),
     QueueNextContainer {
         kind: String,
         id: String,
@@ -2224,6 +2244,13 @@ pub enum UiAction {
     SetDetailSortDescending(bool),
     /// Column title: ascending, descending, back to the list's own order.
     CycleDetailSort(DetailSortField),
+    OpenLibrarySortMenu {
+        anchor: RectF,
+    },
+    SetLibrarySort(DetailSortMode),
+    /// The same column title on the songs page of the library.
+    CycleLibrarySort(DetailSortField),
+    PlayLibraryShuffled,
     ToggleDetailDescription,
     ToggleAllTopSongs,
     AddTrackToPlaylist {
@@ -2287,6 +2314,7 @@ pub enum UiAction {
     ToggleBiliVideoHwAccel,
     SetBiliVideoCodecPref(crate::bilibili_api::BiliVideoCodecPref),
     SetBiliVideoMaxHeight(u32),
+    SetBiliVideoSpeed(f32),
     ToggleBiliVideoPopover(BiliVideoPopover),
     CloseBiliVideoPopover,
     ExpandBiliPiP,
@@ -2321,6 +2349,7 @@ pub enum UiAction {
     RetryBiliVideoComments,
     /// Shows a long comment in full, or folds it again.
     ToggleBiliCommentExpand(String),
+    ToggleBiliPostExpand(String),
     LoadMoreBiliVideoComments,
     UndoBiliSponsorSkip,
     AcceptBiliSponsorSkip,
@@ -2531,6 +2560,22 @@ impl DetailSortMode {
             (false, _) => Self { field, descending: false },
             (true, false) => Self { field, descending: true },
             (true, true) => Self::default(),
+        }
+    }
+
+    /// The same order for a list of songs. `Default` for what songs can't be sorted by.
+    pub fn track_order(self) -> LocalMusicSortMode {
+        use LocalMusicSortMode::*;
+        match (self.field, self.descending) {
+            (DetailSortField::Title, false) => TitleAsc,
+            (DetailSortField::Title, true) => TitleDesc,
+            (DetailSortField::Artist, false) => ArtistAsc,
+            (DetailSortField::Artist, true) => ArtistDesc,
+            (DetailSortField::Album, false) => AlbumAsc,
+            (DetailSortField::Album, true) => AlbumDesc,
+            (DetailSortField::Duration, false) => DurationAsc,
+            (DetailSortField::Duration, true) => DurationDesc,
+            (DetailSortField::Default | DetailSortField::Year, _) => Default,
         }
     }
 }
@@ -2747,7 +2792,10 @@ pub enum TrackListSource {
     HomeSongs,
     SearchSongs,
     SearchLocalSongs,
+    /// The library in its own order.
     LibrarySongs,
+    /// The songs page of the library as it is sorted and filtered.
+    LibraryView,
     LocalMusicSongs,
     DetailTracks,
 }

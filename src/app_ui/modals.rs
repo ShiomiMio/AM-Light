@@ -12,7 +12,7 @@ impl AppUi {
     /// and rounded `corner_radius` DIP clip.
     /// Returns `Some((panel_rect, ease, pushed_fade, pushed_clip))` when content should render.
     #[allow(clippy::too_many_arguments)]
-    fn begin_settings_style_modal_shell(
+    pub(in crate::app_ui) fn begin_settings_style_modal_shell(
         &mut self,
         r: &mut D2DRenderer,
         win_rect: RectF,
@@ -70,7 +70,7 @@ impl AppUi {
         Some((panel, ease, pushed_fade, pushed_clip))
     }
 
-    fn finish_settings_style_modal_shell(
+    pub(in crate::app_ui) fn finish_settings_style_modal_shell(
         r: &D2DRenderer,
         panel: RectF,
         ease: f32,
@@ -96,7 +96,7 @@ impl AppUi {
 
     /// Clean macOS-style solid rounded-rectangle modal button (zero Liquid Glass).
     #[allow(clippy::too_many_arguments)]
-    fn draw_modal_rect_button(
+    pub(in crate::app_ui) fn draw_modal_rect_button(
         &mut self,
         r: &mut D2DRenderer,
         rect: RectF,
@@ -177,7 +177,7 @@ impl AppUi {
     }
 
     /// Clean macOS-style solid rounded-rectangle close button (zero Liquid Glass).
-    fn draw_modal_close_rect_button(
+    pub(in crate::app_ui) fn draw_modal_close_rect_button(
         &mut self,
         r: &mut D2DRenderer,
         btn: RectF,
@@ -3071,7 +3071,7 @@ impl AppUi {
         // Header row + signed-in user VIP level pill
         r.draw_text(
             "网易云 · 一起听",
-            RectF::new(px, modal.y + 18.0, 200.0, 28.0),
+            RectF::new(px, modal.y + 18.0, (modal.w - 246.0).clamp(120.0, 300.0), 28.0),
             19.0,
             700,
             Theme::text_primary(),
@@ -3913,7 +3913,11 @@ impl AppUi {
         }
         let u = open_t.max(0.0);
         let tc = open_t.clamp(0.0, 1.0);
-        let translated = i18n::translate_ui_text(msg);
+        let translated = if is_err {
+            i18n::error_text_for(msg, i18n::active_resolved_language())
+        } else {
+            i18n::translate_ui_text(msg)
+        };
         let tr = translated.as_ref();
         let single_w = r.measure_single_line_text_width(tr, 12.8, 500).ceil();
         let icon = Self::banner_icon(msg, is_err);
@@ -3943,6 +3947,8 @@ impl AppUi {
         // A new message in an open toast: the capsule glides to its width, the text fades in.
         let swap = smoothstep(0.0, 1.0, self.banner_swap_t);
         let bw = base_w + (exp_w - base_w) * expand_t;
+        // The line is cut for the width at rest, or its end would come and go with the spring.
+        let room = (bw - 32.0 - icon_w).max(20.0);
         let bw = if swap < 1.0 { self.banner_swap_from_w + (bw - self.banner_swap_from_w) * swap } else { bw };
         if swap >= 1.0 {
             self.banner_swap_from_w = bw;
@@ -4003,9 +4009,9 @@ impl AppUi {
                 r.draw_text_raw(tr, text_r, 12.8, 500, toast_fg, align, false, true);
                 r.pop_clip();
             } else {
-                let room = (toast.w - 32.0 - icon_w).max(20.0);
                 let text_w = (single_w + 1.0).min(room);
                 let text_x = toast.center_x() - (text_w + icon_w) * 0.5 + icon_w;
+                r.push_clip(toast.inset(4.0, 0.0));
                 if let Some(icon) = icon {
                     let at = (text_x - icon_w * 0.5 - 4.0, toast.center_y());
                     Self::draw_banner_icon(r, icon, at, content_alpha);
@@ -4020,6 +4026,7 @@ impl AppUi {
                     true,
                     false,
                 );
+                r.pop_clip();
             }
         }
         if !is_closing {

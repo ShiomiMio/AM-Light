@@ -3035,7 +3035,13 @@ impl AppUi {
                     self.settings.reduce_motion,
                 ) {
                     self.backdrop_fp.valid = false;
+                } else {
+                    self.scroll_page_to_top();
                 }
+                return;
+            }
+            // A page that is scrolled goes back to its top first.
+            if record_history && !self.minimal_mode && self.scroll_page_to_top() {
                 return;
             }
             // Clicking sidebar `专辑` again while already on Albums toggles Cover Flow.
@@ -3127,7 +3133,7 @@ impl AppUi {
                 {
                     0.0
                 } else {
-                    Theme::SIDEBAR_WIDTH
+                    self.sidebar_width()
                 };
                 let prev_pal = if was_on_detail {
                     self.album_bg_expand
@@ -3195,8 +3201,11 @@ impl AppUi {
         } else if record_history && next == PageRoute::Settings {
             self.settings_nav.reset_to_root_instant();
         }
+        self.local_filter_focused = false;
+        self.local_anim.search_focus_t = 0.0;
+        self.local_anim.search_w_init = false;
+        self.local_anim.sort_reveal_t = 1.0;
         if next != PageRoute::LocalMusic {
-            self.local_filter_focused = false;
             self.local_more_menu_open = false;
             self.local_batch.active = false;
             self.local_batch.selected_ids.clear();
@@ -3204,8 +3213,6 @@ impl AppUi {
             self.local_anim.batch_t = 0.0;
             self.local_anim.more_popover_t = 0.0;
             self.local_anim.playlist_popover_t = 0.0;
-            self.local_anim.search_focus_t = 0.0;
-            self.local_anim.search_w_init = false;
         }
         if self.is_aggressive_memory_trim_enabled() {
             self.pending_route_mem_trim = true;
@@ -3487,6 +3494,8 @@ impl AppUi {
         // Whatever covers the page closes first, just as it does for Esc.
         if self.local_folder_modal.is_some()
             || self.comments_modal.open
+            || self.ne_inbox.open
+            || self.ne_inbox.create_playlist_open
             || (self.show_settings_overlay && !self.settings_window_view)
             || self.bili_video_stage.open
             || (!self.show_lyrics_overlay
@@ -3534,6 +3543,23 @@ impl AppUi {
         false
     }
 
+    /// Goes back several pages at once. Forward then leads through the ones in between.
+    pub(in crate::app_ui) fn navigate_back_by(&mut self, steps: usize) {
+        let len = self.nav_history.len();
+        let steps = steps.min(len);
+        if steps == 0 {
+            return;
+        }
+        let skipped = self.nav_history.split_off(len - (steps - 1));
+        let from = self.nav_history.len();
+        self.handle_action_navigate_back();
+        if self.nav_history.len() == from {
+            // A page inside the settings was open: Back has left only that.
+            self.handle_action_navigate_back();
+        }
+        self.nav_forward.extend(skipped.into_iter().rev());
+    }
+
     /// Returns to the page that Back last left, as `Alt+Right` and the side button do in Apple Music.
     pub fn trigger_forward_navigation(&mut self) -> bool {
         if self.minimal_mode
@@ -3553,6 +3579,7 @@ impl AppUi {
         self.scroll_restore = ScrollRestore::to(entry.scroll_y);
         self.scroll_y = entry.scroll_y;
         self.scroll_target_y = entry.scroll_y;
+        self.page_scrollbar.reset_for_route(entry.scroll_y);
         true
     }
 }

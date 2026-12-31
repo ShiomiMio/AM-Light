@@ -37,6 +37,16 @@ const SCENES: &[(&str, SceneFn)] = &[
         s.hover(|a| matches!(a, UiAction::OpenContainerFromCard { .. }));
     }),
     ("home_loading", |s| s.route(PageRoute::Home)),
+    ("home_placeholders", |s| s.placeholders(PageRoute::Home)),
+    ("discover_placeholders", |s| s.placeholders(PageRoute::Browse)),
+    ("radio_placeholders", |s| s.placeholders(PageRoute::Radio)),
+    ("home_charts", |s| {
+        s.ui.home_sections = vec![
+            section("chart", "热歌榜", HomeSectionLayout::RankedTracks, 0, 24),
+            section("quick", "快速开始", HomeSectionLayout::QuickActionGrid, 3, 6),
+        ];
+        s.route(PageRoute::Home);
+    }),
     ("discover", |s| {
         s.ui.browse_shelves = s.shelves();
         s.route(PageRoute::Browse);
@@ -63,12 +73,30 @@ const SCENES: &[(&str, SceneFn)] = &[
         s.ui.last_dispatched_query = "qwertyuiop".into();
     }),
     ("lib_songs", |s| s.route(PageRoute::LibSongs)),
+    ("lib_songs_scrolled", |s| {
+        s.route(PageRoute::LibSongs);
+        s.scroll(260.0);
+    }),
     ("lib_songs_hover", |s| {
         s.route(PageRoute::LibSongs);
         s.frames(4);
         s.at(700.0, 430.0);
     }),
+    ("lib_songs_sort_menu", |s| {
+        s.route(PageRoute::LibSongs);
+        s.ui.settings.library_songs_sort.field = DetailSortField::Artist;
+        s.frames(3);
+        s.click(|a| matches!(a, UiAction::OpenLibrarySortMenu { .. }));
+    }),
+    ("lib_songs_filter", |s| s.library_filter(PageRoute::LibSongs, "ar")),
+    ("lib_songs_no_match", |s| s.library_filter(PageRoute::LibSongs, "qwerty")),
+    ("lib_songs_by_length", |s| {
+        s.ui.settings.library_songs_sort =
+            DetailSortMode { field: DetailSortField::Duration, descending: true };
+        s.route(PageRoute::LibSongs);
+    }),
     ("lib_albums", |s| s.route(PageRoute::LibAlbums)),
+    ("lib_albums_filter", |s| s.library_filter(PageRoute::LibAlbums, "co")),
     ("lib_artists", |s| s.route(PageRoute::LibArtists)),
     ("lib_playlists", |s| s.route(PageRoute::LibPlaylists)),
     ("lib_empty", |s| {
@@ -141,6 +169,27 @@ const SCENES: &[(&str, SceneFn)] = &[
         s.home();
         s.act(UiAction::ToggleSidebarEdit);
     }),
+    ("sidebar_drag", |s| {
+        s.home();
+        s.act(UiAction::ToggleSidebarEdit);
+        s.frames(30);
+        s.ui.on_mouse_down(120.0, 340.0);
+        s.at(130.0, 400.0);
+    }),
+    ("sidebar_wide", |s| {
+        s.ui.settings.sidebar_width = 340.0;
+        s.home();
+    }),
+    ("back_history", |s| {
+        s.home();
+        s.act(UiAction::Navigate(PageRoute::LibAlbums));
+        s.album();
+        s.act(UiAction::Navigate(PageRoute::LibSongs));
+        s.frames(30);
+        let back = s.ui.hit_regions.iter().find(|h| matches!(h.action, UiAction::NavigateBack));
+        let at = back.expect("Back button").rect;
+        s.ui.on_right_click(at.center_x(), at.center_y());
+    }),
     ("sidebar_footer", |s| {
         s.home();
         s.frames(3);
@@ -177,6 +226,15 @@ const SCENES: &[(&str, SceneFn)] = &[
         s.frames(3);
         s.act(UiAction::ToggleQueuePopover);
     }),
+    ("queue_menu", |s| {
+        s.home();
+        s.queue();
+        s.frames(3);
+        s.act(UiAction::ToggleQueuePopover);
+        s.settle();
+        let row = s.find(|a| matches!(a, UiAction::JumpQueueIndex(4)));
+        s.ui.on_right_click(row.x + 90.0, row.center_y());
+    }),
     ("queue_empty", |s| {
         s.home();
         s.frames(3);
@@ -189,10 +247,10 @@ const SCENES: &[(&str, SceneFn)] = &[
         s.at(icon.center_x(), icon.center_y());
     }),
     ("output_devices", |s| {
-        s.home();
-        s.frames(3);
-        s.act(UiAction::ToggleOutputDevicePopover);
+        s.settings(SettingsSectionId::Audio);
         s.ui.devices = devices();
+        s.settle();
+        s.act(UiAction::ToggleOutputDevicePopover);
     }),
     ("more", |s| {
         s.home();
@@ -216,6 +274,18 @@ const SCENES: &[(&str, SceneFn)] = &[
         s.click(|a| matches!(a, UiAction::OpenDetailContextMenu { .. }));
         s.frames(3);
         s.act(UiAction::ToggleContextSortSubmenu);
+    }),
+    ("context_menu_album", |s| {
+        s.home();
+        s.frames(3);
+        let anchor = RectF::new(s.w * 0.5, s.h * 0.4, 1.0, 1.0);
+        let card = MediaCardItem {
+            id: "1".into(),
+            kind: "albums".into(),
+            title: "Aurora Highway".into(),
+            ..Default::default()
+        };
+        s.act(UiAction::OpenPlaylistCardContextMenu { card, anchor });
     }),
     ("lyrics_menu", |s| s.lyrics_menu(ContextMenuTarget::NowPlaying)),
     ("lyrics_menu_bright", |s| {
@@ -328,7 +398,137 @@ const SCENES: &[(&str, SceneFn)] = &[
         s.queue();
         s.lyrics(word_lyrics());
         s.frames(3);
-        s.act(UiAction::ToggleQueuePopover);
+        s.ui.handle_lyrics_action(LyricsHitAction::ToggleLyricsQueue);
+    }),
+    ("lyrics_line_menu", |s| {
+        s.lyrics(word_lyrics());
+        s.frames(4);
+        s.ui.on_right_click(s.w * 0.6, s.h * 0.32);
+    }),
+    ("lyrics_untimed", |s| {
+        let text: Vec<String> = word_lyrics().lines.iter().map(|l| l.text.clone()).collect();
+        let l = crate::lyrics::parse_unsynced_plain_lyrics(&text.join("\n"), 248.0, "LRCLIB");
+        s.lyrics(l.expect("plain lyrics"));
+    }),
+    ("lyrics_scrolled", |s| {
+        s.lyrics(word_lyrics());
+        s.frames(4);
+        s.at(s.w * 0.7, s.h * 0.45);
+        s.ui.on_wheel(-4.0);
+    }),
+    ("lyrics_line_hover", |s| {
+        s.lyrics(word_lyrics());
+        s.frames(4);
+        s.at(s.w * 0.7, s.h * 0.62);
+    }),
+    ("lyrics_interlude", |s| {
+        let mut l = word_lyrics();
+        for line in l.lines.iter_mut().skip(15) {
+            line.start_sec += 24.0;
+            line.end_sec += 24.0;
+            for w in &mut line.syllables {
+                w.start_sec += 24.0;
+                w.end_sec += 24.0;
+            }
+        }
+        s.lyrics(l);
+        s.play_from(70.0);
+    }),
+    ("lyrics_end", |s| {
+        s.lyrics(word_lyrics());
+        s.play_from(143.0);
+    }),
+    ("lyrics_furigana", |s| {
+        let l = japanese_lyrics();
+        s.ui.settings.lyrics_show_furigana = true;
+        s.ui.lyrics_view.show_furigana = true;
+        s.ui.lyrics_view.show_romaji = false;
+        crate::furigana::set_readings_for_test(&l, &japanese_readings);
+        s.lyrics(l);
+    }),
+    ("lyrics_all_rows", |s| {
+        let l = japanese_lyrics();
+        s.ui.settings.lyrics_show_furigana = true;
+        s.ui.lyrics_view.show_furigana = true;
+        crate::furigana::set_readings_for_test(&l, &japanese_readings);
+        s.lyrics(l);
+    }),
+    ("lyrics_duet", |s| {
+        s.lyrics(ttml_lyrics("en", &[
+            ("v1", "City |lights |keep |calling |home", "(calling |home)"),
+            ("v2", "Hold |me |under |neon |rain", ""),
+            ("v1", "Every |heartbeat |paints |the |horizon", "(ooh)"),
+            ("v2", "Only |morning |knows |our |names", ""),
+        ]));
+    }),
+    ("lyrics_rtl", |s| {
+        s.lyrics(ttml_lyrics("ar", &[
+            ("v1", "أضواء |المدينة |تناديني", ""),
+            ("v2", "خذني |معك |إلى |البعيد", ""),
+            ("v1", "كل |نبضة |ترسم |الأفق |في |عيني", "(في |عيني)"),
+        ]));
+    }),
+    ("lyrics_korean", |s| {
+        let mut l = ttml_lyrics("ko", &[
+            ("v1", "서울의 |밤은 |길고 |조용해", ""),
+            ("v1", "너의 |이름을 |다시 |불러 |본다", ""),
+            ("v1", "불빛 |아래 |우리 |둘이", "(우리 |둘이)"),
+        ]);
+        let rows = [
+            ("seourui bameun gilgo joyonghae", "首尔的夜又长又安静"),
+            ("neoui ireumeul dasi bulleo bonda", "再一次呼唤你的名字"),
+            ("bulbit arae uri duri", "灯光之下，我们两个人"),
+        ];
+        for (i, line) in l.lines.iter_mut().enumerate() {
+            line.romaji = Some(rows[i % 3].0.into());
+            line.translation = Some(rows[i % 3].1.into());
+        }
+        s.lyrics(l);
+    }),
+    ("lyrics_long", |s| {
+        s.lyrics(ttml_lyrics("en", &[
+            ("v1", "I |was |standing |at |the |corner |of |the |street |we |used |to |know, |counting |every |window |till |the |lights |went |low", ""),
+            ("v1", "And |nobody |ever |told |me |that |the |quiet |would |be |loud", "(and |nobody |ever |told |me |so)"),
+            ("v1", "Incomprehensibilities |and |counterrevolutionaries", ""),
+        ]));
+    }),
+    ("lyrics_bright", |s| {
+        s.lyrics(word_lyrics());
+        s.ui.smtc.artwork_url = Some(art(6));
+    }),
+    ("lyrics_no_cover", |s| {
+        s.lyrics(word_lyrics());
+        s.ui.smtc.artwork_url = None;
+    }),
+    ("lyrics_silk", |s| s.backdrop(LyricsBackdropStyle::Silk, 0)),
+    ("lyrics_silk_bright", |s| s.backdrop(LyricsBackdropStyle::Silk, 6)),
+    ("lyrics_latent", |s| s.backdrop(LyricsBackdropStyle::Latent, 0)),
+    ("lyrics_latent_bright", |s| s.backdrop(LyricsBackdropStyle::Latent, 6)),
+    ("lyrics_long_title", |s| {
+        s.lyrics(word_lyrics());
+        s.ui.smtc.title = "A Very Long Song Title That Goes On (feat. Somebody Else) [2026 Remastered Edition]".into();
+        s.ui.smtc.artist = "The International Philharmonic Lumen Orchestra & Friends".into();
+    }),
+    ("lyrics_buffering", |s| {
+        s.lyrics(word_lyrics());
+        s.ui.playback_loading = true;
+        s.ui.playback_loading_started = Some(Instant::now());
+    }),
+    ("comments_empty", |s| s.comments_with(|p| p.items.clear())),
+    ("comments_error", |s| s.comments_with(|p| {
+        p.items.clear();
+        p.error = Some("timeout".into());
+    })),
+    ("comments_loading", |s| {
+        s.home();
+        s.ui.settings.playback_backend = PlaybackBackend::NetEase;
+        s.frames(2);
+        s.act(UiAction::OpenCommentsModal);
+        s.ui.comments_modal.loading = true;
+    }),
+    ("comments_lyrics", |s| {
+        s.lyrics(word_lyrics());
+        s.comments_page(|_| ());
     }),
     ("visualizer", |s| s.route(PageRoute::Visualizer)),
     ("settings", |s| s.route(PageRoute::Settings)),
@@ -340,7 +540,10 @@ const SCENES: &[(&str, SceneFn)] = &[
     ("settings_lyrics", |s| s.settings(SettingsSectionId::Lyrics)),
     ("settings_advanced", |s| s.settings(SettingsSectionId::Advanced)),
     ("settings_about", |s| s.settings(SettingsSectionId::About)),
-    ("settings_hotkeys", |s| s.settings_detail(SettingsDetailPage::Hotkeys)),
+    ("settings_hotkeys", |s| {
+        s.ui.settings.global_hotkeys_enabled = true;
+        s.settings_detail(SettingsDetailPage::Hotkeys);
+    }),
     ("settings_colors", |s| s.settings_detail(SettingsDetailPage::CustomColors)),
     ("settings_background", |s| s.settings_detail(SettingsDetailPage::AppBackground)),
     ("settings_background_media", |s| {
@@ -355,25 +558,196 @@ const SCENES: &[(&str, SceneFn)] = &[
     ("settings_cache", |s| s.settings_detail(SettingsDetailPage::Cache)),
     ("settings_custom_sources", |s| s.settings_detail(SettingsDetailPage::CustomSources)),
     ("settings_plugins", |s| s.settings_detail(SettingsDetailPage::Plugins)),
+    ("plugins_none", |s| s.settings_window(SettingsDetailPage::Plugins)),
+    ("plugins_list", |s| s.plugins(None)),
+    ("plugins_open", |s| s.plugins(Some("com.example.demo"))),
+    ("plugins_open_native", |s| s.plugins(Some("com.example.native-rpc"))),
+    ("plugins_loading", |s| {
+        s.settings_window(SettingsDetailPage::Plugins);
+        s.ui.plugins_ui.scanning = true;
+    }),
+    ("plugins_failed", |s| {
+        s.plugins(None);
+        s.ui.plugins_ui.url_input = "https://example.com/plugins/aurora.zip".into();
+        s.ui.handle_plugin_imported(Err(
+            "unsupported plugin URL file 'aurora.zip': expected .js, .amtheme.json, .amlyrics.json, or .clap".into(),
+        ));
+    }),
+    ("plugins_safe_mode", |s| {
+        s.plugins(None);
+        s.ui.plugins_ui.safe_mode_override = Some(crate::plugins::SafeModePolicy::active_with(
+            crate::plugins::SafeModeReason::BootCrashLoop { unclean_starts: 3, window_sec: 60 },
+        ));
+        for p in &mut s.ui.plugins_ui.plugins {
+            p.status = crate::plugins::PluginRuntimeStatus::BypassedSafeMode;
+        }
+        s.ui.plugins_ui.bump_rev();
+    }),
+    ("plugins_remove", |s| {
+        s.plugins(None);
+        s.act(UiAction::AskBefore(Box::new(UiAction::PluginRemove("com.example.demo".into()))));
+    }),
+    ("plugins_trust", |s| {
+        s.plugins(None);
+        s.act(UiAction::AskBefore(Box::new(UiAction::PluginTrust("com.example.native-rpc".into()))));
+    }),
+    ("sources_none", |s| s.settings_window(SettingsDetailPage::CustomSources)),
+    ("sources_list", |s| s.sources()),
+    ("sources_failed", |s| {
+        s.sources();
+        s.ui.custom_source_ui.url_input = "https://example.com/source.js".into();
+        s.ui.custom_source_ui.status_msg = Some(("在线音源下载失败：HTTP 404".into(), true));
+    }),
+    ("sources_home", |s| {
+        s.ui.settings.playback_backend = PlaybackBackend::CustomSource;
+        s.route(PageRoute::Home);
+        s.ui.custom_source_ui.registry = page_custom_sources::tests::demo_registry();
+        crate::custom_sources::downloader::set_tasks_for_preview(
+            page_custom_sources::tests::demo_tasks(),
+        );
+    }),
     ("settings_bili", |s| s.settings_detail(SettingsDetailPage::BiliPlayback)),
+    ("settings_proxy", |s| s.settings_detail(SettingsDetailPage::Proxy)),
+    ("settings_diagnostics", |s| s.settings_detail(SettingsDetailPage::Diagnostics)),
+    ("settings_spatial", |s| {
+        s.ui.binaural.active = true;
+        s.settings_detail(SettingsDetailPage::SpatialAudio);
+    }),
+    ("settings_quality_badge", |s| {
+        s.ui.settings.lyrics_audio_quality_badge.enabled = true;
+        s.settings_detail(SettingsDetailPage::QualityBadge);
+    }),
+    ("settings_refresh_rates", |s| s.settings_detail(SettingsDetailPage::RefreshRates)),
+    ("settings_supporters", |s| s.settings_detail(SettingsDetailPage::Supporters)),
+    ("settings_background_gradient", |s| {
+        s.ui.settings.custom_bg_mode = CustomBgMode::SolidColor;
+        s.ui.settings.custom_bg_gradient_enabled = true;
+        s.settings_detail(SettingsDetailPage::AppBackground);
+    }),
+    ("settings_netease", |s| {
+        s.ui.settings.playback_backend = PlaybackBackend::NetEase;
+        s.settings(SettingsSectionId::Sources);
+    }),
+    ("settings_search", |s| s.settings_search("歌词")),
+    ("settings_search_none", |s| s.settings_search("zzz")),
     ("settings_window", |s| {
         s.home();
         s.frames(3);
         s.ui.open_settings_overlay(None);
     }),
-    ("settings_window_appearance", |s| {
-        s.home();
+    ("ne_home", |s| s.netease(PageRoute::Home)),
+    ("ne_home_scrolled", |s| {
+        s.netease(PageRoute::Home);
+        s.scroll(700.0);
+    }),
+    ("ne_home_hover", |s| {
+        s.netease(PageRoute::Home);
+        s.frames(4);
+        s.hover(|a| matches!(a, UiAction::OpenContainerFromCard { kind, .. } if kind == "ne-playlist"));
+    }),
+    ("ne_home_loading", |s| {
+        s.netease(PageRoute::Home);
+        s.ui.home_sections.clear();
+    }),
+    ("ne_home_signed_out", |s| {
+        s.netease(PageRoute::Home);
+        s.ui.settings.netease_cookie.clear();
+        s.ui.netease_account = Default::default();
+        s.ui.sidebar_playlists.clear();
+    }),
+    ("ne_browse", |s| s.netease(PageRoute::Browse)),
+    ("ne_browse_scrolled", |s| {
+        s.netease(PageRoute::Browse);
+        s.scroll(620.0);
+    }),
+    ("ne_browse_playlists", |s| s.netease_tab(1)),
+    ("ne_browse_charts", |s| s.netease_tab(2)),
+    ("ne_browse_artists", |s| s.netease_tab(3)),
+    ("ne_browse_category", |s| s.netease_tab(5)),
+    ("ne_browse_category_loading", |s| {
+        s.netease_tab(5);
+        s.ui.ne_browse_cat_cards.values_mut().for_each(Vec::clear);
+    }),
+    ("ne_radio", |s| s.netease(PageRoute::Radio)),
+    ("ne_inbox", |s| s.netease_inbox(0)),
+    ("ne_inbox_comments", |s| s.netease_inbox(1)),
+    ("ne_inbox_empty", |s| s.netease_inbox(2)),
+    ("ne_inbox_loading", |s| {
+        s.netease_inbox(0);
+        s.ui.ne_inbox.conversations.clear();
+        s.ui.ne_inbox.loading = true;
+    }),
+    ("ne_inbox_error", |s| {
+        s.netease_inbox(3);
+        s.ui.ne_inbox.error = Some("error sending request for url: operation timed out".into());
+    }),
+    ("ne_inbox_thread", |s| s.netease_thread()),
+    ("ne_new_playlist", |s| {
+        s.netease(PageRoute::Home);
         s.frames(3);
-        s.ui.open_settings_overlay(Some(SettingsSectionId::Appearance));
+        s.act(UiAction::OpenNetEaseCreatePlaylist);
+        for ch in "深夜自习室 Late Night".chars() {
+            s.ui.on_char_input(ch);
+        }
+    }),
+    ("ne_qr", |s| s.netease_qr(801)),
+    ("ne_qr_zoom", |s| {
+        s.netease_qr(801);
+        s.act(UiAction::OpenQrZoomModal);
+    }),
+    ("ne_qr_zoom_scanned", |s| {
+        s.netease_qr(802);
+        s.act(UiAction::OpenQrZoomModal);
+    }),
+    ("ne_qr_zoom_expired", |s| {
+        s.netease_qr(800);
+        s.act(UiAction::OpenQrZoomModal);
+    }),
+    ("kugou_qr_zoom", |s| {
+        s.netease_qr(801);
+        s.ui.settings.playback_backend = PlaybackBackend::KuGou;
+        s.ui.kugou_qr_mode = crate::kugou_api::KuGouQrLoginMode::Concept;
+        s.ui.kugou_qr = s.ui.netease_qr.take().map(|qr| NetEaseQrState {
+            status_code: 1,
+            status_text: "等待使用手机「酷狗概念版」扫描二维码…".into(),
+            ..qr
+        });
+        s.act(UiAction::OpenQrZoomModal);
     }),
     ("custom_source_home", |s| {
         s.ui.settings.playback_backend = PlaybackBackend::CustomSource;
         s.route(PageRoute::Home);
     }),
     ("bili_home", |s| s.bili(PageRoute::Home)),
-    ("bili_favorites", |s| s.bili(PageRoute::BiliFavorites)),
-    ("bili_dynamic", |s| s.bili(PageRoute::BiliDynamic)),
-    ("bili_messages", |s| s.bili(PageRoute::BiliMessages)),
+    ("bili_home_card_hover", |s| {
+        s.bili(PageRoute::Home);
+        s.frames(4);
+        s.at(s.w - 140.0, 270.0);
+    }),
+    ("bili_home_loading", |s| {
+        s.bili(PageRoute::Home);
+        s.ui.bili_home.feed_items.clear();
+        s.ui.bili_home.feed_loading = true;
+    }),
+    ("bili_home_error", |s| {
+        s.bili(PageRoute::Home);
+        s.ui.bili_home.feed_items.clear();
+        s.ui.bili_home.feed_error = Some("首页推荐请求失败: error sending request for url".into());
+    }),
+    ("bili_ranking", |s| {
+        s.bili(PageRoute::Home);
+        s.ui.bili_home.active_tab = page_bili_home::BiliHomeTab::Ranking(0);
+    }),
+    ("bili_favorites", |s| s.bili_signed_in(PageRoute::BiliFavorites)),
+    ("bili_dynamic", |s| {
+        s.bili_signed_in(PageRoute::BiliDynamic);
+        s.ui.bili_social.dyn_filter = crate::bilibili_api::BiliDynamicFilter::All;
+    }),
+    ("bili_dynamic_videos", |s| s.bili_signed_in(PageRoute::BiliDynamic)),
+    ("bili_messages", |s| s.bili_signed_in(PageRoute::BiliMessages)),
+    ("bili_signed_out", |s| s.bili(PageRoute::BiliFavorites)),
+    ("bili_watch_later", |s| s.bili_detail("bili-toview", "稍后再看", "24 个视频")),
+    ("bili_creator", |s| s.bili_detail("bili-up", "流明管弦乐团", "128万 粉丝")),
     ("bili_video", |s| s.bili_video()),
     ("bili_video_skipped", |s| {
         s.bili_video();
@@ -414,6 +788,76 @@ const SCENES: &[(&str, SceneFn)] = &[
         s.frames(3);
         s.ui.bili_video_stage.left_scroll_target_y = 9000.0;
     }),
+    ("bili_video_playing", |s| s.bili_video_playing(1920, 1080)),
+    ("bili_video_seek", |s| {
+        s.bili_video_playing(1920, 1080);
+        s.skip_segments();
+        s.frames(3);
+        s.hover(|a| matches!(a, UiAction::ScrubMiniPlayerSeek(_)));
+    }),
+    ("bili_video_pip_half", |s| {
+        s.bili_video_playing(1920, 1080);
+        s.bili_scroll(0.5);
+    }),
+    ("bili_video_pip", |s| {
+        s.bili_video_playing(1920, 1080);
+        s.bili_scroll(1.2);
+    }),
+    ("bili_video_pip_hover", |s| {
+        s.bili_video_playing(1920, 1080);
+        s.bili_scroll(1.2);
+        s.frames(4);
+        let r = s.ui.bili_video_stage.player_rect;
+        s.at(r.center_x(), r.center_y());
+    }),
+    ("bili_video_square", |s| s.bili_video_playing(1440, 1080)),
+    ("bili_video_portrait", |s| s.bili_video_playing(1080, 1920)),
+    ("bili_video_portrait_volume", |s| {
+        s.bili_video_playing(1080, 1920);
+        s.frames(3);
+        s.act(UiAction::ToggleBiliVideoPopover(BiliVideoPopover::Volume));
+    }),
+    ("bili_video_quality", |s| {
+        s.bili_video_playing(1920, 1080);
+        s.ui.bili_video_stage.available_heights = vec![2160, 1080, 720, 480, 360];
+        s.frames(3);
+        s.act(UiAction::ToggleBiliVideoPopover(BiliVideoPopover::Quality));
+    }),
+    ("bili_video_speed", |s| {
+        s.bili_video_playing(1920, 1080);
+        s.frames(3);
+        s.act(UiAction::SetBiliVideoSpeed(1.5));
+        s.act(UiAction::ToggleBiliVideoPopover(BiliVideoPopover::Speed));
+    }),
+    ("bili_video_codec", |s| {
+        s.bili_video_playing(1920, 1080);
+        s.frames(3);
+        s.act(UiAction::ToggleBiliVideoPopover(BiliVideoPopover::Codec));
+    }),
+    ("bili_video_fullscreen", |s| {
+        s.bili_video_playing(1920, 1080);
+        s.ui.is_window_fullscreen = true;
+        s.frames(3);
+        s.at(s.w * 0.5, s.h - 30.0);
+    }),
+    ("bili_video_coin", |s| {
+        s.bili_video_playing(1920, 1080);
+        s.ui.bili_video_stage.confirm = Some(BiliVideoConfirm::Coin);
+    }),
+    ("bili_video_loading", |s| {
+        s.bili_video();
+        s.ui.bili_video_stage.page_info = None;
+        s.ui.bili_video_stage.page_info_loading = true;
+        s.ui.bili_video_stage.comments.clear();
+        s.ui.bili_video_stage.comments_loading = true;
+    }),
+    ("bili_video_failed", |s| {
+        s.bili_video_playing(1920, 1080);
+        s.ui.bili_video_engine.stop();
+        s.ui.bili_video_engine.mark_unavailable("啥都木有 (-404)".into());
+        s.ui.bili_video_stage.comments.clear();
+        s.ui.bili_video_stage.comments_error = Some("评论区已关闭".into());
+    }),
 ];
 
 /// Name, what is on screen before, and what starts the change.
@@ -446,11 +890,121 @@ const STRIPS: &[(&str, SceneFn, SceneFn)] = &[
     }),
     ("move_sidebar", |s| s.home(), |s| s.act(UiAction::ToggleSidebar)),
     ("move_settings_window", |s| s.home(), |s| s.ui.open_settings_overlay(None)),
+    ("move_settings_push", |s| s.settings(SettingsSectionId::Lyrics), |s| {
+        s.settings_click(|a| matches!(a, UiAction::OpenSettingsDetail(SettingsDetailPage::DesktopLyrics)));
+    }),
+    ("move_settings_pop", |s| s.settings_detail(SettingsDetailPage::DesktopLyrics), |s| {
+        s.settings_click(|a| matches!(a, UiAction::CloseSettingsDetail));
+    }),
     ("move_toast", |s| s.home(), |s| s.toast("已添加到资料库", false)),
+    ("move_shelf", |s| s.home(), |s| {
+        let next = |a: &UiAction| matches!(a, UiAction::PageShelf { forward: true, .. });
+        s.at(700.0, 250.0);
+        s.frames(4);
+        s.hover(next);
+        let action = s.ui.hit_regions.iter().find(|h| next(&h.action)).map(|h| h.action.clone());
+        s.act(action.expect("the first shelf scrolls"));
+    }),
+    ("move_ne_inbox", |s| {
+        s.netease(PageRoute::Home);
+        s.netease_messages();
+    }, |s| s.act(UiAction::OpenNetEaseInbox)),
     ("move_wheel", |s| s.home(), |s| {
         s.at(700.0, 400.0);
         s.ui.on_wheel(-3.0);
     }),
+    ("move_back", |s| {
+        s.home();
+        s.scroll(500.0);
+        s.act(UiAction::Navigate(PageRoute::LibSongs));
+    }, |s| s.act(UiAction::NavigateBack)),
+    ("move_album_back", |s| {
+        s.home();
+        s.frames(4);
+        s.click(|a| matches!(a, UiAction::OpenContainerFromCard { .. }));
+        let data = s.album_data();
+        s.ui.detail_data = Some(data);
+        s.ui.detail_loading = false;
+    }, |s| s.act(UiAction::NavigateBack)),
+    ("move_route_twice", |s| s.home(), |s| {
+        s.act(UiAction::Navigate(PageRoute::LibSongs));
+        s.frames(5);
+        s.act(UiAction::Navigate(PageRoute::LibAlbums));
+    }),
+    ("move_loaded", |s| {
+        s.route(PageRoute::Home);
+        s.ui.home_in_flight.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+    }, |s| {
+        s.ui.home_in_flight.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
+        s.home();
+    }),
+    ("move_cover", |s| {
+        s.ui.lib_songs = (0..40)
+            .map(|i| {
+                let mut t = track(i);
+                t.artwork_url = Some(format!("https://example.test/late/{}.jpg", i % 4));
+                t
+            })
+            .collect();
+        s.route(PageRoute::LibSongs);
+    }, |s| {
+        for i in 0..4 {
+            let url = format!("https://example.test/late/{i}.jpg");
+            s.r.upload_decoded_artwork(url, cover(i), false);
+        }
+    }),
+    ("move_cover_flow", |s| s.route(PageRoute::LibAlbums), |s| s.act(UiAction::ToggleAlbumsCoverFlow)),
+    ("move_tab", |s| s.search("night"), |s| s.act(UiAction::SetSearchFilter(1))),
+    ("move_local_tab", |s| s.local(LocalMusicSubTab::Songs), |s| {
+        s.act(UiAction::SetLocalMusicSubTab(LocalMusicSubTab::Albums));
+    }),
+    ("move_queue_remove", |s| {
+        s.home();
+        s.queue();
+        s.frames(3);
+        s.act(UiAction::ToggleQueuePopover);
+    }, |s| s.act(UiAction::RemoveQueueIndex(1))),
+    ("move_queue_close", |s| {
+        s.home();
+        s.queue();
+        s.frames(3);
+        s.act(UiAction::ToggleQueuePopover);
+    }, |s| s.act(UiAction::ToggleQueuePopover)),
+    ("move_context_menu_close", |s| {
+        s.route(PageRoute::LibSongs);
+        s.frames(3);
+        s.context_menu();
+    }, |s| s.ui.context_menu = None),
+    ("move_dialog_close", |s| {
+        s.home();
+        s.ui.close_prompt_open = true;
+    }, |s| s.act(UiAction::ClosePromptCancel)),
+    ("move_toast_close", |s| {
+        s.home();
+        s.toast("已添加到资料库", false);
+    }, |s| s.ui.banner_text = None),
+    ("move_theme", |s| s.home(), |s| {
+        let other = if Theme::is_light() { AppThemeMode::Dark } else { AppThemeMode::Light };
+        s.ui.apply_theme_mode(other);
+    }),
+    ("move_source", |s| s.home(), |s| s.act(UiAction::SetPlaybackBackend(PlaybackBackend::NetEase))),
+    ("move_section", |s| s.home(), |s| s.act(UiAction::ToggleSectionLibrary)),
+    ("move_settings_detail", |s| s.settings(SettingsSectionId::Appearance), |s| {
+        s.act(UiAction::OpenSettingsDetail(SettingsDetailPage::Material));
+    }),
+    ("move_settings_window_close", |s| {
+        s.home();
+        s.frames(3);
+        s.ui.open_settings_overlay(None);
+    }, |s| s.ui.close_settings_overlay()),
+    ("move_inbox", |s| {
+        s.home();
+        s.ui.settings.playback_backend = PlaybackBackend::NetEase;
+    }, |s| s.ui.ne_inbox.open = true),
+    ("move_new_playlist", |s| {
+        s.home();
+        s.ui.settings.playback_backend = PlaybackBackend::NetEase;
+    }, |s| s.act(UiAction::OpenNetEaseCreatePlaylist)),
 ];
 
 struct Stage {
@@ -516,6 +1070,14 @@ impl Stage {
 
     fn tracks(&self, range: std::ops::Range<usize>) -> Vec<AgentTrackInput> {
         range.map(track).collect()
+    }
+
+    /// An online page before anything has arrived.
+    fn placeholders(&mut self, route: PageRoute) {
+        for counter in [&self.ui.home_in_flight, &self.ui.browse_in_flight, &self.ui.radio_in_flight] {
+            counter.store(1, std::sync::atomic::Ordering::Release);
+        }
+        self.route(route);
     }
 
     fn home(&mut self) {
@@ -655,6 +1217,15 @@ impl Stage {
         });
     }
 
+    fn library_filter(&mut self, route: PageRoute, text: &str) {
+        self.route(route);
+        self.frames(3);
+        self.act(UiAction::FocusLocalFilter);
+        for ch in text.chars() {
+            self.ui.on_char_input(ch);
+        }
+    }
+
     fn local(&mut self, tab: LocalMusicSubTab) {
         self.ui.settings.playback_backend = PlaybackBackend::Local;
         self.route(PageRoute::LocalMusic);
@@ -692,12 +1263,20 @@ impl Stage {
     }
 
     fn comments(&mut self) {
+        self.comments_with(|_| ());
+    }
+
+    fn comments_with(&mut self, change: fn(&mut CommentsPageResult)) {
         self.home();
+        self.comments_page(change);
+    }
+
+    fn comments_page(&mut self, change: fn(&mut CommentsPageResult)) {
         self.ui.settings.playback_backend = PlaybackBackend::NetEase;
         self.frames(2);
         self.act(UiAction::OpenCommentsModal);
         let (epoch, key) = (self.ui.comments_modal.epoch, self.ui.comments_modal.track_key.clone());
-        let page = CommentsPageResult {
+        let mut page = CommentsPageResult {
             platform: CommentPlatform::Ncm,
             tab: CommentSortTab::Hot,
             resolved_song_id: "1".into(),
@@ -711,6 +1290,7 @@ impl Stage {
             bili_next_offset: None,
             has_more: true,
         };
+        change(&mut page);
         self.ui.comments_modal.ingest(epoch, &key, page);
     }
 
@@ -722,20 +1302,94 @@ impl Stage {
         self.play_from(61.4);
     }
 
+    fn backdrop(&mut self, style: LyricsBackdropStyle, cover: usize) {
+        self.lyrics(word_lyrics());
+        self.ui.settings.lyrics_backdrop_style = style;
+        self.ui.smtc.artwork_url = Some(art(cover));
+    }
+
     fn play_from(&mut self, sec: f64) {
         self.ui.smtc.position_sec = sec;
         self.ui.playhead_anchor_sec = sec;
         self.ui.playhead_anchor_inst = Instant::now();
     }
 
+    /// The settings as they open over the main window.
     fn settings(&mut self, id: SettingsSectionId) {
-        self.route(PageRoute::Settings);
-        self.ui.settings_nav.open_subpage_instant(id);
+        self.home();
+        self.ui.open_settings_overlay(Some(id));
     }
 
     fn settings_detail(&mut self, page: SettingsDetailPage) {
-        self.route(PageRoute::Settings);
-        self.act(UiAction::OpenSettingsDetail(page));
+        self.ui.pending_settings_detail = Some(page);
+        self.settings(page.parent());
+    }
+
+    fn settings_click(&mut self, want: fn(&UiAction) -> bool) {
+        let panel = self.ui.settings_overlay_rect;
+        let surface = self.ui.settings_overlay_surface.as_ref().expect("the settings are open");
+        let hit = surface.hits.iter().find(|h| want(&h.action)).expect("the control is not on screen");
+        let (x, y) = (panel.x + hit.rect.center_x(), panel.y + hit.rect.center_y());
+        self.ui.settings_overlay_mouse_down(x, y);
+        self.ui.settings_overlay_mouse_up(x, y);
+    }
+
+    fn settings_search(&mut self, text: &str) {
+        self.settings(SettingsSectionId::General);
+        self.ui.settings_overlay_focus_search();
+        self.ui.settings_overlay_paste(text);
+    }
+
+    /// A second-level page in the settings over the main window.
+    fn settings_window(&mut self, page: SettingsDetailPage) {
+        self.home();
+        self.frames(2);
+        self.ui.plugins_ui.test_only = true;
+        self.ui.pending_settings_detail = Some(page);
+        self.ui.open_settings_overlay(Some(page.parent()));
+    }
+
+    fn plugins(&mut self, open: Option<&str>) {
+        self.settings_window(SettingsDetailPage::Plugins);
+        let secret = ("com.example.demo".to_string(), "api_token".to_string());
+        let mut list = page_plugins::tests::demo_plugins_fixture();
+        let mut plain = list[2].clone();
+        plain.id = "com.example.theme".into();
+        plain.name = "Midnight Paper – a theme with a very long name that has to end somewhere".into();
+        plain.description = "深蓝纸张质感的主题包。".into();
+        plain.kind = crate::plugins::PluginKind::Theme;
+        plain.capabilities = vec![crate::plugins::PluginCapability::Theme];
+        plain.enabled = false;
+        plain.status = crate::plugins::PluginRuntimeStatus::Disabled;
+        let mut broken = plain.clone();
+        broken.id = "com.example.unreadable".into();
+        broken.name = broken.id.clone();
+        broken.version.clear();
+        broken.author.clear();
+        broken.description.clear();
+        broken.capabilities.clear();
+        broken.manifest = None;
+        broken.status = crate::plugins::PluginRuntimeStatus::InvalidManifest {
+            error: "invalid plugin.json: expected `,` or `}` at line 7 column 3".into(),
+        };
+        list.extend([plain, broken]);
+        self.ui.plugins_ui.apply_snapshot(list, Default::default(), [(secret, true)].into());
+        if let Some(id) = open {
+            self.act(UiAction::PluginToggleExpand(id.into()));
+        }
+    }
+
+    fn sources(&mut self) {
+        self.settings_window(SettingsDetailPage::CustomSources);
+        let mut registry = page_custom_sources::tests::demo_registry();
+        let mut off = registry.sources[1].clone();
+        off.id = "src_off".into();
+        off.meta.name = "A source whose name is far too long for one line of the list".into();
+        off.meta.author = "SomebodyWithALongName".into();
+        off.meta.format = crate::custom_sources::CustomSourceFormat::SimpleJs;
+        off.enabled = false;
+        registry.sources.push(off);
+        self.ui.custom_source_ui.registry = registry;
     }
 
     fn bili(&mut self, route: PageRoute) {
@@ -755,6 +1409,362 @@ impl Stage {
         self.ui.bili_social.fav_selected_id = "0".into();
         self.ui.bili_social.fav_tracks = self.tracks(0..18);
         self.route(route);
+    }
+
+    /// NetEase pages with the sections `netease_api` builds for a signed-in account.
+    fn netease(&mut self, route: PageRoute) {
+        self.ui.settings.playback_backend = PlaybackBackend::NetEase;
+        self.ui.settings.netease_cookie = "MUSIC_U=gallery;".into();
+        self.ui.settings.netease_uid = 42;
+        self.ui.netease_account.logged_in = true;
+        self.ui.netease_account.uid = 42;
+        self.ui.netease_account.nickname = "晚风知我意".into();
+        self.ui.ne_inbox.unread.private_msg = 3;
+        self.ui.ne_inbox.unread.comment = 1;
+        for (i, card) in self.ui.sidebar_playlists.iter_mut().enumerate() {
+            card.kind = "ne-playlist".into();
+            card.badge = Some(["我喜欢", "自建歌单", "自建歌单", "收藏歌单"][i.min(3)].into());
+        }
+        use HomeSectionLayout as L;
+        let playlists = |id: &str, title: &str, from| HomeSection {
+            id: id.into(),
+            title: title.into(),
+            subtitle: String::new(),
+            layout: L::SquareShelf,
+            items: (from..from + 12).map(ne_playlist).collect(),
+            tracks: Vec::new(),
+            more: ShelfMoreTarget::ExpandInline,
+        };
+        let named = |id: &str, mut sec: HomeSection| {
+            sec.id = id.into();
+            sec
+        };
+        let feature = |i: usize, id: &str, kind: &str, title: &str, sub: &str, badge: &str| PlatformCard {
+            id: id.into(),
+            kind: kind.into(),
+            title: title.into(),
+            subtitle: sub.into(),
+            artwork_url: Some(art(i)),
+            badge: Some(badge.into()),
+            ..Default::default()
+        };
+        let mut features = playlists("ne-feature-cards", "", 0);
+        features.layout = L::HomeTopPicks;
+        features.items = vec![
+            feature(6, "daily", "ne-daily", "每日推荐", "每日推荐 | 从「Aurora Highway」听起", "daily"),
+            feature(1, "3136952023", "ne-playlist", "私人雷达", "今天从《晚风里的站台》听起", "radar"),
+            feature(4, "heartbeat", "ne-station", "心动模式", "你的红心歌曲和更多相似推荐", "heartbeat"),
+            feature(14, "fm", "ne-station", "私人漫游", "从「Night Swimming in the Neon Rain, Pt. II (Extended Version)」开始", "fm"),
+            feature(3, "simi", "ne-station", "相似歌曲", "从你喜欢的歌听起", "simi"),
+        ];
+        let charts = |id: &str, title: &str, n: usize| HomeSection {
+            items: (0..n).map(ne_chart).collect(),
+            ..playlists(id, title, 0)
+        };
+        self.ui.home_sections = vec![
+            features,
+            playlists("ne-personalized-playlists", "推荐歌单", 2),
+            HomeSection {
+                subtitle: "同步自网易云各端最近播放".into(),
+                ..named("ne-recent-songs", section("", "最近听过", L::TrackGrid, 5, 12))
+            },
+            HomeSection {
+                subtitle: "近 7 天你单曲循环最多的歌".into(),
+                ..named("ne-week-ranking", section("", "本周听歌排行", L::RankedTracks, 8, 8))
+            },
+            charts("ne-official-charts", "榜单精选", 12),
+            named("ne-popular-artists", section("", "热门歌手", L::CircularArtists, 6, 12)),
+        ];
+        let mut official = playlists("ne-browse-official-playlists", "官方歌单", 6);
+        official.layout = L::HomeTopPicks;
+        let mut programs = playlists("ne-browse-djprograms", "精选播客节目", 3);
+        programs.items = (3..13).map(|i| platform_card(i, "songs")).collect();
+        self.ui.browse_sections = vec![
+            official,
+            named("ne-browse-new-songs", section("", "最新音乐", L::TrackGrid, 0, 12)),
+            playlists("ne-browse-hq-playlists", "精品歌单", 9),
+            playlists("ne-browse-podcasts", "热门播客", 4),
+            programs,
+            playlists("ne-browse-hot-playlists", "网友精选碟 · 歌单广场", 1),
+            charts("ne-browse-all-charts", "全部排行榜", 32),
+            named("ne-browse-artists", section("", "热门歌手榜", L::CircularArtists, 2, 12)),
+        ];
+        let stations = [
+            ("私人 FM", "实时随机推送符合口味的单曲流"),
+            ("云音乐飙升电台", "全网实时飙升热曲连播"),
+            ("热歌连播电台", "网易云热门单曲不间断"),
+            ("独立原创电台", "发掘宝藏独立音乐人作品"),
+            ("新歌速递电台", "第一时间听见华语与全球新声"),
+        ];
+        let station = |i: usize, kind: &str, title: &str, sub: &str| am_api::EditorialItem {
+            id: format!("st-{i}"),
+            kind: kind.into(),
+            play_kind: kind.into(),
+            title: title.into(),
+            subtitle: sub.into(),
+            badge: "电台".into(),
+            artwork_url: art(i + 7),
+            storefront: "ne".into(),
+            ..Default::default()
+        };
+        self.ui.radio_shelves = vec![
+            am_api::EditorialShelf {
+                title: "私人 FM 与主题电台".into(),
+                subtitle: "点击立即播放连续电台曲目流".into(),
+                kind: am_api::EditorialShelfKind::RadioStationRow,
+                items: (0..5).map(|i| station(i, "ne-station", stations[i].0, stations[i].1)).collect(),
+            },
+            am_api::EditorialShelf {
+                title: "推荐播客节目".into(),
+                subtitle: "网易云精选声音电台".into(),
+                kind: am_api::EditorialShelfKind::SquareShelf,
+                items: (0..6)
+                    .map(|i| station(i + 5, "ne-song", NE_PROGRAMS[i], "深夜电台・小林说故事"))
+                    .collect(),
+            },
+        ];
+        self.route(route);
+    }
+
+    fn netease_tab(&mut self, tab: u8) {
+        self.netease(PageRoute::Browse);
+        self.ui.ne_browse_cat_cards.insert("欧美".into(), (3..27).map(ne_playlist).collect());
+        self.act(UiAction::SetBrowseCategoryFilter(tab));
+    }
+
+    fn netease_messages(&mut self) {
+        let ago = |sec: i64| (current_unix_sec() as i64 - sec) * 1000;
+        let rows = [
+            ("云音乐VIP", "您发给好友的黑胶会员已被领取，点击查看", 240, 1, true),
+            ("maggie_c", "我的耳机分你一半，和我一起听歌吧", 5_400, 2, false),
+            ("静かな機械", "この曲、すごくいいですね！よかったらプレイリストを教えてください、最近ずっと夜に聴いています。", 90_000, 0, false),
+            ("The International Philharmonic Lumen Orchestra", "Thanks for following!", 700_000, 0, true),
+            ("大老虎呦呦呦", "[图片]", 2_000_000, 0, false),
+        ];
+        self.ui.ne_inbox.conversations = (0..10)
+            .map(|i| {
+                let (name, text, sec, new, verified) = rows[i % rows.len()];
+                crate::netease_api::NePrivateConversation {
+                    user_id: 1000 + i as u64,
+                    nickname: name.into(),
+                    avatar_url: (i % 3 != 2).then(|| art(i + 3)),
+                    is_verified: verified,
+                    is_vip: false,
+                    last_msg_preview: text.into(),
+                    last_msg_time_ms: ago(sec + i as i64 * 86_400),
+                    new_msg_count: if i < 2 { new } else { 0 },
+                    invite_room_id: None,
+                }
+            })
+            .collect();
+        self.ui.ne_inbox.comments = (0..7)
+            .map(|i| crate::netease_api::NeNoticeItem {
+                id: i as u64,
+                kind: 1,
+                user_name: rows[(i + 1) % rows.len()].0.into(),
+                avatar_url: (i % 3 != 1).then(|| art(i + 6)),
+                is_verified: false,
+                content: rows[(i + 2) % rows.len()].1.into(),
+                context: if i % 2 == 0 { format!("来自《{}》", SONGS[i]) } else { String::new() },
+                time_ms: ago(600 + i as i64 * 50_000),
+            })
+            .collect();
+    }
+
+    fn netease_inbox(&mut self, tab: u8) {
+        self.netease(PageRoute::Home);
+        self.netease_messages();
+        self.frames(3);
+        self.act(UiAction::OpenNetEaseInbox);
+        self.act(UiAction::NetEaseInboxSetTab(tab));
+        self.ui.ne_inbox.loading = false;
+        self.ui.ne_inbox.error = None;
+    }
+
+    fn netease_thread(&mut self) {
+        self.netease_inbox(0);
+        self.act(UiAction::NetEaseInboxOpenThread {
+            peer_uid: 1001,
+            nickname: "maggie_c".into(),
+            avatar_url: Some(art(4)),
+        });
+        let lines = [
+            (false, "在听什么呀？", None),
+            (true, "Aurora Highway，第二段的弦乐太绝了，每次开夜车都会放这张。希望下一张也能保持这个水准。", None),
+            (false, "The strings in the second verse are unreal.", None),
+            (true, "对！", None),
+            (false, "我的耳机分你一半，和我一起听歌吧 https://163cn.tv/abc", Some("ROOM123")),
+            (true, "来啦！", None),
+        ];
+        let base = (current_unix_sec() as i64 - 5_400) * 1000;
+        self.ui.ne_inbox.thread_loading = false;
+        self.ui.ne_inbox.thread_messages = (0..12)
+            .map(|i| {
+                let (is_self, text, room) = lines[i % lines.len()];
+                crate::netease_api::NePrivateMessageItem {
+                    id: i as u64,
+                    from_uid: if is_self { 42 } else { 1001 },
+                    to_uid: if is_self { 1001 } else { 42 },
+                    text: text.into(),
+                    time_ms: base + i as i64 * 40_000 + if i > 5 { 3_600_000 } else { 0 },
+                    is_self,
+                    invite_room_id: room.map(str::to_string),
+                }
+            })
+            .collect();
+        self.ui.ne_inbox.stick_to_end = true;
+        for ch in "等我一下".chars() {
+            self.ui.on_char_input(ch);
+        }
+    }
+
+    /// The sign-in code of a source in Settings, in the state the server reports.
+    fn netease_qr(&mut self, status_code: i64) {
+        self.netease(PageRoute::Home);
+        self.ui.netease_account = Default::default();
+        self.ui.settings.netease_cookie.clear();
+        self.settings(SettingsSectionId::Sources);
+        let code = qrcode::QrCode::new(b"https://music.163.com/login?codekey=00000000-0000-4000-8000-000000000000")
+            .expect("encode");
+        self.ui.netease_qr = Some(NetEaseQrState {
+            qr_width: code.width(),
+            qr_modules: code.to_colors().into_iter().map(|c| c == qrcode::Color::Dark).collect(),
+            status_code,
+            status_text: match status_code {
+                800 => "二维码不存在或已过期",
+                802 => "授权中",
+                _ => "等待扫码",
+            }
+            .into(),
+            ..Default::default()
+        });
+    }
+
+    /// The pages that need an account, with its messages and posts.
+    fn bili_signed_in(&mut self, route: PageRoute) {
+        use crate::bilibili_api::{
+            BiliDynamicItem, BiliDynamicUp, BiliMessageItem, BiliMessageTab, BiliMessageUnread,
+        };
+        self.bili(route);
+        self.ui.bili_account.logged_in = true;
+        self.ui.bili_account.nickname = "深夜听众".into();
+        let social = &mut self.ui.bili_social;
+        social.unread = BiliMessageUnread { reply: 3, at: 0, like: 128, sys_msg: 1, whisper: 0 };
+        let texts = [
+            "这段弦乐编配太舒服了，请问鼓是用什么采样的？",
+            "同问！副歌进来的那一下我直接把耳机摘下来看了一眼是不是外放，声场宽得离谱，已经循环了一下午，完全停不下来，期待下一期。",
+            "",
+            "谢谢分享",
+        ];
+        social.msg_items = (0..8)
+            .map(|i| BiliMessageItem {
+                id: format!("m{i}"),
+                tab: BiliMessageTab::Reply,
+                sender_name: ALBUMS[i].1.into(),
+                sender_avatar: (i % 3 != 1).then(|| art(i)),
+                summary: texts[i % texts.len()].into(),
+                source_title: if i % 3 == 2 { String::new() } else { format!("【4K】{} 现场完整版", ALBUMS[i].0) },
+                source_bvid: (i % 3 != 2).then(|| "BV1xx411c7mD".to_string()),
+                timestamp: 1_797_000_000 - i as i64 * 40_000,
+                unread: i < 3,
+                count: if i == 1 { 12 } else { 1 },
+            })
+            .collect();
+        social.dyn_ups = (0..16)
+            .map(|i| BiliDynamicUp {
+                mid: i as u64 + 1,
+                name: ALBUMS[i].1.into(),
+                avatar_url: Some(art(i)),
+                has_update: i % 4 == 1,
+            })
+            .collect();
+        let post = |i: usize| BiliDynamicItem {
+            id: format!("d{i}"),
+            dynamic_type: "DYNAMIC_TYPE_AV".into(),
+            author_name: ALBUMS[i].1.into(),
+            author_mid: i as u64 + 1,
+            author_avatar: Some(art(i)),
+            pub_label: format!("{} 小时前", i + 2),
+            pub_ts: 1_797_000_000,
+            like_count: 12_040 + i as u64 * 77,
+            comment_count: 318,
+            ..Default::default()
+        };
+        social.dyn_items = vec![
+            BiliDynamicItem {
+                text: "录音棚的下午。\n新歌的弦乐今天全部录完了，下周混音。先放几张照片，感谢大家一直以来的支持！".into(),
+                images: (3..8).map(art).collect(),
+                ..post(4)
+            },
+            BiliDynamicItem { text: "新视频来了".into(), video: Some(bili_item(2)), ..post(2) },
+            BiliDynamicItem {
+                text: "这首我听了一整年。".into(),
+                forward_author: Some("Kaito Ensemble".into()),
+                forward_text: Some("巡演最后一站的完整录音终于整理好了，一共两小时十七分钟，建议戴耳机。".into()),
+                ..post(6)
+            },
+            BiliDynamicItem { text: "写了一点关于这张唱片的事。".repeat(24), ..post(9) },
+        ];
+        social.dyn_items.extend((3..12).map(|i| BiliDynamicItem { video: Some(bili_item(i)), ..post(i) }));
+        social.dyn_has_more = true;
+    }
+
+    fn bili_detail(&mut self, kind: &str, title: &str, subtitle: &str) {
+        self.bili_signed_in(PageRoute::Home);
+        let tracks = (0..24).map(|i| bili_item(i).track_input).collect();
+        self.open_detail(ContainerDetailData {
+            id: "1".into(),
+            kind: kind.into(),
+            title: title.into(),
+            subtitle: subtitle.into(),
+            description: String::new(),
+            artwork_url: Some(art(1)),
+            motion_video_url: None,
+            tracks,
+            related_albums: Vec::new(),
+            release_sections: Vec::new(),
+        });
+    }
+
+    /// The video page with a picture, danmaku and comments with links and emotes.
+    fn bili_video_playing(&mut self, w: u32, h: u32) {
+        use page_bili_tests as made_up;
+        self.bili_video();
+        for (url, pink) in [(made_up::TEST_EMOTE_DOGE_URL, false), (made_up::TEST_EMOTE_ZAN_URL, true)] {
+            self.r.insert_artwork_bytes(url.to_string(), &made_up::synthetic_emote_bmp(pink), false);
+        }
+        let (fw, fh) = (w / 3, h / 3);
+        let picture = made_up::synthetic_video_frame_bgra(fw, fh, 0);
+        self.ui.bili_video_engine.inject_test_frame(fw, fh, picture);
+        let mut info = made_up::sample_rich_page_info(w, h);
+        for (i, v) in info.related_videos.iter_mut().enumerate() {
+            v.cover_url = Some(art(i + 3));
+        }
+        info.related_videos.extend((6..16).map(bili_item));
+        let stage = &mut self.ui.bili_video_stage;
+        stage.video_aspect_override_for_test = Some((w, h));
+        stage.page_info = Some(info);
+        stage.followed_up = true;
+        stage.liked = true;
+        stage.is_favored = true;
+        stage.danmaku_items = made_up::sample_dense_danmaku_48(61.4);
+        stage.danmaku_rev += 1;
+        let mut talk = made_up::sample_rich_bili_comments();
+        talk.extend(comments());
+        stage.comments = talk;
+    }
+
+    /// Scrolls the video page by a part of the way at which the player is small.
+    fn bili_scroll(&mut self, part: f32) {
+        self.frames(3);
+        let stage = &mut self.ui.bili_video_stage;
+        let way = page_bili_video::bili_pip_transition_distance(
+            stage.player_rect.h,
+            stage.left_meta_block_h,
+            stage.left_max_scroll_y,
+        );
+        stage.left_scroll_y = (way * part).min(stage.left_max_scroll_y);
+        stage.left_scroll_target_y = stage.left_scroll_y;
     }
 
     fn skip_segments(&mut self) {
@@ -898,11 +1908,64 @@ fn platform_card(i: usize, kind: &str) -> PlatformCard {
     }
 }
 
+const NE_PROGRAMS: [&str; 6] = [
+    "Vol.128 城市里的最后一班地铁：我们为什么总在深夜想起旧事",
+    "睡前故事｜海边的录音机",
+    "Jazz for a Rainy Night",
+    "被误解的 80 年代：合成器简史",
+    "一个人吃饭的时候听",
+    "第 41 期",
+];
+
+fn ne_playlist(i: usize) -> PlatformCard {
+    const TITLES: [&str; 8] = [
+        "Synthwave 合成器浪潮：深夜公路与霓虹灯下的旧时光",
+        "[华语R&B] 慵懒的周末从一杯咖啡开始",
+        "Pure Piano",
+        "跑步 170 BPM｜一口气跑完五公里",
+        "雨の日に聴きたい曲",
+        "学习专注：没有歌词，不会走神",
+        "灰夜颤音 | Phonk & Funk",
+        "80s City Pop - Tokyo Drive (Deluxe Night Edition)",
+    ];
+    PlatformCard {
+        id: format!("pl-{i}"),
+        kind: "ne-playlist".into(),
+        title: TITLES[i % TITLES.len()].into(),
+        subtitle: "根据你收藏的单曲推荐".into(),
+        artwork_url: Some(art(i)),
+        badge: Some("推荐歌单".into()),
+        play_count: Some([558_000, 33_153, 8_600, 1_204_467, 217_120_000, 940][i % 6]),
+        item_count: Some(60),
+        ..Default::default()
+    }
+}
+
+fn ne_chart(i: usize) -> PlatformCard {
+    const NAMES: [&str; 8] = ["飙升榜", "新歌榜", "热歌榜", "原创榜", "黑胶VIP热歌榜", "云音乐日语榜", "UK排行榜周榜", "Beatport全球电子舞曲榜"];
+    let line = |n: usize| {
+        let k = i * 3 + n;
+        format!("{}. {} - {}", n + 1, SONGS[k % SONGS.len()], ALBUMS[k % COVERS].1)
+    };
+    let freq = ["刚刚更新", "更新14首", "每天更新", "每周四更新"][i % 4];
+    PlatformCard {
+        id: format!("top-{i}"),
+        kind: "ne-playlist".into(),
+        title: NAMES[i % NAMES.len()].into(),
+        subtitle: format!("{freq} · {}", line(0)),
+        description: format!("{} · {} · {}", line(0), line(1), line(2)),
+        artwork_url: Some(art(i + 1)),
+        badge: Some("官方榜单".into()),
+        play_count: Some(5_620_000_000 / (i as u64 + 1)),
+        ..Default::default()
+    }
+}
+
 fn section(id: &str, title: &str, layout: HomeSectionLayout, from: usize, n: usize) -> HomeSection {
-    let songs = matches!(layout, HomeSectionLayout::TrackGrid);
+    let songs = matches!(layout, HomeSectionLayout::TrackGrid | HomeSectionLayout::RankedTracks);
     let kind = match layout {
         HomeSectionLayout::CircularArtists => "artists",
-        HomeSectionLayout::TrackGrid => "songs",
+        HomeSectionLayout::TrackGrid | HomeSectionLayout::RankedTracks => "songs",
         HomeSectionLayout::RadioStationRow => "stations",
         _ => "albums",
     };
@@ -984,6 +2047,68 @@ fn word_lyrics() -> ParsedLyrics {
         songwriters: strings(&["Mina Lin", "Sora Takahashi"]),
         source_lang: Some("en".into()),
     }
+}
+
+/// 36 timed lines, four seconds each, from rows of voice, words and background words.
+fn ttml_lyrics(lang: &str, rows: &[(&str, &str, &str)]) -> ParsedLyrics {
+    let spans = |words: &str, from: f64, to: f64| {
+        let words: Vec<&str> = words.split('|').collect();
+        let step = (to - from) / words.len() as f64;
+        let span = |(i, w): (usize, &&str)| {
+            let at = from + i as f64 * step;
+            format!("<span begin=\"{at:.3}\" end=\"{:.3}\">{w}</span>", at + step)
+        };
+        words.iter().enumerate().map(span).collect::<String>()
+    };
+    let line = |i: usize| {
+        let (voice, words, bg) = rows[i % rows.len()];
+        let at = i as f64 * 4.0;
+        let main = spans(words, at, at + 3.2);
+        let bg = if bg.is_empty() {
+            String::new()
+        } else {
+            format!("<span ttm:role=\"x-bg\">{}</span>", spans(bg, at + 2.4, at + 3.8))
+        };
+        format!("<p begin=\"{at:.1}\" end=\"{:.1}\" ttm:agent=\"{voice}\">{main}{bg}</p>", at + 4.0)
+    };
+    let ttml = format!(
+        "<tt xmlns=\"http://www.w3.org/ns/ttml\" xmlns:ttm=\"http://www.w3.org/ns/ttml#metadata\" \
+         xmlns:itunes=\"http://music.apple.com/lyric-ttml-internal\" itunes:timing=\"Word\" xml:lang=\"{lang}\">\
+         <head><metadata><ttm:agent type=\"person\" xml:id=\"v1\"/><ttm:agent type=\"person\" xml:id=\"v2\"/>\
+         </metadata></head><body><div>{}</div></body></tt>",
+        (0..36).map(line).collect::<String>()
+    );
+    crate::lyrics::parse_ttml_lyrics(&ttml, "AMLL").expect("ttml")
+}
+
+fn japanese_lyrics() -> ParsedLyrics {
+    let mut l = ttml_lyrics("ja", &[
+        ("v1", "夜|の|図書館|で|会|い|ま|しょう", ""),
+        ("v1", "志|を|承|る|侍", ""),
+        ("v1", "今日|も|誰|かの|小さな|物語|が|静かに|始まる|予感", ""),
+        ("v1", "ひらがな|だけ|の|うた", ""),
+    ]);
+    let rows = [
+        ("yoru no toshokan de aimashou", "在夜晚的图书馆见面吧"),
+        ("kokorozashi o uketamawaru samurai", "承接志向的武士"),
+        ("kyou mo dareka no chiisana monogatari ga shizuka ni hajimaru yokan", "今天也有谁的小小故事，静静开始的预感"),
+        ("hiragana dake no uta", "只有平假名的歌"),
+    ];
+    for (i, line) in l.lines.iter_mut().enumerate() {
+        line.romaji = Some(rows[i % 4].0.into());
+        line.translation = Some(rows[i % 4].1.into());
+    }
+    l
+}
+
+/// Wine has no Japanese analyser, so the readings of these lines are given.
+fn japanese_readings(text: &str) -> Vec<(&'static str, &'static str)> {
+    let all = [
+        ("夜", "よる"), ("図書館", "としょかん"), ("会", "あ"), ("志", "こころざし"), ("承", "うけたまわ"),
+        ("侍", "さむらい"), ("今日", "きょう"), ("誰", "だれ"), ("小", "ちい"), ("物語", "ものがたり"),
+        ("静", "しず"), ("始", "はじ"), ("予感", "よかん"),
+    ];
+    all.into_iter().filter(|(k, _)| text.contains(k)).collect()
 }
 
 fn comments() -> Vec<SongCommentItem> {
@@ -1318,6 +2443,11 @@ fn ui_gallery() {
             s.r.write_bgra_to_png(sw, sh, &px, &path).expect("save png");
         } else {
             s.r.save_backbuffer_to_png(&path).expect("save png");
+        }
+        if env("TIPS") == "1" {
+            for line in s.ui.buttons_without_tip() {
+                println!("[tips] {name} {line}");
+            }
         }
         let moving = if paused {
             frame_cost::what_keeps_moving(&s.ui)

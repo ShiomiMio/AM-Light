@@ -1325,6 +1325,10 @@ impl LyricsAnimator {
     /// zeros cascade stagger delays and manual scroll state, and resets monotonic word clamps so
     /// the next `step()` immediately glides to the newly seeked playhead instead of stalling 3.2s.
     pub fn release_user_scroll_for_seek(&mut self) {
+        // Text without timing does not follow the song, so it stays where it was left.
+        if self.plain_text {
+            return;
+        }
         let offset = self.user_scroll_offset;
         let had_manual_scroll = offset.abs() > 1e-4
             || self.user_scroll_target.abs() > 1e-4
@@ -1458,6 +1462,14 @@ impl LyricsAnimator {
             Self::BROWSE_HOLD
         };
         self.user_scroll_until = Some(Instant::now() + hold);
+    }
+
+    /// Whoever has scrolled and now moves the pointer over the text is looking for a line: the
+    /// column does not leave from under it.
+    pub fn keep_browsing(&mut self) {
+        if self.user_scroll_until.is_some() && !self.plain_text {
+            self.user_scroll_until = Some(Instant::now() + Self::BROWSE_HOLD);
+        }
     }
 
     /// `true` while another frame would draw the column differently, playback aside.
@@ -1789,7 +1801,10 @@ impl LyricsAnimator {
         }
 
         // 3. Anchor line index (`Specs.selectedLinePosition` at ~24% of viewport height on iPad)
-        let anchor_idx = if interlude_vis {
+        // Text without timing has no sung line: it stands still from its top.
+        let anchor_idx = if self.plain_text {
+            0
+        } else if interlude_vis {
             match interlude_after {
                 None => 0,
                 Some(i) => (i + 1).min(lyrics.lines.len() - 1),
@@ -12816,10 +12831,16 @@ mod column_motion_tests {
             assert_eq!(st.blur_spring.value, 0.0);
             assert!((st.rest_alpha.value - LyricsAnimator::PLAIN_ALPHA).abs() < 0.003);
         }
+        let top = an.line_states[0].y_spring.value;
+        run(&mut an, &lyr, 90.0, 5.0);
+        assert_eq!(an.line_states[0].y_spring.value, top, "nobody knows which line is sung");
         an.on_user_wheel(-90.0);
-        run(&mut an, &lyr, 60.0, 5.0);
+        run(&mut an, &lyr, 95.0, 5.0);
         assert!((an.user_scroll_offset - 90.0).abs() < 0.1);
         assert!(!an.is_moving(), "a resting page must not ask for frames");
+        an.release_user_scroll_for_seek();
+        run(&mut an, &lyr, 20.0, 1.0);
+        assert!((an.user_scroll_offset - 90.0).abs() < 0.1, "a seek leaves the page alone");
     }
 
     #[test]

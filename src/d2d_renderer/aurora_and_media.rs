@@ -4570,6 +4570,10 @@ impl D2DRenderer {
                     add_poly(&[(-0.72, 0.04), (0.0, 0.38), (0.72, 0.04)], false, false);
                     add_poly(&[(-0.72, 0.36), (0.0, 0.70), (0.72, 0.36)], false, false);
                 }
+                IconGeomKind::CopyBackSheet => {
+                    let edge = [(-0.28, -0.42), (-0.28, -0.70), (0.70, -0.70), (0.70, 0.28), (0.42, 0.28)];
+                    add_poly(&edge, false, false);
+                }
                 IconGeomKind::SpotifyWaves => {
                     // Three stacked arcs of the Spotify mark, slightly tilted and rounded.
                     for (sx, sy, c1x, c1y, c2x, c2y, ex, ey) in [
@@ -4927,6 +4931,12 @@ impl D2DRenderer {
                 let sw_sq = (s * 0.165).clamp(1.25, 1.90);
                 let box_r = RectF::new(cx - s * 0.62, cy - s * 0.62, s * 1.24, s * 1.24);
                 self.stroke_rounded_rect(box_r, s * 0.28, color, sw_sq);
+            }
+            SfIcon::Copy => {
+                let sw_c = (s * 0.165).clamp(1.25, 1.90);
+                self.stroke_cached_icon_geom(IconGeomKind::CopyBackSheet, cx, cy, s, color, sw_c);
+                let front = RectF::new(cx - s * 0.70, cy - s * 0.28, s * 0.98, s * 0.98);
+                self.stroke_rounded_rect(front, s * 0.24, color, sw_c);
             }
             SfIcon::AlignLeft => {
                 let sw_a = (s * 0.165).clamp(1.25, 1.90);

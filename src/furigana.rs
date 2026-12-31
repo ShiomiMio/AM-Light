@@ -428,6 +428,24 @@ pub fn set_reader_for_test(found: Option<bool>) {
     *READER.lock().unwrap() = found;
 }
 
+/// Gives a song its readings where there is no analyser. `of` lists the kanji of a line in order.
+#[cfg(test)]
+pub fn set_readings_for_test(
+    lyrics: &ParsedLyrics,
+    of: &dyn Fn(&str) -> Vec<(&'static str, &'static str)>,
+) {
+    let line = |text: &str| {
+        let place = |(kanji, kana): (&str, &str)| {
+            let at = text.find(kanji)?;
+            let units = |s: &str| s.encode_utf16().count() as u32;
+            Some(Reading { start: units(&text[..at]), len: units(kanji), kana: kana.into() })
+        };
+        of(text).into_iter().filter_map(place).collect::<Vec<_>>()
+    };
+    let readings = lyrics.lines.iter().map(|l| line(&l.text)).collect();
+    songs().push((lyrics.content_hash(), Some(Arc::new(readings))));
+}
+
 /// Whether tests can expect readings: the machines that check pull requests may have no Japanese.
 #[cfg(test)]
 pub fn can_read() -> bool {

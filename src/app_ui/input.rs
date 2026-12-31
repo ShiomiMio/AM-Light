@@ -65,7 +65,7 @@ impl AppUi {
         }
         if self.ne_inbox.open {
             if self.ne_inbox.modal_rect.contains(self.mouse_pos.0, self.mouse_pos.1) {
-                self.ne_inbox.scroll_by(px);
+                self.glide_wheel(GlideList::NetEaseInbox, px);
             }
             return;
         }
@@ -299,6 +299,7 @@ impl AppUi {
             return;
         }
         if self.show_queue_popover
+            && self.context_menu.is_none()
             && self.queue_popover_rect.w > 0.0
             && self
                 .queue_popover_rect
@@ -600,24 +601,20 @@ impl AppUi {
         if self.ne_inbox.create_playlist_open {
             if ch == '\u{1b}' {
                 self.execute_action(UiAction::CloseNetEaseCreatePlaylist);
-            } else if ch == '\u{8}' {
-                self.ne_inbox.create_playlist_name.pop();
             } else if ch == '\r' || ch == '\n' {
                 self.execute_action(UiAction::SubmitNetEaseCreatePlaylist);
-            } else if !ch.is_control() && self.ne_inbox.create_playlist_name.chars().count() < 40 {
-                self.ne_inbox.create_playlist_name.push(ch);
+            } else {
+                self.text_field_char(TextFieldId::NetEasePlaylistName, ch);
             }
             return true;
         }
         if self.ne_inbox.open && self.ne_inbox.active_thread.is_some() && self.ne_inbox.composer_focused {
             if ch == '\u{1b}' {
                 self.execute_action(UiAction::CloseNetEaseInbox);
-            } else if ch == '\u{8}' {
-                self.ne_inbox.pop_composer_char();
             } else if ch == '\r' || ch == '\n' {
                 self.execute_action(UiAction::NetEaseInboxSend);
             } else {
-                self.ne_inbox.push_composer_char(ch);
+                self.text_field_char(TextFieldId::NetEaseMessage, ch);
             }
             return true;
         }
@@ -680,7 +677,7 @@ impl AppUi {
             let field = self.nas_editor.focused_field.unwrap_or(0);
             return self.text_field_char(TextFieldId::Nas(field), ch);
         }
-        if self.route == PageRoute::LocalMusic && self.local_filter_focused {
+        if self.filter_field_focused() {
             if ch == '\u{1b}' || ch == '\r' || ch == '\n' {
                 self.local_filter_focused = false;
                 return true;
@@ -839,14 +836,11 @@ impl AppUi {
             return true;
         }
         if self.ne_inbox.create_playlist_open {
-            let clean: String = pasted.trim().chars().filter(|c| !c.is_control()).take(40).collect();
-            self.ne_inbox.create_playlist_name.push_str(&clean);
+            self.text_field_paste(TextFieldId::NetEasePlaylistName, pasted);
             return true;
         }
         if self.ne_inbox.open && self.ne_inbox.active_thread.is_some() && self.ne_inbox.composer_focused {
-            for ch in pasted.chars() {
-                self.ne_inbox.push_composer_char(ch);
-            }
+            self.text_field_paste(TextFieldId::NetEaseMessage, pasted);
             return true;
         }
         if self.listen_together.modal_open && !self.listen_together.in_room {
@@ -902,7 +896,7 @@ impl AppUi {
             }
             return true;
         }
-        if self.route == PageRoute::LocalMusic && self.local_filter_focused {
+        if self.filter_field_focused() {
             self.text_field_paste(TextFieldId::LocalFilter, &clean);
             return true;
         }
@@ -1004,7 +998,7 @@ impl AppUi {
             && !self.comments_modal.open
             && !self.bili_video_stage.open
         {
-            self.update_cascading_submenu_hover(x, y);
+            self.hover_menu(x, y);
         }
 
         let was_in_banner = self.banner_hovered;
@@ -1483,6 +1477,13 @@ impl AppUi {
                 UiAction::JumpQueueIndex(idx) if self.begin_queue_row_drag(idx, y) => {
                     return true;
                 }
+                UiAction::DragSidebarEdge => {
+                    self.begin_sidebar_edge_drag(x);
+                    return true;
+                }
+                UiAction::ToggleSidebarItemHidden(ref key) if self.begin_sidebar_row_drag(key, y) => {
+                    return true;
+                }
                 UiAction::ScrubBinauralWidth(bar_r) => {
                     self.active_drag = Some(ActiveDrag::BinauralWidth(bar_r));
                     self.apply_drag_at(x, false);
@@ -1666,6 +1667,14 @@ impl AppUi {
             self.active_drag = Some(ActiveDrag::FieldTextSelect);
             return true;
         }
+        if self.ne_inbox.open || self.ne_inbox.create_playlist_open {
+            if let Some(id) = self.ne_inbox.focused_text_field() {
+                if self.field_edit.begin_select(id, x, y) {
+                    self.active_drag = Some(ActiveDrag::FieldTextSelect);
+                }
+            }
+            return true;
+        }
         if self.center_prompt_open()
             || self.show_output_device_popover
             || self.show_sidebar_footer_popover
@@ -1729,8 +1738,9 @@ impl AppUi {
         self.search_focused = in_search;
         self.token_box_focused =
             self.route == PageRoute::Settings && self.token_box_rect.contains(x, y);
-        self.local_filter_focused =
-            self.route == PageRoute::LocalMusic && self.local_filter_rect.contains(x, y);
+        self.local_filter_focused = (self.route == PageRoute::LocalMusic
+            || self.library_page().is_some())
+            && self.local_filter_rect.contains(x, y);
         self.custom_source_ui.url_focused = self.custom_source_url_box_shown()
             && self.custom_source_ui.url_box_rect.w > 10.0
             && self.custom_source_ui.url_box_rect.contains(x, y);
@@ -1900,6 +1910,7 @@ impl AppUi {
                         UiAction::ToggleBiliVideoPopover(_)
                             | UiAction::CloseBiliVideoPopover
                             | UiAction::SetBiliVideoMaxHeight(_)
+                            | UiAction::SetBiliVideoSpeed(_)
                             | UiAction::SetBiliVideoCodecPref(_)
                             | UiAction::ToggleBiliVideoHwAccel
                             | UiAction::ScrubBiliDanmakuOpacity(_)
@@ -2109,6 +2120,7 @@ impl AppUi {
                     | UiAction::OpenLocalVisibleTrackContextMenu { .. }
                     | UiAction::OpenDetailContextMenu { .. }
                     | UiAction::OpenPlaylistCardContextMenu { .. }
+                    | UiAction::OpenLibrarySortMenu { .. }
                     | UiAction::CloseContextMenu
                     | UiAction::ToggleLocalMoreMenu
                     | UiAction::CloseLocalMoreMenu
@@ -2463,7 +2475,9 @@ impl AppUi {
         const U: u16 = b'U' as u16;
         const DIGIT_1: u16 = b'1' as u16;
         const DIGIT_9: u16 = b'9' as u16;
+        const UP: u16 = 0x26;
         const RIGHT: u16 = 0x27;
+        const DOWN: u16 = 0x28;
         const BROWSER_BACK: u16 = 0xA6;
         const BROWSER_FORWARD: u16 = 0xA7;
         const BROWSER_REFRESH: u16 = 0xA8;
@@ -2473,6 +2487,7 @@ impl AppUi {
             return false;
         }
         match (vk, ctrl, alt, shift) {
+            (UP | DOWN, false, true, false) => return self.move_focused_sidebar_row(vk == UP),
             (BROWSER_BACK, ..) | (OEM_LBRACKET, true, false, false) => {
                 self.trigger_back_navigation();
             }
@@ -2525,6 +2540,9 @@ impl AppUi {
             self.settings_overlay_focus_search();
             return;
         }
+        if self.focus_page_filter() {
+            return;
+        }
         if self.show_lyrics_overlay {
             self.show_lyrics_overlay = false;
             self.sync_fullscreen_eligibility();
@@ -2567,12 +2585,13 @@ impl AppUi {
         if self.minimal_mode || self.has_blocking_modal() || self.is_bili_video_mode() {
             return false;
         }
-        let first = [
+        let first = vec![
             ("home", PageRoute::Home),
             ("browse", PageRoute::Browse),
             ("radio", PageRoute::Radio),
             ("viz", PageRoute::Visualizer),
         ];
+        let first = self.sort_sidebar_items(first, |item| item.0);
         let library = self.sidebar_library_items_for();
         let shown = |key: &str| !self.settings.hidden_sidebar_keys.iter().any(|k| k == key);
         let entry = first
@@ -2640,44 +2659,106 @@ impl AppUi {
             }
             return true;
         }
-        if let Some(menu) = self.context_menu.take() {
-            // Like the system's own menus: a right-click on something else opens its menu there.
-            let beneath = self
-                .hit_regions
-                .iter()
-                .position(|hr| matches!(hr.action, UiAction::CloseContextMenu));
-            if menu.menu_rect.contains(x, y) || menu.submenu_rect.contains(x, y) {
-                return true;
-            }
+        if self.menu_is_at(x, y) {
+            return true;
+        }
+        // Like the system's own menus: a right-click on something else opens its menu there.
+        let had_menu = self.has_open_menu();
+        if had_menu {
+            let beneath = self.hit_regions.iter().position(|hr| {
+                matches!(
+                    hr.action,
+                    UiAction::CloseContextMenu
+                        | UiAction::CloseOutputDevicePopover
+                        | UiAction::CloseSidebarFooterPopover
+                        | UiAction::CloseLocalMoreMenu
+                        | UiAction::LocalBatchClosePlaylistMenu
+                )
+            });
             if let Some(at) = beneath {
                 self.hit_regions.truncate(at);
             }
-            if self.open_context_menu_at(x, y) {
-                self.context_menu_open_spring.snap(0.0);
-                self.context_menu_anim_t = 0.0;
-                Self::trigger_open_spring(
-                    &mut self.context_menu_open_spring,
-                    self.settings.reduce_motion,
-                );
+            self.close_menus();
+        }
+        let had_queue = self.show_queue_popover;
+        let in_queue = had_queue && self.queue_popover_rect.contains(x, y);
+        self.show_queue_popover = in_queue;
+        let queue_row = self.hit_regions.iter().rev().find_map(|hr| match hr.action {
+            UiAction::JumpQueueIndex(row) if in_queue && hr.rect.contains(x, y) => Some(row),
+            _ => None,
+        });
+        if self.open_context_menu_at(x, y) {
+            // The queue stays: its menu may be used on one song after another.
+            self.show_queue_popover = in_queue;
+            if let Some(cm) = &mut self.context_menu {
+                cm.queue_row = queue_row;
             }
+            self.context_menu_open_spring.snap(0.0);
+            self.context_menu_anim_t = 0.0;
+            Self::trigger_open_spring(
+                &mut self.context_menu_open_spring,
+                self.settings.reduce_motion,
+            );
             return true;
         }
-        self.open_context_menu_at(x, y)
+        had_menu || had_queue
     }
 
-    fn open_context_menu_at(&mut self, x: f32, y: f32) -> bool {
-        if self.show_lyrics_overlay
-            || self.show_settings_overlay
-            || self.bili_video_stage.open
-            || self.show_queue_popover
+    fn has_open_menu(&self) -> bool {
+        self.context_menu.is_some()
             || self.show_more_popover
             || self.show_output_device_popover
             || self.show_sidebar_footer_popover
             || self.local_more_menu_open
             || self.local_batch.playlist_menu_open
-            || (self.route == PageRoute::LocalMusic && self.local_batch.active)
+    }
+
+    /// Whether an open menu covers this point. A menu has no menu of its own.
+    fn menu_is_at(&self, x: f32, y: f32) -> bool {
+        let context = self.context_menu.as_ref();
+        let more_submenu = self.show_more_popover && self.more_popover_artist_submenu_open;
+        [
+            (context.is_some(), context.map_or(RectF::default(), |cm| cm.menu_rect)),
+            (
+                context.is_some_and(ContextMenuState::has_floating_submenu),
+                context.map_or(RectF::default(), |cm| cm.submenu_rect),
+            ),
+            (self.show_more_popover, self.more_popover_rect),
+            (more_submenu, self.more_popover_submenu_rect),
+            (self.show_output_device_popover, self.output_device_popover_rect),
+            (self.show_sidebar_footer_popover, self.sidebar_footer_popover_rect),
+            (self.local_more_menu_open, self.local_more_menu_rect),
+            (self.local_batch.playlist_menu_open, self.local_batch.playlist_menu_rect),
+        ]
+        .into_iter()
+        .any(|(open, rect)| open && rect.contains(x, y))
+    }
+
+    fn open_context_menu_at(&mut self, x: f32, y: f32) -> bool {
+        if self.show_settings_overlay || self.bili_video_stage.open {
+            return false;
+        }
+        if self.show_lyrics_overlay {
+            return self.open_lyrics_context_menu_at(x, y);
+        }
+        if self.route == PageRoute::LocalMusic
+            && self.local_batch.active
+            && !self.show_queue_popover
         {
             return false;
+        }
+        let top = self.hit_regions.iter().rev().find(|h| h.rect.contains(x, y));
+        if let Some(back) = top.filter(|h| matches!(h.action, UiAction::NavigateBack)) {
+            // Below the button and to the right: to the left there is only the sidebar.
+            let anchor = RectF::new(back.rect.x, back.rect.bottom() + 6.0, 1.0, 1.0);
+            self.context_menu =
+                Some(ContextMenuState::new(anchor, ContextMenuTarget::BackHistory, false));
+            self.context_submenu_open_spring.snap(0.0);
+            Self::trigger_open_spring(
+                &mut self.context_menu_open_spring,
+                self.settings.reduce_motion,
+            );
+            return true;
         }
         match self.context_menu_action_at(x, y) {
             Some(act) => {
@@ -2686,6 +2767,46 @@ impl AppUi {
             }
             None => false,
         }
+    }
+
+    /// On the lyrics page a queue row opens its own menu, the lyrics and the empty space around
+    /// them the one behind "•••".
+    fn open_lyrics_context_menu_at(&mut self, x: f32, y: f32) -> bool {
+        let anchor = RectF::new(x, y, 1.0, 1.0);
+        let view = &self.lyrics_view;
+        let top = view.hit_zones.iter().rev().find(|z| z.rect.contains(x, y));
+        match top.map(|z| &z.action) {
+            Some(LyricsHitAction::JumpLyricsQueueIndex(i)) => {
+                let Some(track) = view.queue_tracks.get(*i).cloned() else {
+                    return false;
+                };
+                self.execute_action(UiAction::OpenTrackContextMenu { track, anchor });
+                if let Some(menu) = &mut self.context_menu {
+                    menu.from_lyrics = true;
+                }
+            }
+            None | Some(LyricsHitAction::SeekToSec(_) | LyricsHitAction::Swallow) => {
+                let line = top.and_then(|z| self.lyrics_line_text(z.line_idx?));
+                self.handle_lyrics_action(LyricsHitAction::OpenMoreMenu(anchor));
+                if let Some(menu) = &mut self.context_menu {
+                    menu.lyrics_line = line;
+                }
+            }
+            Some(_) => return false,
+        }
+        self.context_menu.is_some()
+    }
+
+    /// A line of the lyrics as the page shows it, with its translation below.
+    fn lyrics_line_text(&self, line: usize) -> Option<String> {
+        let line = self.current_lyrics.as_ref()?.lines.get(line)?;
+        let translation = line.translation.as_deref().map(str::trim).filter(|t| {
+            !t.is_empty() && self.lyrics_view.effective_show_translation()
+        });
+        Some(match translation {
+            Some(translation) => format!("{}\n{translation}", line.text.trim()),
+            None => line.text.trim().to_string(),
+        })
     }
 
     /// The current song as a list entry, for its menu.
@@ -2731,11 +2852,15 @@ impl AppUi {
                 // Buttons that sit on a row or card: use the item beneath them.
                 UiAction::PlayContainer { .. }
                 | UiAction::TogglePlayPause
+                | UiAction::RemoveQueueIndex(_)
                 | UiAction::GoToArtistByName(_)
                 | UiAction::GoToArtistExact(_)
                 | UiAction::OpenArtistMenu { .. }
                 | UiAction::GoToAlbumByName { .. }
                 | UiAction::OpenArtistPicker { .. } => continue,
+                UiAction::JumpQueueIndex(index) => {
+                    self.cached_queue_tracks.get(*index).cloned().map(track_menu)
+                }
                 UiAction::OpenTrackContextMenu { track, .. }
                 | UiAction::ImportTrackToAmLibrary { track, .. }
                 | UiAction::DownloadTrack(track)
@@ -3187,6 +3312,10 @@ impl AppUi {
                 self.apply_plugin_slider_drag(x, commit);
             }
             ActiveDrag::QueueRow(drag) => self.apply_queue_row_drag(drag, x, y, commit),
+            ActiveDrag::SidebarRow(drag) => self.apply_sidebar_row_drag(drag, y, commit),
+            ActiveDrag::SidebarEdge { grab, press_x } => {
+                self.drag_sidebar_edge(grab, press_x, x, commit);
+            }
             ActiveDrag::PageScrollbar {
                 track,
                 thumb_h,
@@ -3266,6 +3395,22 @@ impl AppUi {
         true
     }
 
+    /// Takes `binding` from the action that has it, so that `slot` can have it, and says so.
+    pub(in crate::app_ui) fn free_global_hotkey(
+        &mut self,
+        slot: GlobalHotkeySlot,
+        binding: GlobalHotkeyBinding,
+    ) {
+        for other in GlobalHotkeySlot::ALL {
+            if other != slot && self.settings.global_hotkey_for(other) == binding {
+                self.settings.set_global_hotkey_for(other, GlobalHotkeyBinding::unbound());
+                self.global_hotkey_conflicts[other.index()] = false;
+                self.global_hotkey_fallback_active[other.index()] = false;
+                self.set_banner(format!("“{}”不再有快捷键", other.label()), false);
+            }
+        }
+    }
+
     pub fn handle_global_hotkey_record_key(
         &mut self,
         vk: u16,
@@ -3309,15 +3454,7 @@ impl AppUi {
             );
             return true;
         };
-        // Avoid self-conflict if another slot already held this exact key combo
-        for other in GlobalHotkeySlot::ALL {
-            if other != slot && self.settings.global_hotkey_for(other) == binding {
-                self.settings
-                    .set_global_hotkey_for(other, GlobalHotkeyBinding::unbound());
-                self.global_hotkey_conflicts[other.index()] = false;
-                self.global_hotkey_fallback_active[other.index()] = false;
-            }
-        }
+        self.free_global_hotkey(slot, binding);
         self.settings.set_global_hotkey_for(slot, binding);
         self.recording_global_hotkey = None;
         if self.wake_hwnd != 0 {
@@ -3335,6 +3472,9 @@ impl AppUi {
     /// 5. Sidebar edit mode / Minimal Mode subpage back / Cover Flow / Settings docked overview
     /// 6. The keyboard focus ring
     pub fn handle_escape_key(&mut self) -> bool {
+        if self.cancel_sidebar_row_drag() {
+            return true;
+        }
         if self.route == PageRoute::Settings && self.settings_nav.lyrics_font_language_picker_open {
             self.execute_action(UiAction::ToggleLyricsLanguageFontPicker);
             return true;
@@ -3483,8 +3623,8 @@ impl AppUi {
             self.search_sel_anchor = None;
             return true;
         }
-        if self.route == PageRoute::LocalMusic && self.local_filter_focused {
-            if !self.local_filter_query.is_empty() {
+        if self.filter_field_focused() {
+            if !self.page_filter().is_empty() {
                 self.execute_action(UiAction::ClearLocalFilter);
                 return true;
             }

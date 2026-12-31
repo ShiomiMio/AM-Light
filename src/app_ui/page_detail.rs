@@ -326,6 +326,7 @@ impl AppUi {
         pre_drew_custom_bg: bool,
     ) {
         self.last_visible_playing_row_rect = None;
+        self.page_title.clear();
         self.last_detail_hero_rect = None;
         self.last_detail_dots_btn_rect = None;
         self.search_box_rect = RectF::default();
@@ -436,7 +437,15 @@ impl AppUi {
             && r.push_scroll_box_fade_layer(area, self.scroll_y.clamp(0.0, SCROLL_EDGE_H).round(), 0.0);
         let start_y = MAIN_CONTENT_TOP_Y - self.scroll_y + trans_dy;
         let avail_w = (area.w - pad_x * 2.0 - extra_right_pad).max(200.0);
-        let inner_w = avail_w.min(1440.0);
+        // Shelves use the whole width and run on past the right margin. Everything else is easier
+        // to read in the middle of a wide window.
+        let shelves = matches!(self.route, PageRoute::Home | PageRoute::Browse | PageRoute::Radio)
+            && !self.is_bili_video_mode()
+            && !matches!(
+                self.settings.playback_backend,
+                PlaybackBackend::CustomSource | PlaybackBackend::NetEase
+            );
+        let inner_w = if shelves { avail_w } else { avail_w.min(1440.0) };
         let x0 = area.x + pad_x + ((avail_w - inner_w) * 0.5).max(0.0);
 
         let end_y = match self.route.clone() {
@@ -642,7 +651,7 @@ impl AppUi {
                 } else if self.albums_cover_flow && !c.is_empty() {
                     self.draw_albums_cover_flow_page(r, area, win_rect, drew_custom_bg, &c)
                 } else {
-                    self.draw_alpha_grouped_cards_page(r, x0, start_y, inner_w, "专辑", &c, 2)
+                    self.draw_library_cards_page(r, x0, start_y, inner_w, "专辑", &c, LibraryPage::Albums)
                 };
                 if !c.is_empty() {
                     self.lib_cards.insert("albums".to_string(), c);
@@ -653,8 +662,8 @@ impl AppUi {
                 let is_bili = self.settings.playback_backend == PlaybackBackend::Bilibili;
                 let c = self.lib_cards.remove("artists").unwrap_or_default();
                 let heading = if is_bili { "我的关注" } else { "艺人" };
-                let out_y =
-                    self.draw_alpha_grouped_cards_page(r, x0, start_y, inner_w, heading, &c, 1);
+                let page = LibraryPage::Artists;
+                let out_y = self.draw_library_cards_page(r, x0, start_y, inner_w, heading, &c, page);
                 if !c.is_empty() {
                     self.lib_cards.insert("artists".to_string(), c);
                 }
@@ -749,7 +758,7 @@ impl AppUi {
             self.scroll_y = 0.0;
             self.scroll_target_y = 0.0;
         } else {
-            let content_total_h = (end_y - trans_dy + self.scroll_y) + 164.0;
+            let content_total_h = (end_y - trans_dy + self.scroll_y) + PAGE_BOTTOM_ROOM;
             self.max_scroll_y = (content_total_h - area.h).max(0.0);
             self.settle_page_scroll_bounds();
         }
@@ -1360,6 +1369,7 @@ impl AppUi {
                     } else {
                         0.62 + 0.38 * smoothstep(0.0, 0.88, ease)
                     };
+                    self.flying_cover = Some((anim.from_rect, cur_r));
                     launch_anim_frame = Some((cur_r, cur_rad, anim.artwork_url, behind_smooth));
                 }
             } else {
@@ -1644,7 +1654,8 @@ impl AppUi {
         } else {
             if !is_album && hybrid_tracks.len() > 1 {
                 let cols = row_style.columns(w, self.lists_quick_button(hybrid_tracks));
-                tracks_top_y = self.draw_sort_header(r, x0, y, w, &cols);
+                let (mode, click) = (self.detail_sort_mode, UiAction::CycleDetailSort);
+                tracks_top_y = self.draw_sort_header(r, x0, y, w, &cols, mode, click);
             }
             let source = TrackListSource::DetailTracks;
             let bottom =
@@ -2530,7 +2541,7 @@ impl AppUi {
                 TrackListSource::HomeSongs => "tr_home",
                 TrackListSource::SearchSongs => "tr_srch",
                 TrackListSource::SearchLocalSongs => "tr_srch_loc",
-                TrackListSource::LibrarySongs => "tr_lib",
+                TrackListSource::LibrarySongs | TrackListSource::LibraryView => "tr_lib",
                 TrackListSource::LocalMusicSongs => "tr_loc_music",
                 TrackListSource::DetailTracks => "tr_det",
             },

@@ -717,6 +717,13 @@ impl AppUi {
         retry_action: UiAction,
     ) -> f32 {
         let is_light = Theme::is_light();
+        let sign_in = page_bili_ui::bili_error_needs_login(err);
+        let err = page_bili_ui::bili_error_text(err);
+        let (button, retry_action) = if sign_in {
+            ("登录", UiAction::Navigate(PageRoute::Settings))
+        } else {
+            ("重试", retry_action)
+        };
         let err_col = if is_light {
             Color::rgb(196, 36, 48)
         } else {
@@ -727,12 +734,13 @@ impl AppUi {
             let card = RectF::new(x0, y, w, h);
             r.fill_rounded_rect(card, 9.0, err_col.with_alpha(if is_light { 0.08 } else { 0.12 }));
             r.stroke_rounded_rect(card, 9.0, err_col.with_alpha(0.32), 1.0);
-            let btn = RectF::new(card.right() - 78.0, card.y + 7.0, 68.0, 28.0);
+            let btn_w = r.measure_single_line_text_width(&ui_label(button), 12.5, 600).ceil() + 28.0;
+            let btn = RectF::new(card.right() - 10.0 - btn_w.max(68.0), card.y + 7.0, btn_w.max(68.0), 28.0);
             let tr = RectF::new(card.x + 14.0, card.y, (btn.x - card.x - 22.0).max(60.0), card.h);
             r.push_clip(tr);
             r.draw_text(err, tr, 12.5, 500, bili_text_primary(is_light), TextAlign::Left, true, false);
             r.pop_clip();
-            self.draw_bili_pill_button(r, btn, "bili_err", "retry_c", None, "重试", false, retry_action);
+            self.draw_bili_pill_button(r, btn, "bili_err", "retry_c", None, button, false, retry_action);
             return y + h + 12.0;
         }
         let card_w = w.min(460.0);
@@ -773,7 +781,7 @@ impl AppUi {
             BILI_PINK.lerp(Color::rgb(255, 134, 168), hov_t),
         );
         r.draw_text(
-            "重试",
+            &ui_label(button),
             btn,
             13.0,
             600,
@@ -1877,13 +1885,13 @@ impl AppUi {
             }
             if badge > 0 {
                 let badge_str = format_unread_badge(badge);
-                let bw = (r.measure_single_line_text_width(&badge_str, 8.8, 700) + 6.0).max(13.0);
-                let br = RectF::new(qr.right() - bw + 2.0, qr.y + 1.0, bw, 13.0);
-                r.fill_rounded_rect(br, 6.5, BILI_PINK);
+                let bw = (r.measure_single_line_text_width(&badge_str, 10.0, 700) + 7.0).max(15.0);
+                let br = RectF::new(qr.right() - bw + 3.0, qr.y, bw, 15.0);
+                r.fill_rounded_rect(br, 7.5, BILI_PINK);
                 r.draw_text(
                     &badge_str,
                     br,
-                    8.8,
+                    10.0,
                     700,
                     Color::rgb(255, 255, 255),
                     TextAlign::Center,
@@ -1916,16 +1924,14 @@ impl AppUi {
                 BILI_PINK.with_alpha(if is_light { 0.14 } else { 0.24 }),
             );
             r.stroke_circle(av_r.center_x(), av_r.center_y(), av_sz * 0.5, BILI_PINK.with_alpha(0.55), 1.0);
-            r.draw_text(
-                &ui_label("登录"),
-                av_r,
-                9.5,
-                700,
-                bili_pink_text(is_light),
-                TextAlign::Center,
-                true,
-                false,
-            );
+            let label = ui_label("登录");
+            let fg = bili_pink_text(is_light);
+            if r.measure_single_line_text_width(&label, 10.5, 700) <= av_sz - 6.0 {
+                r.draw_text_raw(&label, av_r, 10.5, 700, fg, TextAlign::Center, true, false);
+            } else {
+                // The word is too long for the circle in most languages: a person instead.
+                r.draw_icon(SfIcon::PersonSquare, av_r.inset(6.5, 6.5), fg);
+            }
         }
         self.hit_regions.push(HitRegion {
             rect: av_r,
@@ -2205,7 +2211,7 @@ impl AppUi {
         r.draw_text(
             &ui_label(&heading),
             RectF::new(x0, y, (w - ref_w - back_w - 20.0).max(120.0), 30.0),
-            19.0,
+            20.0,
             700,
             bili_text_primary(is_light),
             TextAlign::Left,
@@ -2971,10 +2977,10 @@ impl AppUi {
         }
 
         let muted = bili_text_muted(is_light);
-        let up_r = RectF::new(mx, meta_r.y + 2.0, 20.0, 14.0);
-        r.stroke_rounded_rect(up_r, 3.0, muted.with_alpha(0.65), 1.0);
-        r.draw_text("UP", up_r, 8.8, 600, muted, TextAlign::Center, true, false);
-        mx += 24.0;
+        let up_r = RectF::new(mx, meta_r.y + 1.5, 21.0, 15.0);
+        r.stroke_rounded_rect(up_r, 3.5, muted.with_alpha(0.65), 1.0);
+        r.draw_text("UP", up_r, 10.0, 600, muted, TextAlign::Center, true, false);
+        mx += 25.0;
 
         let rem_w = (meta_r.right() - mx).max(0.0);
         if rem_w > 12.0 {

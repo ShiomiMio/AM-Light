@@ -178,8 +178,8 @@ impl AppUi {
         };
         r.draw_text(
             &format!("“{query}” 的搜索结果"),
-            RectF::new(x0, y, (w - busy_w - 12.0).max(120.0), 36.0),
-            26.0,
+            RectF::new(x0, y, (w - busy_w - 12.0).max(120.0), 38.0),
+            28.0,
             700,
             Theme::text_primary(),
             TextAlign::Left,
@@ -485,7 +485,7 @@ impl AppUi {
         r.draw_text(
             title,
             RectF::new(x0, y, title_w, 26.0),
-            18.0,
+            20.0,
             700,
             Theme::text_primary(),
             TextAlign::Left,
@@ -749,8 +749,11 @@ impl AppUi {
             true,
             false,
         );
-        let kind = i18n::translate_ui_text(tile.kind);
+        let kind = i18n::kind_label(tile.kind);
         let detail = tile.detail.trim();
+        // A playlist shows its number of songs here, the others a name that stays as it is.
+        let count = (tile.kind == "播放列表").then(|| i18n::translate_ui_text(detail));
+        let detail = count.as_deref().unwrap_or(detail);
         let line = if detail.is_empty() || detail == tile.kind || detail == kind {
             kind.into_owned()
         } else {
@@ -843,7 +846,7 @@ impl AppUi {
         r.draw_text(
             "最近搜索",
             RectF::new(x0, y, w - clear_w - 12.0, 26.0),
-            18.0,
+            20.0,
             700,
             Theme::text_primary(),
             TextAlign::Left,

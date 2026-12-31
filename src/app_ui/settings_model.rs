@@ -137,8 +137,16 @@ pub(in crate::app_ui) fn default_false() -> bool {
     false
 }
 
-pub(in crate::app_ui) fn default_local_music_sort_mode() -> LocalMusicSortMode {
+pub(in crate::app_ui) fn default_sidebar_width() -> f32 {
+    Theme::SIDEBAR_WIDTH
+}
+
+fn default_local_music_sort_mode() -> LocalMusicSortMode {
     LocalMusicSortMode::TitleAsc
+}
+
+pub(in crate::app_ui) fn default_library_sort() -> DetailSortMode {
+    DetailSortMode { field: DetailSortField::Title, descending: false }
 }
 
 /// Video viewport aspect ratio preference modeled after Bilibili's web player settings.
@@ -550,8 +558,8 @@ impl GlobalHotkeySlot {
     pub const fn short_label(self) -> &'static str {
         match self {
             Self::PlayPause => "播放",
-            Self::NextTrack => "下一首",
-            Self::PrevTrack => "上一首",
+            Self::NextTrack => "下首",
+            Self::PrevTrack => "上首",
             Self::RestartTrack => "重播",
             Self::VolumeUp => "音量+",
             Self::VolumeDown => "音量-",
@@ -848,6 +856,8 @@ pub const TOP_BAR_GUARD_H: f32 = 58.0;
 /// Down to here content that scrolls below the top controls fades out.
 pub const SCROLL_EDGE_H: f32 = 80.0;
 pub const MAIN_CONTENT_TOP_Y: f32 = 62.0;
+/// Free space after a page's last line, so that it can scroll clear of the player bar.
+pub const PAGE_BOTTOM_ROOM: f32 = 164.0;
 pub const AM_LIBRARY_ARTISTS_PATH: &str =
     "v1/me/library/artists?limit=100&include=catalog&l=zh-Hans-CN";
 
@@ -1256,10 +1266,20 @@ pub struct AppSettings {
     /// Persisted sort mode for Local Music (defaults to alphabetical `TitleAsc`).
     #[serde(default = "default_local_music_sort_mode")]
     pub local_music_sort_mode: LocalMusicSortMode,
+    /// Order of the songs and of the albums in the library.
+    #[serde(default = "default_library_sort")]
+    pub library_songs_sort: DetailSortMode,
+    #[serde(default = "default_library_sort")]
+    pub library_albums_sort: DetailSortMode,
     /// Recent searches shown on the search page, newest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub recent_searches: Vec<String>,
     pub hidden_sidebar_keys: Vec<String>,
+    /// Sidebar rows in the user's order. Sections left in their default order are not listed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sidebar_order: Vec<String>,
+    #[serde(default = "default_sidebar_width")]
+    pub sidebar_width: f32,
     /// Sidebar sections the user has folded.
     #[serde(default)]
     pub sidebar_closed_sections: Vec<String>,
@@ -1706,6 +1726,8 @@ impl Default for AppSettings {
             player_bar_volume_expanded: false,
             player_bar_toggle_glow: false,
             local_music_sort_mode: default_local_music_sort_mode(),
+            library_songs_sort: default_library_sort(),
+            library_albums_sort: default_library_sort(),
             recent_searches: Vec::new(),
             bili_ui_mode: BiliUiMode::Video,
             bili_danmaku_opacity: default_bili_danmaku_opacity(),
@@ -1731,6 +1753,8 @@ impl Default for AppSettings {
             bili_danmaku_blocklist_enabled: true,
             bili_danmaku_blocklist: Vec::new(),
             hidden_sidebar_keys: Vec::new(),
+            sidebar_order: Vec::new(),
+            sidebar_width: default_sidebar_width(),
             sidebar_closed_sections: Vec::new(),
             auto_check_updates: true,
             update_channel: updater::UpdateChannel::Stable,

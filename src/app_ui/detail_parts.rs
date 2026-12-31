@@ -346,11 +346,22 @@ impl AppUi {
     /// `0` while the title in the header is in view, `1` once it has gone under the top bar.
     /// Follows the scroll position, so it needs no animation of its own.
     pub(in crate::app_ui) fn detail_title_collapse_t(&self) -> f32 {
-        if matches!(self.route, PageRoute::ContainerDetail { .. }) {
+        let detail = matches!(self.route, PageRoute::ContainerDetail { .. });
+        if detail && self.last_win_w >= Theme::COMPACT_WIDTH {
             smoothstep(60.0, 104.0, self.scroll_y)
-        } else {
+        } else if self.page_title.is_empty() {
             0.0
+        } else {
+            1.0 - smoothstep(30.0, 56.0, self.page_title_y)
         }
+    }
+
+    /// Every page with a large title calls this where it draws it at `y`: the top bar shows the
+    /// title once the large one has scrolled away.
+    pub(in crate::app_ui) fn note_page_title(&mut self, title: &str, y: f32) {
+        self.page_title.clear();
+        self.page_title.push_str(title);
+        self.page_title_y = y + 20.0;
     }
 
     /// Content that has scrolled below the floating buttons fades out instead of running through
@@ -387,8 +398,9 @@ impl AppUi {
         }
     }
 
-    /// Small cover and title in the top bar once the header has scrolled away. `first_hit` is where
-    /// the hit regions of the top bar begin; the title goes into the widest gap between them.
+    /// Small title (with the cover, for an album or playlist) in the top bar once the large one has
+    /// scrolled away. `first_hit` is where the hit regions of the top bar begin; the title goes into
+    /// the widest gap between them.
     pub(in crate::app_ui) fn draw_collapsed_detail_title(
         &mut self,
         r: &mut D2DRenderer,
@@ -399,9 +411,11 @@ impl AppUi {
         if t <= 0.01 {
             return;
         }
-        let Some(detail) = self.detail_data.take() else {
+        let is_detail = matches!(self.route, PageRoute::ContainerDetail { .. });
+        let detail = self.detail_data.take_if(|_| is_detail);
+        if is_detail && detail.is_none() {
             return;
-        };
+        }
         let buttons = self.hit_regions[first_hit..]
             .iter()
             .map(|h| h.rect)
@@ -410,18 +424,19 @@ impl AppUi {
         let (left, right) = (gap_l + 14.0, gap_r - 14.0);
         if right - left >= 96.0 {
             let (_, top, btn_h) = self.concentric_top_bar_metrics();
-            let name = if detail.kind.contains("album") {
-                std::borrow::Cow::Borrowed(detail.title.as_str())
-            } else {
-                i18n::translate_ui_text(&detail.title)
+            let name = match &detail {
+                Some(d) if d.kind.contains("album") => std::borrow::Cow::Borrowed(d.title.as_str()),
+                Some(d) => i18n::translate_ui_text(&d.title),
+                None => i18n::translate_ui_text(&self.page_title),
             };
-            let has_art = detail.artwork_url.is_some();
+            let art_of = detail.as_ref().filter(|d| d.artwork_url.is_some());
+            let has_art = art_of.is_some();
             let art_w = if has_art { 34.0 } else { 0.0 };
             let text_w = r.measure_single_line_text_width(&name, 14.5, 650) + 2.0;
             let w = (art_w + text_w).min(right - left);
             let x = (area.center_x() - w * 0.5).clamp(left, right - w);
             let y = top + (1.0 - t) * 7.0;
-            if has_art {
+            if let Some(detail) = art_of {
                 let art = RectF::new(x, y + (btn_h - 26.0) * 0.5, 26.0, 26.0);
                 let rad = if is_artist_media_kind(&detail.kind) { 13.0 } else { 5.0 };
                 let url = detail.artwork_url.as_deref();
@@ -441,7 +456,9 @@ impl AppUi {
                 false,
             );
         }
-        self.detail_data = Some(detail);
+        if detail.is_some() {
+            self.detail_data = detail;
+        }
     }
 
     /// Artist (or playlist owner) line of the header. Names are links, the rest is plain text.
@@ -646,7 +663,8 @@ impl AppUi {
         rect.bottom()
     }
 
-    /// Clickable column titles above a playlist. Returns the top of the first row.
+    /// Clickable column titles above a list of songs. Returns the top of the first row.
+    #[allow(clippy::too_many_arguments)]
     pub(in crate::app_ui) fn draw_sort_header(
         &mut self,
         r: &mut D2DRenderer,
@@ -654,9 +672,10 @@ impl AppUi {
         y: f32,
         w: f32,
         cols: &TrackRowColumns,
+        mode: DetailSortMode,
+        on_click: fn(DetailSortField) -> UiAction,
     ) -> f32 {
         let lang = i18n::active_resolved_language();
-        let mode = self.detail_sort_mode;
         let (mx, my) = self.mouse_pos;
         let columns = [
             (DetailSortField::Title, Some((cols.title_x, cols.title_right - cols.title_x))),
@@ -688,7 +707,7 @@ impl AppUi {
             }
             self.hit_regions.push(HitRegion {
                 rect: hit,
-                action: UiAction::CycleDetailSort(field),
+                action: on_click(field),
             });
         }
         let bottom = y + SORT_HEADER_H;

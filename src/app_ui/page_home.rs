@@ -1,16 +1,22 @@
 use super::shelf::{ShelfCard, ShelfGrid, ShelfItems, FEATURE_TEXT_H};
 use super::*;
+use std::borrow::Cow;
 
-/// Songs a chart shows before it is expanded.
-const RANKED_PREVIEW: usize = 10;
+/// Songs a chart shows before it is expanded: ten, or as many more as fill the last row.
+fn ranked_preview(cols: usize) -> usize {
+    10usize.next_multiple_of(cols)
+}
+
 /// Free space below a shelf.
 const SHELF_GAP: f32 = 30.0;
 const COVER_RADIUS: f32 = 12.0;
+/// Height of the only seasonal card of the New page.
+const DISCOVER_BANNER_H: f32 = 76.0;
 /// Text over the lower part of a cover.
 const ON_COVER: Color = Color::rgb(255, 255, 255);
 
 /// What all shelves of one page share.
-struct ShelfPage {
+pub(in crate::app_ui) struct ShelfPage {
     x0: f32,
     w: f32,
     area: RectF,
@@ -69,6 +75,12 @@ fn push_hit(hits: &mut Vec<HitRegion>, clip: RectF, rect: RectF, action: UiActio
 fn pressed_rect(rect: RectF, press: f32) -> RectF {
     let k = 0.0125 * press;
     rect.inset(rect.w * k, rect.h * k)
+}
+
+/// The Replay that Apple's site shows: a new year has one from February on.
+fn current_replay_year() -> u16 {
+    let now = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+    now.wYear - u16::from(now.wMonth < 2)
 }
 
 /// Whether two song IDs come from the same catalog, so that different ones mean different songs.
@@ -130,11 +142,19 @@ impl AppUi {
     }
 
     /// Large title of Home, New and Radio. Returns where the content starts.
-    fn draw_shelf_page_heading(r: &mut D2DRenderer, x0: f32, y: f32, w: f32, heading: &str) -> f32 {
+    fn draw_shelf_page_heading(
+        &mut self,
+        r: &mut D2DRenderer,
+        x0: f32,
+        y: f32,
+        w: f32,
+        heading: &str,
+    ) -> f32 {
+        self.note_page_title(heading, y);
         r.draw_text(
             heading,
             RectF::new(x0, y, w, 40.0),
-            30.0,
+            28.0,
             700,
             Theme::text_primary(),
             TextAlign::Left,
@@ -421,7 +441,7 @@ impl AppUi {
     }
 
     /// `Some(playing)` when the card stands for what the player has loaded.
-    fn shelf_card_current(&self, card: &ShelfCard) -> Option<bool> {
+    pub(in crate::app_ui) fn shelf_card_current(&self, card: &ShelfCard) -> Option<bool> {
         if let Some(tr) = card.track {
             return self.current_track_state(tr);
         }
@@ -472,7 +492,7 @@ impl AppUi {
 
     /// Play button of a card. The current item shows its spectrum there until it is hovered, then
     /// pause or resume.
-    fn draw_card_play_button(
+    pub(in crate::app_ui) fn draw_card_play_button(
         &mut self,
         r: &mut D2DRenderer,
         rect: RectF,
@@ -490,7 +510,7 @@ impl AppUi {
 
     /// Clicks on a card: the whole card, then its play and menu buttons on top.
     #[allow(clippy::too_many_arguments)]
-    fn push_card_hits(
+    pub(in crate::app_ui) fn push_card_hits(
         &mut self,
         page: &ShelfPage,
         card: &ShelfCard,
@@ -579,16 +599,9 @@ impl AppUi {
             Theme::text_primary(),
             align,
         );
-        r.draw_text(
-            card.subtitle,
-            RectF::new(cover.x, cover.bottom() + 27.0, cover.w, 17.0),
-            12.0,
-            400,
-            Theme::text_secondary(),
-            align,
-            true,
-            false,
-        );
+        let subtitle = RectF::new(cover.x, cover.bottom() + 27.0, cover.w, 17.0);
+        r.draw_text(card.subtitle, subtitle, 12.0, 400, Theme::text_secondary(), align, true, false);
+        self.tip_cut_text(r, subtitle, card.subtitle, 12.0, 400);
         let open = card.open_action(cover, radius, card.motion.filter(|_| !card.artist));
         self.push_card_hits(
             page,
@@ -605,7 +618,7 @@ impl AppUi {
     /// Song names are never translated, other card titles may be ours.
     #[allow(clippy::too_many_arguments)]
     fn draw_card_text(
-        &self,
+        &mut self,
         r: &mut D2DRenderer,
         card: &ShelfCard,
         rect: RectF,
@@ -616,8 +629,13 @@ impl AppUi {
     ) {
         if card.track.is_some() || is_direct_song_kind(card.kind) {
             r.draw_text_raw(card.title, rect, size, weight, color, align, true, false);
+            self.tip_cut_text(r, rect, card.title, size, weight);
         } else {
             r.draw_text(card.title, rect, size, weight, color, align, true, false);
+            if rect.contains(self.mouse_pos.0, self.mouse_pos.1) {
+                let title = i18n::translate_ui_text(card.title);
+                self.tip_cut_text(r, rect, &title, size, weight);
+            }
         }
     }
 
@@ -655,6 +673,11 @@ impl AppUi {
         } else {
             RectF::new(rect.right() - 48.0, rect.bottom() - 48.0, 34.0, 34.0)
         };
+        // Off the text: beside the play button, or in the corner above it.
+        let menu = (!card.artist && card.has_menu()).then(|| {
+            let x = if tall { play.x - 42.0 } else { play.x };
+            RectF::new(x, rect.y + 14.0, 34.0, 34.0)
+        });
         let text_w = (rect.w - if tall { 32.0 } else { 72.0 }).max(60.0);
         let x = rect.x + 16.0;
         let mut ty = rect.bottom() - 26.0;
@@ -695,12 +718,16 @@ impl AppUi {
         r.stroke_rounded_rect_inset(art, radius, Theme::ink(0.10 + 0.10 * hov.t), 1.0);
         let current = self.shelf_card_current(card);
         self.draw_card_play_button(r, play, current, hov.t);
+        if let Some(menu) = menu {
+            self.maybe_record_live_playlist_ctx_anchor(card.id, menu);
+            self.draw_card_hover_action_circle(r, menu, SfIcon::MoreDots, 9.0, hov.t);
+        }
         let open = if card.track.is_some() {
             card.play_action()
         } else {
             card.open_action(rect, radius, card.motion.or(card.motion_tall))
         };
-        self.push_card_hits(page, card, rect, open, Some(play), None, current, hov.t);
+        self.push_card_hits(page, card, rect, open, Some(play), menu, current, hov.t);
     }
 
     /// "New" page feature: three lines of text above a wide cover.
@@ -844,9 +871,11 @@ impl AppUi {
         line: bool,
         hov: CardHover,
     ) {
+        // The cover stands on the margin like all others, so the highlight reaches out of it.
+        let row = RectF::new(rect.x - 6.0, rect.y, rect.w + 12.0, rect.h);
         if hov.t > 0.008 {
             r.fill_rounded_rect(
-                rect,
+                row,
                 9.0,
                 Theme::row_hover().with_alpha(Theme::row_hover().a * (hov.t + 0.6 * hov.press)),
             );
@@ -855,43 +884,32 @@ impl AppUi {
             Some(tr) => (tr.name.as_str(), tr.artist_name.as_str()),
             None => (card.title, card.subtitle),
         };
-        let art = RectF::new(rect.x + 6.0, rect.y + 5.0, 48.0, 48.0);
+        let art = RectF::new(rect.x, rect.y + 5.0, 48.0, 48.0);
         let current = self.shelf_card_current(card);
         self.draw_row_cover(r, card.art, art, current, hov.t);
         let tx = art.right() + 12.0;
         // The menu button keeps its place, so names do not reflow under the pointer.
         let tw = (rect.right() - tx - 40.0).max(40.0);
         let accent = Theme::accent();
-        r.draw_text_raw(
-            title,
-            RectF::new(tx, rect.y + 9.0, tw, 20.0),
-            13.8,
-            500,
-            if current.is_some() { accent } else { Theme::text_primary() },
-            TextAlign::Left,
-            true,
-            false,
-        );
-        r.draw_text_raw(
-            subtitle,
-            RectF::new(tx, rect.y + 31.0, tw, 17.0),
-            12.0,
-            400,
-            Theme::text_secondary(),
-            TextAlign::Left,
-            true,
-            false,
-        );
+        let lines = [
+            (title, 9.0, 20.0, 13.8, 500, if current.is_some() { accent } else { Theme::text_primary() }),
+            (subtitle, 31.0, 17.0, 12.0, 400, Theme::text_secondary()),
+        ];
+        for (text, top, h, size, weight, color) in lines {
+            let at = RectF::new(tx, rect.y + top, tw, h);
+            r.draw_text_raw(text, at, size, weight, color, TextAlign::Left, true, false);
+            self.tip_cut_text(r, at, text, size, weight);
+        }
         if line {
             let ly = rect.bottom() + 1.5;
-            r.draw_line(tx, ly, rect.right() - 8.0, ly, Theme::separator(), 1.0);
+            r.draw_line(tx, ly, rect.right(), ly, Theme::separator(), 1.0);
         }
         if card.id.is_empty() {
             return;
         }
-        push_hit(&mut self.hit_regions, page.area, rect, play);
+        push_hit(&mut self.hit_regions, page.area, row, play);
         if current.is_some() {
-            push_hit(&mut self.hit_regions, page.area, rect, UiAction::TogglePlayPause);
+            push_hit(&mut self.hit_regions, page.area, row, UiAction::TogglePlayPause);
         }
         self.draw_row_menu_button(r, page.area, rect, hov.t, accent, || {
             card.as_track().map(|tr| (card.id, tr))
@@ -899,7 +917,7 @@ impl AppUi {
     }
 
     /// "•••" at the right end of a song row while the pointer is on it.
-    fn draw_row_menu_button<'t>(
+    pub(in crate::app_ui) fn draw_row_menu_button<'t>(
         &mut self,
         r: &mut D2DRenderer,
         clip: RectF,
@@ -930,7 +948,7 @@ impl AppUi {
     }
 
     /// Small cover of a song row with its play, pause or spectrum overlay.
-    fn draw_row_cover(
+    pub(in crate::app_ui) fn draw_row_cover(
         &mut self,
         r: &mut D2DRenderer,
         url: &str,
@@ -977,7 +995,7 @@ impl AppUi {
         let height = grid.height();
         let band = RectF::new(page.area.x, y, page.area.w, height);
         let key = self.shelves.key(shelf.id, shelf.index);
-        let offset = self.shelves.place(key, band, grid);
+        let offset = self.shelves.place(key, band, page.x0, grid);
         if band.bottom() < -0.75 * page.win_h || band.y > 2.5 * page.win_h {
             return height;
         }
@@ -1170,7 +1188,7 @@ impl AppUi {
         }
     }
 
-    fn shelf_page(&self, r: &D2DRenderer, x0: f32, w: f32, allow_motion: bool, discover: bool) -> ShelfPage {
+    pub(in crate::app_ui) fn shelf_page(&self, r: &D2DRenderer, x0: f32, w: f32, allow_motion: bool, discover: bool) -> ShelfPage {
         ShelfPage {
             x0,
             w,
@@ -1227,7 +1245,7 @@ impl AppUi {
         let mut y = if heading.is_empty() {
             y
         } else {
-            Self::draw_shelf_page_heading(r, x0, y, w, heading)
+            self.draw_shelf_page_heading(r, x0, y, w, heading)
         };
         let revealing = !heading.is_empty() && self.begin_page_reveal(r, y);
         y = if heading.is_empty() {
@@ -1261,7 +1279,7 @@ impl AppUi {
             let hidden = if self.is_bili_video_mode() {
                 total.max(sec.tracks.len()) > 12
             } else if sec.layout == HomeSectionLayout::RankedTracks {
-                total > RANKED_PREVIEW
+                total > ranked_preview(grid.cols)
             } else {
                 grid.scrolls()
             };
@@ -1319,13 +1337,13 @@ impl AppUi {
             }
             let ranked = sec.layout == HomeSectionLayout::RankedTracks;
             let closed_h = if ranked {
-                total.min(RANKED_PREVIEW) as f32 * grid.card_h
+                total.min(ranked_preview(grid.cols)).div_ceil(grid.cols) as f32 * grid.card_h
             } else {
                 ShelfGrid::new(sec.layout, w, total, rows, false).height()
             };
             let clip_h = self.begin_shelf_fold(r, &page, id, y, closed_h, grid.height());
             let height = if ranked {
-                self.draw_ranked_tracks(r, &page, y, sec, index, from_browse, expanded)
+                self.draw_ranked_tracks(r, &page, y, sec, index, from_browse, expanded, &grid)
             } else {
                 let row = ShelfRow {
                     id,
@@ -1359,10 +1377,11 @@ impl AppUi {
         section_index: usize,
         from_browse: bool,
         expanded: bool,
+        grid: &ShelfGrid,
     ) -> f32 {
         const ROW_H: f32 = 54.0;
         let accent = Theme::accent();
-        let (x0, w) = (page.x0, page.w);
+        let w = grid.card_w;
         let from_tracks = !sec.tracks.is_empty();
         let count = if from_tracks {
             sec.tracks.len()
@@ -1370,8 +1389,8 @@ impl AppUi {
             let song = |c: &&PlatformCard| c.track_input.is_some() || is_direct_song_kind(&c.kind);
             sec.items.iter().filter(song).count()
         };
-        let shown = if expanded { count } else { count.min(RANKED_PREVIEW) };
-        let height = shown as f32 * ROW_H;
+        let shown = if expanded { count } else { count.min(ranked_preview(grid.cols)) };
+        let height = shown.div_ceil(grid.cols) as f32 * ROW_H;
         if y + height < -280.0 || y > page.win_h + 420.0 {
             return height;
         }
@@ -1392,7 +1411,9 @@ impl AppUi {
                 .collect()
         };
         for (i, (card, badge)) in songs.iter().take(shown).enumerate() {
-            let ry = y + i as f32 * ROW_H;
+            // Across, then down: no rank changes its place when the chart opens.
+            let x0 = page.x0 + (i % grid.cols) as f32 * grid.pitch();
+            let ry = y + (i / grid.cols) as f32 * ROW_H;
             let in_view = ry + ROW_H >= 0.0 && ry <= page.win_h;
             if ry + ROW_H >= -280.0 && ry <= page.win_h + 420.0 && !card.art.is_empty() {
                 self.request_artwork_with_priority(r, card.art, false, in_view);
@@ -1439,16 +1460,6 @@ impl AppUi {
                 ),
                 None => (card.title, card.subtitle, "", 0.0),
             };
-            r.draw_text_raw(
-                title,
-                RectF::new(tx, ry + 7.0, tw, 20.0),
-                13.8,
-                500,
-                if current.is_some() { accent } else { Theme::text_primary() },
-                TextAlign::Left,
-                true,
-                false,
-            );
             let joined;
             let second_line = if album.is_empty() {
                 artist
@@ -1456,16 +1467,15 @@ impl AppUi {
                 joined = format!("{artist} · {album}");
                 &joined
             };
-            r.draw_text_raw(
-                second_line,
-                RectF::new(tx, ry + 29.0, tw, 17.0),
-                12.0,
-                400,
-                Theme::text_secondary(),
-                TextAlign::Left,
-                true,
-                false,
-            );
+            let lines = [
+                (title, 7.0, 20.0, 13.8, 500, if current.is_some() { accent } else { Theme::text_primary() }),
+                (second_line, 29.0, 17.0, 12.0, 400, Theme::text_secondary()),
+            ];
+            for (text, top, h, size, weight, color) in lines {
+                let at = RectF::new(tx, ry + top, tw, h);
+                r.draw_text_raw(text, at, size, weight, color, TextAlign::Left, true, false);
+                self.tip_cut_text(r, at, text, size, weight);
+            }
             if !badge.is_empty() {
                 r.draw_text(
                     &i18n::ui_label(badge),
@@ -1489,7 +1499,9 @@ impl AppUi {
                     false,
                 );
             }
-            r.draw_line(tx, row.bottom(), row.right() - 8.0, row.bottom(), Theme::separator(), 1.0);
+            if i / grid.cols + 1 < shown.div_ceil(grid.cols) {
+                r.draw_line(tx, row.bottom(), row.right(), row.bottom(), Theme::separator(), 1.0);
+            }
             let play = UiAction::PlayShelfTrack {
                 from_browse,
                 section_index,
@@ -1529,6 +1541,7 @@ impl AppUi {
         } else {
             w
         };
+        self.note_page_title(heading, y);
         r.draw_text(
             heading,
             RectF::new(x0, y, head_w, 38.0),
@@ -1888,11 +1901,13 @@ impl AppUi {
             let mid_x = art_r.right() + 12.0;
             let mid_w = (right_edge - right_w - mid_x - 8.0).max(90.0);
 
+            let name_r = RectF::new(mid_x, ry + 8.0, mid_w, 20.0);
+            let name_weight = if is_playing_row { 600 } else { 500 };
             r.draw_text_raw(
                 &tr.name,
-                RectF::new(mid_x, ry + 8.0, mid_w, 20.0),
+                name_r,
                 14.0,
-                if is_playing_row { 600 } else { 500 },
+                name_weight,
                 if is_playing_row {
                     accent
                 } else {
@@ -1902,6 +1917,7 @@ impl AppUi {
                 true,
                 false,
             );
+            self.tip_cut_text(r, name_r, &tr.name, 14.0, name_weight);
             let mut sub_parts: Vec<&str> = Vec::with_capacity(3);
             if !tr.artist_name.is_empty() {
                 sub_parts.push(tr.artist_name.as_str());
@@ -1909,15 +1925,15 @@ impl AppUi {
             if !tr.album_name.is_empty() {
                 sub_parts.push(tr.album_name.as_str());
             }
-            if let Some(ref rsn) = entry.reason {
-                if !rsn.trim().is_empty() {
-                    sub_parts.push(rsn.trim());
-                }
-            }
+            // Only the reason is a text of ours.
+            let reason = entry.reason.as_deref().map(|t| i18n::translate_ui_text(t.trim()));
+            sub_parts.extend(reason.as_deref().filter(|t| !t.is_empty()));
             let sub_line = sub_parts.join(" · ");
-            r.draw_text(
+            let sub_r = RectF::new(mid_x, ry + 30.0, mid_w, 17.0);
+            self.tip_cut_text(r, sub_r, &sub_line, 12.0, 400);
+            r.draw_text_raw(
                 &sub_line,
-                RectF::new(mid_x, ry + 30.0, mid_w, 17.0),
+                sub_r,
                 12.0,
                 400,
                 Theme::text_secondary(),
@@ -1950,14 +1966,16 @@ impl AppUi {
                 );
             }
 
-            r.draw_line(
-                mid_x,
-                row_r.bottom(),
-                row_r.right() - 8.0,
-                row_r.bottom(),
-                Theme::separator(),
-                1.0,
-            );
+            if idx + 1 < total {
+                r.draw_line(
+                    mid_x,
+                    row_r.bottom(),
+                    row_r.right() - 8.0,
+                    row_r.bottom(),
+                    Theme::separator(),
+                    1.0,
+                );
+            }
             self.hit_regions.push(HitRegion {
                 rect: row_r,
                 action: UiAction::PlayHistoryTrackList {
@@ -2001,7 +2019,7 @@ impl AppUi {
         let mut y = if heading.is_empty() {
             y
         } else {
-            Self::draw_shelf_page_heading(r, x0, y, w, heading)
+            self.draw_shelf_page_heading(r, x0, y, w, heading)
         };
         let revealing = !heading.is_empty() && self.begin_page_reveal(r, y);
         y = if heading.is_empty() {
@@ -2153,7 +2171,7 @@ impl AppUi {
 
         // 1. Header + seasonal eyebrow badge
         let heading_w = r.measure_single_line_text_width(&i18n::translate_ui_text(heading), 30.0, 700);
-        let content_y = Self::draw_shelf_page_heading(r, x0, y, w, heading);
+        let content_y = self.draw_shelf_page_heading(r, x0, y, w, heading);
         if has_year_end || has_holiday {
             let badge_txt = "2026 年终企划";
             let bw = r.measure_single_line_text_width(&i18n::translate_ui_text(badge_txt), 11.2, 600) + 18.0;
@@ -2251,7 +2269,7 @@ impl AppUi {
         filter: u8,
     ) -> f32 {
         struct Spotlight<'a> {
-            eyebrow: &'static str,
+            eyebrow: Cow<'static, str>,
             title: &'static str,
             subtitle: &'a str,
             item: Option<&'a am_api::EditorialItem>,
@@ -2276,10 +2294,14 @@ impl AppUi {
         let holiday_title = holiday.map(|i| or(&i.title, "圣诞必备与新年混音")).unwrap_or_default();
         if matches!(filter, 0 | 1) {
             cards.push(Spotlight {
-                eyebrow: "REPLAY 2026",
+                eyebrow: Cow::Owned(match replay.map(|i| am_api::replay_year_in(&i.title)) {
+                    Some(0) => "REPLAY".to_string(),
+                    Some(year) => format!("REPLAY {year}"),
+                    None => format!("REPLAY {}", current_replay_year()),
+                }),
                 title: "年度音乐回忆",
                 subtitle: if replay.is_some() {
-                    "打开 Replay 2026 歌单"
+                    "打开 Replay 歌单"
                 } else {
                     "前往官网查看听歌报告"
                 },
@@ -2289,7 +2311,7 @@ impl AppUi {
             });
             if year_end.is_some() {
                 cards.push(Spotlight {
-                    eyebrow: "2026 年度精选",
+                    eyebrow: Cow::Borrowed("2026 年度精选"),
                     title: "年度最热与推荐",
                     subtitle: &year_title,
                     item: year_end,
@@ -2300,7 +2322,7 @@ impl AppUi {
         }
         if matches!(filter, 0 | 2) && holiday.is_some() {
             cards.push(Spotlight {
-                eyebrow: "圣诞与新年特辑",
+                eyebrow: Cow::Borrowed("圣诞与新年特辑"),
                 title: "圣诞与新年精选",
                 subtitle: &holiday_title,
                 item: holiday,
@@ -2322,7 +2344,9 @@ impl AppUi {
             _ => 1,
         };
         let card_w = (page.w - GAP * (cols - 1) as f32) / cols as f32;
-        let card_h = if cols == 1 { 154.0 } else { 148.0 };
+        // One card alone is a slim row: a full-width poster would push the music off the screen.
+        let slim = n == 1;
+        let card_h = if slim { DISCOVER_BANNER_H } else if cols == 1 { 154.0 } else { 148.0 };
         for (i, sp) in cards.iter().enumerate() {
             let rect = RectF::new(
                 page.x0 + (i % cols) as f32 * (card_w + GAP),
@@ -2345,7 +2369,7 @@ impl AppUi {
                 continue;
             }
             let over = page.hover && rect.contains(self.mouse_pos.0, self.mouse_pos.1);
-            let seed = fnv1a_hover_key("disc_spot", sp.eyebrow);
+            let seed = fnv1a_hover_key("disc_spot", sp.title);
             let hov_t = self.eval_hover_alpha(seed, over);
             let press = if hov_t > 0.0 && !self.settings.reduce_motion {
                 self.eval_hover_alpha(seed ^ 1, over && self.mouse_down)
@@ -2363,28 +2387,53 @@ impl AppUi {
                 sp.tint.lerp(Color::rgb(18, 18, 24), 0.35 - 0.10 * hov_t),
                 sp.tint.lerp(Color::rgb(10, 10, 16), 0.62 - 0.10 * hov_t),
             );
-            let art_dim = (card_h * if cols >= 3 { 0.76 } else { 0.86 }).clamp(80.0, 132.0);
+            let art_dim = if slim {
+                52.0
+            } else {
+                (card_h * if cols >= 3 { 0.76 } else { 0.86 }).clamp(80.0, 132.0)
+            };
+            let art = RectF::new(
+                if slim { rect.x + 12.0 } else { rect.right() - art_dim - 14.0 },
+                rect.center_y() - art_dim * 0.5,
+                art_dim,
+                art_dim,
+            );
+            let art_radius = if slim { 8.0 } else { COVER_RADIUS };
             if let Some(url) = art_url {
-                let art = RectF::new(
-                    rect.right() - art_dim - 14.0,
-                    rect.center_y() - art_dim * 0.5,
-                    art_dim,
-                    art_dim,
-                );
-                if !r.draw_rounded_artwork(url, true, art, COVER_RADIUS, 1.0)
-                    && !r.draw_rounded_artwork(url, false, art, COVER_RADIUS, 1.0)
+                if !r.draw_rounded_artwork(url, true, art, art_radius, 1.0)
+                    && !r.draw_rounded_artwork(url, false, art, art_radius, 1.0)
                 {
-                    r.fill_rounded_rect(art, COVER_RADIUS, ON_COVER.with_alpha(0.14));
+                    r.fill_rounded_rect(art, art_radius, ON_COVER.with_alpha(0.14));
                 }
-                r.stroke_rounded_rect_inset(art, COVER_RADIUS, ON_COVER.with_alpha(0.24), 0.8);
+                r.stroke_rounded_rect_inset(art, art_radius, ON_COVER.with_alpha(0.24), 0.8);
+            } else if slim {
+                r.fill_rounded_rect(art, art_radius, ON_COVER.with_alpha(0.14));
+                r.draw_icon(SfIcon::Sparkles, art.inset(14.0, 14.0), ON_COVER);
             }
-            let tx = rect.x + 18.0;
-            let text_w = (card_w - 36.0 - art_url.map_or(0.0, |_| art_dim + 8.0)).max(96.0);
-            for (text, top, h, size, weight, alpha) in [
-                (sp.eyebrow, 26.0, 16.0, 11.0, 700, 0.82),
-                (sp.title, 48.0, 28.0, if cols >= 3 { 17.5 } else { 20.0 }, 700, 1.0),
-                (sp.subtitle, 82.0, 20.0, 12.4, 400, 0.82),
-            ] {
+            if slim {
+                let chevron = RectF::new(rect.right() - 32.0, rect.center_y() - 8.0, 16.0, 16.0);
+                r.draw_icon(SfIcon::ChevronRight, chevron, ON_COVER.with_alpha(0.70 + 0.30 * hov_t));
+            }
+            let tx = if slim { art.right() + 14.0 } else { rect.x + 18.0 };
+            let text_w = if slim {
+                rect.right() - 40.0 - tx
+            } else {
+                (card_w - 36.0 - art_url.map_or(0.0, |_| art_dim + 8.0)).max(96.0)
+            };
+            let lines = if slim {
+                [
+                    (&*sp.eyebrow, 11.0, 14.0, 10.5, 700, 0.82),
+                    (sp.title, 26.0, 22.0, 16.0, 700, 1.0),
+                    (sp.subtitle, 49.0, 17.0, 12.0, 400, 0.82),
+                ]
+            } else {
+                [
+                    (&*sp.eyebrow, 26.0, 16.0, 11.0, 700, 0.82),
+                    (sp.title, 48.0, 28.0, if cols >= 3 { 17.5 } else { 20.0 }, 700, 1.0),
+                    (sp.subtitle, 82.0, 20.0, 12.4, 400, 0.82),
+                ]
+            };
+            for (text, top, h, size, weight, alpha) in lines {
                 r.draw_text(
                     text,
                     RectF::new(tx, rect.y + top, text_w, h),
@@ -2470,7 +2519,12 @@ impl AppUi {
         w: f32,
         heading: &str,
     ) -> f32 {
-        let mut y = Self::draw_shelf_page_heading(r, x0, y, w, heading);
+        // The NetEase pages have no large title, so their placeholders start where they do.
+        let mut y = if self.settings.playback_backend == PlaybackBackend::NetEase {
+            y
+        } else {
+            self.draw_shelf_page_heading(r, x0, y, w, heading)
+        };
 
         if self.home_albums.is_empty() && self.home_playlists.is_empty() {
             if self.is_showing_loading_skeleton() || self.local_scanning {
@@ -2593,7 +2647,7 @@ impl AppUi {
         x0: f32,
         y: f32,
         w: f32,
-        again: UiAction,
+        retry: UiAction,
     ) -> f32 {
         self.draw_shelf_notice(
             r,
@@ -2603,8 +2657,14 @@ impl AppUi {
             SfIcon::Refresh,
             "无法载入内容",
             "请检查网络连接，然后重试。",
-            Some(("重试", again)),
+            Some(("重试", retry)),
         )
+    }
+
+    pub(in crate::app_ui) fn media_grid_columns(w: f32, gap: f32) -> usize {
+        // More than seven only where seven would grow past their size on a page of 1440.
+        let wide = ((w + gap) / 208.0).floor();
+        ((w + gap) / 184.0).floor().clamp(2.0, 7.0).max(wide) as usize
     }
 
     pub(in crate::app_ui) fn draw_media_card_grid(
@@ -2618,10 +2678,22 @@ impl AppUi {
         if self.is_bili_video_mode() {
             return self.draw_bili_media_card_grid_16x9(r, x0, y, w, items);
         }
-        let gap = 18.0;
-        let cols = ((w + gap) / 184.0).floor().clamp(2.0, 7.0) as usize;
-        let card_w = (w - gap * ((cols - 1) as f32)) / (cols as f32);
-        let card_h = card_w + 48.0;
+        self.draw_square_card_grid(r, x0, y, w, items, None)
+    }
+
+    /// Square covers, or circles for artists, in rows. `order` picks and orders the items shown.
+    pub(in crate::app_ui) fn draw_square_card_grid(
+        &mut self,
+        r: &mut D2DRenderer,
+        x0: f32,
+        y: f32,
+        w: f32,
+        items: &[MediaCardItem],
+        order: Option<&[usize]>,
+    ) -> f32 {
+        let count = order.map_or(items.len(), <[usize]>::len);
+        let item_at = |i: usize| &items[order.map_or(i, |o| o[i])];
+        let (cols, gap, card_w, card_h, row_pitch) = card_grid_metrics(w);
         let win_h = r.logical_height();
         let pre_top = if self.scroll_vel_y < -40.0 {
             -(560.0 + self.scroll_vel_y.abs() * 0.65).min(2200.0)
@@ -2634,16 +2706,16 @@ impl AppUi {
             win_h + 560.0
         };
 
-        let row_pitch = card_h + 14.0;
-        let total_rows = items.len().div_ceil(cols);
+        let total_rows = count.div_ceil(cols);
         let row_at = |edge: f32| ((edge - y) / row_pitch).clamp(0.0, total_rows as f32);
-        let start_i = (row_at(pre_top).floor() as usize * cols).min(items.len());
-        let end_i = (row_at(pre_bot).ceil() as usize * cols).clamp(start_i, items.len());
+        let start_i = (row_at(pre_top).floor() as usize * cols).min(count);
+        let end_i = (row_at(pre_bot).ceil() as usize * cols).clamp(start_i, count);
         let page = self.shelf_page(r, x0, w, false, false);
 
         // Pass 1 (Visible-First Scheduling): enqueue and render ALL visible viewport cards FIRST
         // so offscreen lookahead cards NEVER starve visible covers in WIC decode or GPU upload queues!
-        for (i, item) in items.iter().enumerate().take(end_i).skip(start_i) {
+        for i in start_i..end_i {
+            let item = item_at(i);
             let rect = RectF::new(
                 x0 + (i % cols) as f32 * (card_w + gap),
                 y + (i / cols) as f32 * row_pitch,
@@ -2687,7 +2759,8 @@ impl AppUi {
 
         // Pass 2 (Directional Offscreen Lookahead): schedule offscreen cards AFTER all visible
         // viewport cards have been enqueued, with lower (`visible_priority = false`) upload priority.
-        for (i, item) in items.iter().enumerate().take(end_i).skip(start_i) {
+        for i in start_i..end_i {
+            let item = item_at(i);
             let cy = y + (i / cols) as f32 * row_pitch;
             if cy + card_h >= 0.0 && cy <= win_h {
                 continue;
@@ -2727,6 +2800,18 @@ impl AppUi {
             PageRoute::Radio => HomeSectionLayout::SquareShelf,
             _ => HomeSectionLayout::HomeTopPicks,
         };
+        if self.route == PageRoute::Browse && self.settings.playback_backend.is_apple_music() {
+            // The categories and the Replay card come before the first shelf there.
+            y -= 4.0;
+            let a = self.skeleton_pulse_alpha(0.0);
+            for i in 0..3 {
+                let pill = RectF::new(x0 + i as f32 * 88.0, y, 80.0, 30.0);
+                r.fill_rounded_rect(pill, 15.0, Theme::ink(a));
+            }
+            y += 52.0;
+            r.fill_rounded_rect(RectF::new(x0, y, w, DISCOVER_BANNER_H), 16.0, Theme::ink(a));
+            y += DISCOVER_BANNER_H + 28.0;
+        }
         for (s, layout) in [first, HomeSectionLayout::SquareShelf, HomeSectionLayout::SquareShelf]
             .into_iter()
             .enumerate()
@@ -2796,7 +2881,7 @@ impl AppUi {
         rows_n: usize,
     ) -> f32 {
         let gap = 18.0;
-        let cols = ((w + gap) / 184.0).floor().clamp(2.0, 7.0) as usize;
+        let cols = Self::media_grid_columns(w, gap);
         let card_w = (w - gap * ((cols - 1) as f32)) / (cols as f32);
         let card_h = card_w + 48.0;
         let win_h = r.logical_height();
@@ -2896,11 +2981,17 @@ impl AppUi {
         } else {
             0.0
         };
+        if self.route == PageRoute::Radio && cards.is_empty() && self.is_showing_loading_skeleton() {
+            // Shelves are what comes next, under the heading they have.
+            let y = self.draw_shelf_page_heading(r, x0, y, w, heading);
+            return self.draw_shelves_skeleton(r, x0, y, w);
+        }
         let head_w = if show_pl_refresh {
             (w - pl_refresh_w - 16.0).max(120.0)
         } else {
             w
         };
+        self.note_page_title(heading, y);
         r.draw_text(
             heading,
             RectF::new(x0, y, head_w, 38.0),

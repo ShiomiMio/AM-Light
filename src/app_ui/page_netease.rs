@@ -3,6 +3,8 @@
 //! Preserves AM-Light's dark & light theme tokens, continuous squircle corners, native Direct2D
 //! rendering, and 5-locale translation keys via `i18n`.
 
+use super::page_home::ShelfPage;
+use super::shelf::{ShelfCard, ShelfItems};
 use super::*;
 
 pub(in crate::app_ui) const NE_BROWSE_TABS: [&str; 10] = [
@@ -70,6 +72,7 @@ pub(in crate::app_ui) fn parse_toplist_preview(card: &PlatformCard) -> (String, 
 /// Draws the top-left headphone icon + compact play-count pill on NetEase playlist/podcast covers.
 fn draw_play_count_badge(r: &mut D2DRenderer, cover: RectF, play_count: u64) {
     let label = netease_api::format_compact_play_count(play_count);
+    let label = i18n::ui_label(&label);
     if label.is_empty() || cover.w < 78.0 {
         return;
     }
@@ -94,6 +97,21 @@ fn draw_play_count_badge(r: &mut D2DRenderer, cover: RectF, play_count: u64) {
     );
 }
 
+/// Shades the top of a cover behind a white title, dark enough for a white cover.
+fn shade_cover_top(r: &mut D2DRenderer, rect: RectF, text_h: f32) {
+    let h = (text_h + 44.0).min(rect.h);
+    r.fill_linear_gradient_rect(
+        RectF::new(rect.x, rect.y, rect.w, h),
+        0.0,
+        rect.x,
+        rect.y + text_h * 0.7,
+        rect.x,
+        rect.y + h,
+        Color::rgba(0, 0, 0, 0.52),
+        Color::rgba(0, 0, 0, 0.0),
+    );
+}
+
 /// Draws a concise NetEase section heading (`推荐歌单 >`) with optional right-aligned refresh button.
 fn draw_ne_heading(
     ui: &mut AppUi,
@@ -106,13 +124,13 @@ fn draw_ne_heading(
     on_click: Option<UiAction>,
     refresh_action: Option<UiAction>,
 ) -> f32 {
-    let tr_title = i18n::translate_ui_text(title);
-    let tw = (r.measure_single_line_text_width(&tr_title, 19.0, 700).ceil() + 2.0)
+    let tr_title = i18n::ui_label(title);
+    let tw = (r.measure_single_line_text_width(&tr_title, 20.0, 700).ceil() + 2.0)
         .min((w - 56.0).max(80.0));
-    r.draw_text(
-        title,
+    r.draw_text_raw(
+        &tr_title,
         RectF::new(x0, y, tw, 28.0),
-        19.0,
+        20.0,
         700,
         Theme::text_primary(),
         TextAlign::Left,
@@ -144,7 +162,7 @@ fn draw_ne_heading(
         );
         push_clipped(&mut ui.hit_regions, area, btn, act);
     }
-    y + 38.0
+    y + 36.0
 }
 
 /// Derives a short display tag from NetEase `audio_traits` (`超清母带`, `Hi-Res`, `无损`).
@@ -184,7 +202,7 @@ impl AppUi {
         // 1. Top 5 Feature Cards (`每日推荐`, `私人雷达`, `心动模式`, `私人漫游`, `相似歌曲`)
         if let Some(feat) = find_sec("ne-feature-cards") {
             if !feat.items.is_empty() {
-                y = self.draw_ne_feature_row(r, area, win_h, x0, y, w, &feat.items);
+                y = self.draw_ne_feature_row(r, win_h, x0, y, w, &feat.items);
                 y += 22.0;
             }
         }
@@ -206,7 +224,7 @@ impl AppUi {
                     );
                 }
                 y += 36.0;
-                y = self.draw_ne_playlist_grid(r, area, win_h, x0, y, w, &pers.items, 12, true);
+                y = self.draw_ne_playlist_grid(r, win_h, x0, y, w, &pers.items, 12, true);
                 y += 22.0;
             }
         }
@@ -227,7 +245,7 @@ impl AppUi {
                         Some(UiAction::RefreshCurrentView),
                     );
                 }
-                y += 38.0;
+                y += 36.0;
                 y = self.draw_ne_toplist_grid(r, area, win_h, x0, y, w, &charts.items, 6);
                 y += 28.0;
             }
@@ -261,11 +279,38 @@ impl AppUi {
         y
     }
 
+    /// Play on the left and "•••" on the right at the lower edge of `foot`, as on every other
+    /// shelf, and what clicks on the card do. A page opens from `cover`.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_ne_card_buttons(
+        &mut self,
+        r: &mut D2DRenderer,
+        page: &ShelfPage,
+        card: &ShelfCard,
+        whole: RectF,
+        cover: RectF,
+        radius: f32,
+        foot: RectF,
+        hov_t: f32,
+    ) {
+        let play = RectF::new(foot.x + 8.0, foot.bottom() - 40.0, 32.0, 32.0);
+        let menu = card
+            .has_menu()
+            .then(|| RectF::new(foot.right() - 40.0, foot.bottom() - 40.0, 32.0, 32.0));
+        let current = self.shelf_card_current(card);
+        self.draw_card_play_button(r, play, current, hov_t);
+        if let Some(menu) = menu {
+            self.maybe_record_live_playlist_ctx_anchor(card.id, menu);
+            self.draw_card_hover_action_circle(r, menu, SfIcon::MoreDots, 8.0, hov_t);
+        }
+        let open = card.open_action(cover, radius, None);
+        self.push_card_hits(page, card, whole, open, Some(play), menu, current, hov_t);
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn draw_ne_feature_row(
         &mut self,
         r: &mut D2DRenderer,
-        area: RectF,
         win_h: f32,
         x0: f32,
         y: f32,
@@ -286,13 +331,18 @@ impl AppUi {
         let caption_h = 54.0f32;
         let radius = 14.0f32;
         let day = current_day_of_month();
+        let page = self.shelf_page(r, x0, w, false, false);
         let hover_ok = self.mouse_pos.1 >= TOP_BAR_GUARD_H;
 
         for (i, card) in items.iter().take(count).enumerate() {
+            // A last row with fewer cards shares the width among them.
+            let (row, col) = (i / cols, i % cols);
+            let in_row = cols.min(count - row * cols) as f32;
+            let row_w = (w - gap * (in_row - 1.0)) / in_row;
             let rect = RectF::new(
-                x0 + (i % cols) as f32 * (card_w + gap),
-                y + (i / cols) as f32 * (card_h + 14.0),
-                card_w,
+                x0 + col as f32 * (row_w + gap),
+                y + row as f32 * (card_h + 14.0),
+                row_w,
                 card_h,
             );
             if rect.bottom() < -200.0 || rect.y > win_h + 240.0 {
@@ -332,32 +382,22 @@ impl AppUi {
                         || r.draw_rounded_artwork(url, false, cover_r, 0.0, 1.0);
                 }
             }
-            // Top subtle scrim for crisp white header label
-            r.fill_linear_gradient_rect(
-                RectF::new(draw_r.x, draw_r.y, draw_r.w, 60.0),
-                0.0,
-                draw_r.x,
-                draw_r.y,
-                draw_r.x,
-                draw_r.y + 60.0,
-                Color::rgba(0, 0, 0, 0.44),
-                Color::rgba(0, 0, 0, 0.0),
-            );
-            // Bottom tinted frosted caption band
+            shade_cover_top(r, draw_r, 38.0);
+            // The cover runs out into the colour behind the caption.
             let cap_r = RectF::new(draw_r.x, draw_r.bottom() - caption_h, draw_r.w, caption_h);
+            let fade_y = cap_r.y - 40.0;
             r.fill_linear_gradient_rect(
-                RectF::new(draw_r.x, cap_r.y - 26.0, draw_r.w, caption_h + 26.0),
+                RectF::new(draw_r.x, fade_y, draw_r.w, draw_r.bottom() - fade_y),
                 0.0,
                 draw_r.x,
-                cap_r.y - 26.0,
+                fade_y,
                 draw_r.x,
-                cap_r.bottom(),
+                cap_r.y + 6.0,
                 base_tint.with_alpha(0.0),
-                base_tint.with_alpha(0.96),
+                base_tint,
             );
-            r.fill_rect(cap_r, base_tint.with_alpha(0.94));
             if hov_t > 0.01 {
-                r.fill_rect(draw_r, Color::rgba(255, 255, 255, 0.06 * hov_t));
+                r.fill_rect(draw_r, Color::rgba(0, 0, 0, 0.14 * hov_t));
             }
             if pushed {
                 r.pop_layer();
@@ -412,49 +452,18 @@ impl AppUi {
                 false,
             );
             // Bottom 2-line subtitle caption
-            r.draw_text(
-                &card.subtitle,
-                RectF::new(draw_r.x + 12.0, cap_r.y + 8.0, draw_r.w - 24.0, 38.0),
-                11.8,
+            r.draw_text_wrapped_ellipsis(
+                &i18n::ui_label(&card.subtitle),
+                RectF::new(draw_r.x + 12.0, cap_r.y + 8.0, draw_r.w - 24.0, 36.0),
+                12.0,
                 500,
                 Color::rgba(255, 255, 255, 0.92),
                 TextAlign::Left,
-                false,
-                true,
             );
 
-            // Hover play circle at bottom-right above caption edge
-            let play_btn = RectF::new(draw_r.right() - 42.0, cap_r.y - 42.0, 32.0, 32.0);
-            self.draw_card_hover_action_circle(r, play_btn, SfIcon::Play, 8.5, hov_t);
-
-            let open_action = if card.kind == "ne-station" {
-                UiAction::PlayContainer {
-                    kind: "ne-station".to_string(),
-                    id: card.id.clone(),
-                    shuffle: false,
-                }
-            } else {
-                UiAction::OpenContainerFromCard {
-                    kind: card.kind.clone(),
-                    id: card.id.clone(),
-                    title_hint: card.title.clone(),
-                    artwork_url: card.artwork_url.clone(),
-                    motion_video_url: None,
-                    card_rect: draw_r,
-                    card_radius: radius,
-                }
-            };
-            push_clipped(&mut self.hit_regions, area, rect, open_action);
-            push_clipped(
-                &mut self.hit_regions,
-                area,
-                play_btn,
-                UiAction::PlayContainer {
-                    kind: card.kind.clone(),
-                    id: card.id.clone(),
-                    shuffle: false,
-                },
-            );
+            let foot = RectF::new(draw_r.x, draw_r.y, draw_r.w, draw_r.h - caption_h);
+            let item = ShelfItems::Cards(items).get(i);
+            self.draw_ne_card_buttons(r, &page, &item, rect, draw_r, radius, foot, hov_t);
         }
 
         let rows = count.div_ceil(cols.max(1));
@@ -465,7 +474,6 @@ impl AppUi {
     fn draw_ne_playlist_grid(
         &mut self,
         r: &mut D2DRenderer,
-        area: RectF,
         win_h: f32,
         x0: f32,
         y: f32,
@@ -494,6 +502,7 @@ impl AppUi {
         let card_w = (w - gap * (cols.saturating_sub(1) as f32)) / cols.max(1) as f32;
         let card_h = card_w + 46.0;
         let radius = 12.0f32;
+        let page = self.shelf_page(r, x0, w, false, false);
         let hover_ok = self.mouse_pos.1 >= TOP_BAR_GUARD_H;
 
         for (i, card) in items.iter().take(shown).enumerate() {
@@ -545,38 +554,16 @@ impl AppUi {
             if let Some(pc) = card.play_count.filter(|&v| v > 0) {
                 draw_play_count_badge(r, art, pc);
             }
-            let play = RectF::new(art.right() - 40.0, art.bottom() - 40.0, 32.0, 32.0);
-            self.draw_card_hover_action_circle(r, play, SfIcon::Play, 8.5, hov_t);
-            r.draw_text_raw(
+            r.draw_text_wrapped_ellipsis(
                 &card.title,
-                RectF::new(cover.x, cover.bottom() + 7.0, cover.w, 36.0),
+                RectF::new(cover.x, cover.bottom() + 7.0, cover.w, 38.0),
                 12.6,
                 500,
                 Theme::text_primary(),
                 TextAlign::Left,
-                false,
-                true,
             );
-            let open = UiAction::OpenContainerFromCard {
-                kind: card.kind.clone(),
-                id: card.id.clone(),
-                title_hint: card.title.clone(),
-                artwork_url: card.artwork_url.clone(),
-                motion_video_url: None,
-                card_rect: cover,
-                card_radius: radius,
-            };
-            push_clipped(&mut self.hit_regions, area, rect, open);
-            push_clipped(
-                &mut self.hit_regions,
-                area,
-                play,
-                UiAction::PlayContainer {
-                    kind: card.kind.clone(),
-                    id: card.id.clone(),
-                    shuffle: false,
-                },
-            );
+            let item = ShelfItems::Cards(items).get(i);
+            self.draw_ne_card_buttons(r, &page, &item, rect, cover, radius, art, hov_t);
         }
 
         let rows = shown.div_ceil(cols.max(1));
@@ -764,17 +751,18 @@ impl AppUi {
         // Horizontal category tab strip with accent underline
         let mut tx = x0;
         for (idx, lbl) in NE_BROWSE_TABS.iter().enumerate() {
-            let tr = i18n::translate_ui_text(lbl);
+            let tr = i18n::ui_label(lbl);
             let sel = idx == active_tab;
             let tw = (r.measure_single_line_text_width(&tr, 14.5, if sel { 700 } else { 500 }).ceil() + 18.0).max(46.0);
             if tx + tw > x0 + w && tx > x0 {
-                break;
+                tx = x0;
+                y += 36.0;
             }
             let tab_r = RectF::new(tx, y, tw, 32.0);
             let over = hover_ok && tab_r.contains(self.mouse_pos.0, self.mouse_pos.1);
             let t = self.eval_hover_alpha(fnv1a_hover_key("ne_btab", lbl), over);
-            r.draw_text(
-                lbl,
+            r.draw_text_raw(
+                &tr,
                 tab_r,
                 14.5,
                 if sel { 700 } else { 500 },
@@ -802,22 +790,21 @@ impl AppUi {
 
         let revealing = self.begin_page_reveal(r, y);
         let find_sec = |id: &str| sections.iter().find(|s| s.id == id);
+        let content_y = y;
 
         match active_tab {
             0 => {
                 // `精选`: 官方歌单 -> 最新音乐 (2-col) -> 精选播客节目 -> 热门播客
                 if let Some(off) = find_sec("ne-browse-official-playlists") {
                     if !off.items.is_empty() {
-                        draw_ne_heading(self, r, area, x0, y, w, "官方歌单", Some(UiAction::SetBrowseCategoryFilter(1)), None);
-                        y += 38.0;
-                        y = self.draw_ne_official_row(r, area, win_h, x0, y, w, &off.items);
+                        y = draw_ne_heading(self, r, area, x0, y, w, "官方歌单", Some(UiAction::SetBrowseCategoryFilter(1)), None);
+                        y = self.draw_ne_official_row(r, win_h, x0, y, w, &off.items);
                         y += 28.0;
                     }
                 }
                 if let Some(ns) = find_sec("ne-browse-new-songs") {
                     if !ns.tracks.is_empty() {
-                        draw_ne_heading(self, r, area, x0, y, w, "最新音乐", None, None);
-                        y += 38.0;
+                        y = draw_ne_heading(self, r, area, x0, y, w, "最新音乐", None, None);
                         y = self.draw_ne_two_col_tracks(r, area, win_h, x0, y, w, &ns.tracks, 6);
                         y += 28.0;
                     }
@@ -826,8 +813,7 @@ impl AppUi {
                     if !dp.items.is_empty() {
                         let tracks: Vec<AgentTrackInput> = dp.items.iter().filter_map(|c| c.track_input.clone()).collect();
                         if !tracks.is_empty() {
-                            draw_ne_heading(self, r, area, x0, y, w, "精选播客节目", Some(UiAction::Navigate(PageRoute::Radio)), None);
-                            y += 38.0;
+                            y = draw_ne_heading(self, r, area, x0, y, w, "精选播客节目", Some(UiAction::Navigate(PageRoute::Radio)), None);
                             y = self.draw_ne_two_col_tracks(r, area, win_h, x0, y, w, &tracks, 6);
                             y += 28.0;
                         }
@@ -835,9 +821,8 @@ impl AppUi {
                 }
                 if let Some(pod) = find_sec("ne-browse-podcasts") {
                     if !pod.items.is_empty() {
-                        draw_ne_heading(self, r, area, x0, y, w, "热门播客", Some(UiAction::Navigate(PageRoute::Radio)), None);
-                        y += 38.0;
-                        y = self.draw_ne_playlist_grid(r, area, win_h, x0, y, w, &pod.items, 12, false);
+                        y = draw_ne_heading(self, r, area, x0, y, w, "热门播客", Some(UiAction::Navigate(PageRoute::Radio)), None);
+                        y = self.draw_ne_playlist_grid(r, win_h, x0, y, w, &pod.items, 12, false);
                         y += 24.0;
                     }
                 }
@@ -850,9 +835,8 @@ impl AppUi {
                 ] {
                     if let Some(sec) = find_sec(id) {
                         if !sec.items.is_empty() {
-                            draw_ne_heading(self, r, area, x0, y, w, title, None, None);
-                            y += 38.0;
-                            y = self.draw_ne_playlist_grid(r, area, win_h, x0, y, w, &sec.items, 12, false);
+                            y = draw_ne_heading(self, r, area, x0, y, w, title, None, None);
+                            y = self.draw_ne_playlist_grid(r, win_h, x0, y, w, &sec.items, 12, false);
                             y += 26.0;
                         }
                     }
@@ -862,14 +846,12 @@ impl AppUi {
                 // `排行榜`
                 if let Some(charts) = find_sec("ne-browse-all-charts") {
                     if !charts.items.is_empty() {
-                        draw_ne_heading(self, r, area, x0, y, w, "官方榜单", None, None);
-                        y += 38.0;
+                        y = draw_ne_heading(self, r, area, x0, y, w, "官方榜单", None, None);
                         y = self.draw_ne_toplist_grid(r, area, win_h, x0, y, w, &charts.items, 6);
                         y += 28.0;
                         if charts.items.len() > 6 {
-                            draw_ne_heading(self, r, area, x0, y, w, "全部排行榜", None, None);
-                            y += 38.0;
-                            y = self.draw_ne_playlist_grid(r, area, win_h, x0, y, w, &charts.items[6..], 24, false);
+                            y = draw_ne_heading(self, r, area, x0, y, w, "全部排行榜", None, None);
+                            y = self.draw_ne_playlist_grid(r, win_h, x0, y, w, &charts.items[6..], 24, false);
                             y += 24.0;
                         }
                     }
@@ -891,21 +873,26 @@ impl AppUi {
             }
             _ => {
                 // Category playlists (`VIP`, `欧美`, `电音`, `情歌`, `运动`, `跑步`)
+                // An empty list is still loading; a category that failed has no entry.
                 let cat = NE_BROWSE_TABS[active_tab];
                 if let Some(cards) = self.ne_browse_cat_cards.get(cat).cloned() {
                     if cards.is_empty() {
                         y = self.draw_skeleton_card_grid(r, x0, y, w, 2);
                     } else {
-                        draw_ne_heading(self, r, area, x0, y, w, cat, None, None);
-                        y += 38.0;
-                        y = self.draw_ne_playlist_grid(r, area, win_h, x0, y, w, &cards, 24, false);
+                        y = draw_ne_heading(self, r, area, x0, y, w, cat, None, None);
+                        y = self.draw_ne_playlist_grid(r, win_h, x0, y, w, &cards, 24, false);
                         y += 24.0;
                     }
-                } else {
-                    let again = UiAction::SetBrowseCategoryFilter(active_tab as u8);
-                    y = self.draw_load_failed_notice(r, x0, y, w, again);
                 }
             }
+        }
+        if y <= content_y {
+            let retry = if active_tab >= 4 {
+                UiAction::SetBrowseCategoryFilter(active_tab as u8)
+            } else {
+                UiAction::RefreshCurrentView
+            };
+            y = self.draw_load_failed_notice(r, x0, y, w, retry);
         }
 
         if revealing {
@@ -918,7 +905,6 @@ impl AppUi {
     fn draw_ne_official_row(
         &mut self,
         r: &mut D2DRenderer,
-        area: RectF,
         win_h: f32,
         x0: f32,
         y: f32,
@@ -934,6 +920,7 @@ impl AppUi {
             2
         };
         let shown = items.len().min(cols);
+        let page = self.shelf_page(r, x0, w, false, false);
         let card_w = (w - gap * (cols.saturating_sub(1) as f32)) / cols.max(1) as f32;
         let card_h = (card_w * 1.12).clamp(160.0, 214.0);
         let radius = 14.0f32;
@@ -960,16 +947,17 @@ impl AppUi {
                         || r.draw_rounded_artwork(url, false, rect, 0.0, 1.0);
                 }
             }
-            let scrim_top = rect.y + rect.h * 0.56;
+            // The shade is full where the title starts, so it reads on any cover.
+            let scrim_top = rect.bottom() - 100.0;
             r.fill_linear_gradient_rect(
                 RectF::new(rect.x, scrim_top, rect.w, rect.bottom() - scrim_top),
                 0.0,
                 rect.x,
                 scrim_top,
                 rect.x,
-                rect.bottom(),
+                rect.bottom() - 46.0,
                 tint.with_alpha(0.0),
-                tint.with_alpha(0.95),
+                tint.with_alpha(0.90),
             );
             if hov_t > 0.01 {
                 r.fill_rect(rect, Color::rgba(0, 0, 0, 0.12 * hov_t));
@@ -981,42 +969,17 @@ impl AppUi {
             if let Some(pc) = card.play_count.filter(|&v| v > 0) {
                 draw_play_count_badge(r, rect, pc);
             }
-            r.draw_text_raw(
+            r.draw_text_wrapped_ellipsis(
                 &card.title,
                 RectF::new(rect.x + 12.0, rect.bottom() - 48.0, rect.w - 24.0, 38.0),
-                12.4,
+                12.6,
                 600,
                 Color::rgba(255, 255, 255, 0.96),
                 TextAlign::Left,
-                false,
-                true,
             );
-            let play = RectF::new(rect.right() - 42.0, rect.bottom() - 44.0, 32.0, 32.0);
-            self.draw_card_hover_action_circle(r, play, SfIcon::Play, 8.5, hov_t);
-            push_clipped(
-                &mut self.hit_regions,
-                area,
-                rect,
-                UiAction::OpenContainerFromCard {
-                    kind: card.kind.clone(),
-                    id: card.id.clone(),
-                    title_hint: card.title.clone(),
-                    artwork_url: card.artwork_url.clone(),
-                    motion_video_url: None,
-                    card_rect: rect,
-                    card_radius: radius,
-                },
-            );
-            push_clipped(
-                &mut self.hit_regions,
-                area,
-                play,
-                UiAction::PlayContainer {
-                    kind: card.kind.clone(),
-                    id: card.id.clone(),
-                    shuffle: false,
-                },
-            );
+            let foot = RectF::new(rect.x, rect.y, rect.w, rect.h - 50.0);
+            let item = ShelfItems::Cards(items).get(i);
+            self.draw_ne_card_buttons(r, &page, &item, rect, rect, radius, foot, hov_t);
         }
         y + card_h
     }
@@ -1065,21 +1028,8 @@ impl AppUi {
                 r.fill_rounded_rect(rect, 10.0, Theme::row_hover().with_alpha(Theme::row_hover().a * hov_t));
             }
             let art = RectF::new(rect.x + 6.0, rect.y + 6.0, 52.0, 52.0);
-            let drew = tr
-                .artwork_url
-                .as_deref()
-                .filter(|u| !u.is_empty())
-                .is_some_and(|u| r.draw_rounded_artwork(u, false, art, 9.0, 1.0));
-            if !drew {
-                r.fill_rounded_rect(art, 9.0, Theme::bg_elevated());
-                r.draw_icon(SfIcon::MusicNote, art.inset(14.0, 14.0), Theme::text_muted());
-            }
-            r.stroke_rounded_rect_inset(art, 9.0, Theme::ink(0.08), 0.8);
-            if hov_t > 0.02 {
-                r.fill_rounded_rect(art, 9.0, Color::rgba(0, 0, 0, 0.36 * hov_t));
-                r.draw_icon(SfIcon::Play, art.inset(16.0, 16.0), Color::rgba(255, 255, 255, hov_t));
-            }
             let current = self.current_track_state(tr);
+            self.draw_row_cover(r, tr.artwork_url.as_deref().unwrap_or(""), art, current, hov_t);
             let tx = art.right() + 12.0;
             let tw = (rect.right() - tx - 38.0).max(60.0);
             r.draw_text_raw(
@@ -1094,7 +1044,7 @@ impl AppUi {
             );
             let mut sub_x = tx;
             if let Some(qtag) = ne_quality_badge(tr) {
-                let qw = r.measure_single_line_text_width(&i18n::ui_label(qtag), 9.6, 600).ceil() + 8.0;
+                let qw = r.measure_single_line_text_width(&i18n::ui_label(qtag), 10.0, 600).ceil() + 8.0;
                 let pill = RectF::new(sub_x, rect.y + 34.0, qw, 16.0);
                 let gold = if Theme::is_light() {
                     Color::rgb(176, 114, 18)
@@ -1105,7 +1055,7 @@ impl AppUi {
                 r.draw_text(
                     qtag,
                     pill,
-                    9.4,
+                    10.0,
                     600,
                     gold,
                     TextAlign::Center,
@@ -1124,20 +1074,20 @@ impl AppUi {
                 true,
                 false,
             );
-            let play = if current.is_some() {
-                UiAction::TogglePlayPause
-            } else {
-                UiAction::PlaySingleTrack(tr.clone())
-            };
-            push_clipped(&mut self.hit_regions, area, rect, play);
+            // The song stays below, where a right click looks for it.
+            push_clipped(&mut self.hit_regions, area, rect, UiAction::PlaySingleTrack(tr.clone()));
+            if current.is_some() {
+                push_clipped(&mut self.hit_regions, area, rect, UiAction::TogglePlayPause);
+            }
+            self.draw_row_menu_button(r, area, rect, hov_t, accent, || Some((tr.id.as_str(), tr.clone())));
         }
 
         let rows = shown.div_ceil(cols.max(1));
         y + rows as f32 * (row_h + 6.0)
     }
 
-    /// NetEase Radio/Podcast (`播客`) page matching Screenshot 5:
-    /// two side-by-side featured ranking boxes, pill category chips, and `猜你喜欢` grid.
+    /// NetEase Radio/Podcast (`播客`) page: two shelves side by side, pill category chips and a
+    /// `猜你喜欢` grid.
     pub(in crate::app_ui) fn draw_netease_radio_page(
         &mut self,
         r: &mut D2DRenderer,
@@ -1156,109 +1106,111 @@ impl AppUi {
         let first_cards = shelves.first().map(|s| to_platform(&s.items)).unwrap_or_default();
         let second_cards = shelves.get(1).map(|s| to_platform(&s.items)).unwrap_or_default();
 
-        // Top 2 featured ranking boxes (`高分播客` | `好书推荐`)
+        // The first items of both shelves side by side, under their own names.
+        const BOX_ITEMS: usize = 4;
         if !first_cards.is_empty() || !second_cards.is_empty() {
+            let page = self.shelf_page(r, x0, w, false, false);
             let cols: usize = if w >= 780.0 { 2 } else { 1 };
             let gap = 16.0f32;
+            let inner_gap = 12.0f32;
             let box_w = (w - gap * (cols.saturating_sub(1) as f32)) / cols.max(1) as f32;
-            let box_h = 186.0f32;
-            for (bi, (title, sub, items)) in [
-                ("高分播客", "最热播客", &first_cards),
-                ("好书推荐", "免费听书", &second_cards),
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                if items.is_empty() {
-                    continue;
-                }
-                let bx = x0 + (bi % cols) as f32 * (box_w + gap);
-                let by = y + (bi / cols) as f32 * (box_h + 14.0);
-                let br = RectF::new(bx, by, box_w, box_h);
-                let tint = if bi == 0 {
-                    Theme::bg_elevated()
-                } else {
-                    Theme::accent().lerp(Theme::bg_elevated(), 0.90)
-                };
-                r.fill_rounded_rect(br, 14.0, tint);
+            let mini_w = (box_w - 32.0 - inner_gap * (BOX_ITEMS - 1) as f32) / BOX_ITEMS as f32;
+            let box_h = 44.0 + mini_w + 52.0;
+            let boxes = shelves.iter().zip([&first_cards, &second_cards]).filter(|(_, c)| !c.is_empty());
+            let mut slots = 0usize;
+            for (bi, (shelf, items)) in boxes.enumerate() {
+                slots = bi + 1;
+                let br = RectF::new(
+                    x0 + (bi % cols) as f32 * (box_w + gap),
+                    y + (bi / cols) as f32 * (box_h + 14.0),
+                    box_w,
+                    box_h,
+                );
+                r.fill_rounded_rect(br, 14.0, Theme::bg_elevated());
                 r.stroke_rounded_rect_inset(br, 14.0, Theme::separator(), 0.9);
+                let text_w = br.w - 32.0;
+                let title_w = (r
+                    .measure_single_line_text_width(&i18n::translate_ui_text(&shelf.title), 15.0, 700)
+                    .ceil()
+                    + 2.0)
+                    .min(text_w);
                 r.draw_text(
-                    title,
-                    RectF::new(br.x + 16.0, br.y + 12.0, 96.0, 22.0),
-                    14.8,
+                    &shelf.title,
+                    RectF::new(br.x + 16.0, br.y + 11.0, title_w, 24.0),
+                    15.0,
                     700,
                     Theme::text_primary(),
                     TextAlign::Left,
                     true,
                     false,
                 );
-                r.draw_text(
-                    sub,
-                    RectF::new(br.x + 100.0, br.y + 13.0, 120.0, 20.0),
-                    12.0,
-                    400,
-                    Theme::text_secondary(),
-                    TextAlign::Left,
-                    true,
-                    false,
-                );
-                let inner_gap = 10.0f32;
-                let mini_w = (box_w - 32.0 - inner_gap * 3.0) / 4.0;
-                for (mi, card) in items.iter().take(4).enumerate() {
-                    let mr = RectF::new(br.x + 16.0 + mi as f32 * (mini_w + inner_gap), br.y + 44.0, mini_w, mini_w);
-                    if let Some(ref url) = card.artwork_url {
-                        if !url.is_empty() {
-                            self.request_artwork_with_priority(r, url, false, true);
-                            let _ = r.draw_rounded_artwork(url, false, mr, 9.0, 1.0);
-                        }
-                    } else {
-                        r.fill_rounded_rect(mr, 9.0, Theme::control_fill());
-                    }
-                    r.stroke_rounded_rect_inset(mr, 9.0, Theme::ink(0.08), 0.7);
-                    r.draw_text_raw(
-                        &format!("{} {}", mi + 1, card.title),
-                        RectF::new(mr.x, mr.bottom() + 6.0, mr.w, 34.0),
-                        11.2,
-                        500,
-                        Theme::text_primary(),
+                if text_w - title_w > 90.0 {
+                    r.draw_text(
+                        &shelf.subtitle,
+                        RectF::new(br.x + 26.0 + title_w, br.y + 12.0, text_w - title_w - 10.0, 24.0),
+                        12.0,
+                        400,
+                        Theme::text_secondary(),
                         TextAlign::Left,
-                        false,
                         true,
+                        false,
                     );
-                    let act = if card.kind == "ne-station" {
-                        UiAction::PlayContainer { kind: "ne-station".to_string(), id: card.id.clone(), shuffle: false }
+                }
+                for (mi, card) in items.iter().take(BOX_ITEMS).enumerate() {
+                    let cover =
+                        RectF::new(br.x + 16.0 + mi as f32 * (mini_w + inner_gap), br.y + 44.0, mini_w, mini_w);
+                    let whole = RectF::new(cover.x, cover.y, cover.w, cover.h + 44.0);
+                    let over = hover_ok && whole.contains(self.mouse_pos.0, self.mouse_pos.1);
+                    let key = fnv1a_hover_key("ne_rbox", &card.id) ^ (bi as u64);
+                    let hov_t = self.eval_hover_alpha(key, over);
+                    let press = if self.settings.reduce_motion || hov_t <= 0.0 {
+                        0.0
                     } else {
-                        UiAction::PlaySingleTrack(AgentTrackInput {
-                            id: card.id.clone(),
-                            kind: Some(card.kind.clone()),
-                            name: card.title.clone(),
-                            artist_name: card.subtitle.clone(),
-                            artwork_url: card.artwork_url.clone(),
-                            ..Default::default()
-                        })
+                        self.eval_hover_alpha(key ^ 0x41, over && self.mouse_down)
                     };
-                    push_clipped(&mut self.hit_regions, area, RectF::new(mr.x, mr.y, mr.w, mr.h + 38.0), act);
+                    let art = cover.inset(cover.w * 0.012 * press, cover.h * 0.012 * press);
+                    let url = card.artwork_url.as_deref().unwrap_or("");
+                    if !url.is_empty() {
+                        let in_view = cover.bottom() >= 0.0 && cover.y <= win_h;
+                        self.request_artwork_with_priority(r, url, false, in_view);
+                    }
+                    if url.is_empty() || !r.draw_rounded_artwork(url, false, art, 10.0, 1.0) {
+                        r.fill_rounded_rect(art, 10.0, Theme::control_fill());
+                        r.draw_icon(SfIcon::MusicNote, art.inset(art.w * 0.35, art.h * 0.35), Theme::text_muted());
+                    }
+                    if hov_t > 0.01 {
+                        r.fill_rounded_rect(art, 10.0, Color::rgba(0, 0, 0, 0.14 * hov_t));
+                    }
+                    r.stroke_rounded_rect_inset(art, 10.0, Theme::ink(0.08 + 0.08 * hov_t), 0.9);
+                    let item = ShelfItems::Cards(items).get(mi);
+                    let current = self.shelf_card_current(&item);
+                    let name = RectF::new(cover.x, cover.bottom() + 6.0, cover.w, 32.0);
+                    let color = if current.is_some() { Theme::accent() } else { Theme::text_primary() };
+                    let title = i18n::translate_ui_text(&card.title);
+                    r.draw_text_wrapped_ellipsis(&title, name, 12.0, 500, color, TextAlign::Left);
+                    self.draw_ne_card_buttons(r, &page, &item, whole, cover, 10.0, art, hov_t);
                 }
             }
-            let rows = (usize::from(!first_cards.is_empty()) + usize::from(!second_cards.is_empty())).div_ceil(cols.max(1));
+            let rows = slots.div_ceil(cols);
             y += rows as f32 * box_h + rows.saturating_sub(1) as f32 * 14.0 + 18.0;
         }
 
         // Category pill chips
         let mut px = x0;
         for (idx, chip) in NE_RADIO_CHIPS.iter().enumerate() {
-            let tr = i18n::translate_ui_text(chip);
+            let tr = i18n::ui_label(chip);
             let pw = (r.measure_single_line_text_width(&tr, 12.6, 500).ceil() + 28.0).max(68.0);
             if px + pw > x0 + w && px > x0 {
-                break;
+                px = x0;
+                y += 40.0;
             }
             let pill = RectF::new(px, y, pw, 32.0);
             let over = hover_ok && pill.contains(self.mouse_pos.0, self.mouse_pos.1);
             let t = self.eval_hover_alpha(fnv1a_hover_key("ne_rchip", chip), over);
             r.fill_rounded_rect(pill, 16.0, Theme::bg_elevated().lerp(Theme::control_fill_hover(), t));
             r.stroke_rounded_rect_inset(pill, 16.0, Theme::separator(), 0.8);
-            r.draw_text(
-                chip,
+            r.draw_text_raw(
+                &tr,
                 pill,
                 12.6,
                 500,
@@ -1271,23 +1223,24 @@ impl AppUi {
                 &mut self.hit_regions,
                 area,
                 pill,
-                UiAction::SetBrowseCategoryFilter(if idx == 0 { 0 } else { 2 }),
+                match idx {
+                    0 => UiAction::SetBrowseCategoryFilter(0),
+                    1 => UiAction::SetBrowseCategoryFilter(2),
+                    _ => UiAction::RunSearchQuery(tr.into_owned()),
+                },
             );
             px += pw + 10.0;
         }
         y += 48.0;
 
-        // `猜你喜欢` 6-col grid
-        let mut combined = second_cards;
-        for c in first_cards {
-            if !combined.iter().any(|x| x.id == c.id) {
-                combined.push(c);
-            }
-        }
+        // `猜你喜欢`: what the boxes above had no room for.
+        let combined: Vec<PlatformCard> = [second_cards, first_cards]
+            .into_iter()
+            .flat_map(|cards| cards.into_iter().skip(BOX_ITEMS))
+            .collect();
         if !combined.is_empty() {
-            draw_ne_heading(self, r, area, x0, y, w, "猜你喜欢", None, Some(UiAction::RefreshCurrentView));
-            y += 38.0;
-            y = self.draw_ne_playlist_grid(r, area, win_h, x0, y, w, &combined, 12, false);
+            y = draw_ne_heading(self, r, area, x0, y, w, "猜你喜欢", None, Some(UiAction::RefreshCurrentView));
+            y = self.draw_ne_playlist_grid(r, win_h, x0, y, w, &combined, 12, false);
             y += 24.0;
         }
         y

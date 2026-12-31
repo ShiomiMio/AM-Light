@@ -340,8 +340,28 @@ fn right_click_opens_the_menu_of_the_item_under_the_pointer() {
         ui.context_menu = None;
         frames(&mut ui, &mut r);
 
+        // An open menu closes, and the menu of what was clicked opens in the same go.
+        ui.show_more_popover = true;
+        ui.more_popover_rect = RectF::new(x - 10.0, y - 10.0, 20.0, 20.0);
+        assert!(ui.on_right_click(x, y) && ui.show_more_popover, "a menu has no menu");
+        ui.more_popover_rect = RectF::new(0.0, 0.0, 10.0, 10.0);
+        assert!(ui.on_right_click(x, y) && !ui.show_more_popover);
+        assert!(ui.context_menu.take().is_some_and(|cm| cm.queue_row.is_none()));
+
+        // A song of the queue has its menu too, and the queue stays open beneath it.
         ui.show_queue_popover = true;
-        assert!(!ui.on_right_click(x, y) && ui.context_menu.is_none());
+        ui.queue_popover_rect = RectF::new(x - 10.0, y - 10.0, 20.0, 20.0);
+        ui.cached_queue_tracks = std::sync::Arc::from(shuffled_tracks());
+        ui.hit_regions.push(HitRegion {
+            rect: ui.queue_popover_rect,
+            action: UiAction::JumpQueueIndex(2),
+        });
+        let third = ui.cached_queue_tracks[2].name.clone();
+        assert!(ui.on_right_click(x, y) && ui.show_queue_popover);
+        let menu = ui.context_menu.take().expect("menu");
+        assert!(matches!(&menu.target, ContextMenuTarget::Track(t) if t.name == third));
+        assert_eq!(menu.queue_row, Some(2));
+        ui.hit_regions.pop();
         ui.show_queue_popover = false;
         ui.show_settings_overlay = true;
         assert!(!ui.on_right_click(x, y) && ui.context_menu.is_none());
@@ -735,6 +755,38 @@ fn a_menu_opens_and_closes_when_the_button_goes_down() {
     assert!(ui.context_menu.is_some());
     ui.on_mouse_up(310.0, 110.0);
     assert!(ui.context_menu.is_some());
+}
+
+#[test]
+fn a_right_click_on_the_lyrics_page_opens_the_menu_at_the_pointer() {
+    let _sandbox = crate::paths::ScopedTestDataDir::temp_unique("lyrics_right_click");
+    let mut ui = local_ui();
+    ui.show_lyrics_overlay = true;
+    let song = AgentTrackInput { name: "Next".into(), ..Default::default() };
+    ui.lyrics_view.set_queue_tracks(vec![song]);
+    ui.current_lyrics = crate::lyrics::parse_lrc_lyrics("[00:10.00]One\n[00:12.00]Two", None, "t");
+    let zone = |x: f32, action: LyricsHitAction| crate::lyrics_view::LyricsHitZone {
+        rect: RectF::new(x, 100.0, 80.0, 40.0),
+        line_idx: matches!(action, LyricsHitAction::SeekToSec(_)).then_some(1),
+        action,
+    };
+    ui.lyrics_view.hit_zones = vec![
+        zone(100.0, LyricsHitAction::SeekToSec(12.0)),
+        zone(300.0, LyricsHitAction::NextTrack),
+        zone(500.0, LyricsHitAction::JumpLyricsQueueIndex(0)),
+    ];
+    assert!(!ui.on_right_click(310.0, 110.0), "a button has no menu");
+    for (x, of_a_row) in [(110.0, false), (900.0, false), (510.0, true)] {
+        assert!(ui.on_right_click(x, 110.0));
+        let menu = ui.context_menu.take().expect("a menu");
+        assert!(menu.is_at_pointer() && menu.from_lyrics);
+        assert_eq!((menu.anchor.x, menu.anchor.y), (x, 110.0));
+        assert_eq!(menu.lyrics_line.as_deref(), (x < 200.0).then_some("Two"));
+        match menu.target {
+            ContextMenuTarget::Track(t) => assert!(of_a_row && t.name == "Next"),
+            other => assert!(!of_a_row && matches!(other, ContextMenuTarget::NowPlaying)),
+        }
+    }
 }
 
 #[test]
@@ -1227,4 +1279,30 @@ fn another_version_of_the_song_that_plays_is_not_the_current_one() {
     assert_eq!(state("ne:1", "ne:2"), None);
     assert_eq!(state("100", "i.abc"), Some(true), "the library names songs of the catalog anew");
     assert_eq!(state("", "200"), Some(true));
+}
+
+#[test]
+fn right_click_on_back_leads_to_any_earlier_page() {
+    let _sandbox = crate::paths::ScopedTestDataDir::temp_unique("back-history");
+    let mut ui = AppUi::new(0);
+    ui.route = PageRoute::Home;
+    for route in [PageRoute::LibAlbums, PageRoute::LibSongs, PageRoute::LibArtists] {
+        ui.navigate_to(route);
+    }
+    let back = RectF::new(10.0, 10.0, 36.0, 36.0);
+    ui.hit_regions = vec![HitRegion { rect: back, action: UiAction::NavigateBack }];
+    assert!(ui.on_right_click(20.0, 20.0));
+    let menu = ui.context_menu.as_ref().unwrap();
+    assert!(matches!(menu.target, ContextMenuTarget::BackHistory));
+    assert!(menu.is_at_pointer() && menu.anchor.x == back.x && menu.anchor.y > back.bottom());
+
+    ui.execute_action(UiAction::NavigateBackBy(2));
+    assert!(ui.context_menu.is_none());
+    assert_eq!((&ui.route, ui.nav_history.len()), (&PageRoute::LibAlbums, 1));
+    // Forward leads through the page that was skipped.
+    assert!(ui.trigger_forward_navigation());
+    assert_eq!(ui.route, PageRoute::LibSongs);
+    assert!(ui.trigger_forward_navigation());
+    assert_eq!(ui.route, PageRoute::LibArtists);
+    assert!(!ui.trigger_forward_navigation());
 }

@@ -93,6 +93,11 @@ const AUTO_CHECK: &[Need] = &[On("启动时自动检查更新", |ui| ui.settings
 
 // Search and cross-links share the actual control action. Never execute it during a jump. A master
 // switch stands above its dependent rows, which is also their order among the results.
+/// The editor offers recording for the selected shortcut and selecting for the others.
+macro_rules! hotkey {
+    ($slot:pat) => { StartRecordGlobalHotkey($slot) | SelectGlobalHotkeySlot($slot) };
+}
+
 macro_rules! index {
     (@page ()) => { None };
     (@page ($page:ident)) => { Some(Detail::$page) };
@@ -125,19 +130,19 @@ index! {
     General (Hotkeys) => {
         "全局媒体快捷键", "热键 组合键 hotkey keyboard shortcut",
         "启用全局媒体快捷键", "热键 组合键 hotkey" => ToggleGlobalHotkeys,
-        "播放 / 暂停", "全局媒体快捷键 热键 hotkey" [HOTKEYS] => StartRecordGlobalHotkey(GlobalHotkeySlot::PlayPause),
-        "下一首", "全局媒体快捷键 热键 hotkey" [HOTKEYS] => StartRecordGlobalHotkey(GlobalHotkeySlot::NextTrack),
-        "上一首", "全局媒体快捷键 热键 hotkey" [HOTKEYS] => StartRecordGlobalHotkey(GlobalHotkeySlot::PrevTrack),
-        "再听一遍", "重播 全局媒体快捷键 热键 hotkey" [HOTKEYS] => StartRecordGlobalHotkey(GlobalHotkeySlot::RestartTrack),
-        "音量 +", "增大音量 全局媒体快捷键 热键 hotkey" [HOTKEYS] => StartRecordGlobalHotkey(GlobalHotkeySlot::VolumeUp),
-        "音量 -", "减小音量 全局媒体快捷键 热键 hotkey" [HOTKEYS] => StartRecordGlobalHotkey(GlobalHotkeySlot::VolumeDown),
-        "静音/取消静音", "静音 全局媒体快捷键 热键 hotkey" [HOTKEYS] => StartRecordGlobalHotkey(GlobalHotkeySlot::ToggleMute),
-        "喜欢当前歌曲", "红心 收藏 全局媒体快捷键 热键 hotkey" [HOTKEYS] => StartRecordGlobalHotkey(GlobalHotkeySlot::LikeCurrentTrack),
-        "显示/隐藏窗口", "托盘 最小化 全局媒体快捷键 热键 hotkey" [HOTKEYS] => StartRecordGlobalHotkey(GlobalHotkeySlot::ToggleWindow),
-        "桌面歌词 开/关", "悬浮歌词 全局媒体快捷键 热键 hotkey" [HOTKEYS] => StartRecordGlobalHotkey(GlobalHotkeySlot::ToggleDesktopLyrics),
-        "桌面歌词 锁定/解锁", "锁词 全局媒体快捷键 热键 hotkey" [HOTKEYS] => StartRecordGlobalHotkey(GlobalHotkeySlot::ToggleDesktopLyricsLock),
-        "迷你窗口 开/关", "精简模式 全局媒体快捷键 热键 hotkey" [HOTKEYS] => StartRecordGlobalHotkey(GlobalHotkeySlot::ToggleMinimalMode),
-        "歌词页 开/关", "全屏歌词 全局媒体快捷键 热键 hotkey" [HOTKEYS] => StartRecordGlobalHotkey(GlobalHotkeySlot::ToggleLyricsOverlay),
+        "播放 / 暂停", "全局媒体快捷键 热键 hotkey" [HOTKEYS] => hotkey!(GlobalHotkeySlot::PlayPause),
+        "下一首", "全局媒体快捷键 热键 hotkey" [HOTKEYS] => hotkey!(GlobalHotkeySlot::NextTrack),
+        "上一首", "全局媒体快捷键 热键 hotkey" [HOTKEYS] => hotkey!(GlobalHotkeySlot::PrevTrack),
+        "再听一遍", "重播 全局媒体快捷键 热键 hotkey" [HOTKEYS] => hotkey!(GlobalHotkeySlot::RestartTrack),
+        "音量 +", "增大音量 全局媒体快捷键 热键 hotkey" [HOTKEYS] => hotkey!(GlobalHotkeySlot::VolumeUp),
+        "音量 -", "减小音量 全局媒体快捷键 热键 hotkey" [HOTKEYS] => hotkey!(GlobalHotkeySlot::VolumeDown),
+        "静音/取消静音", "静音 全局媒体快捷键 热键 hotkey" [HOTKEYS] => hotkey!(GlobalHotkeySlot::ToggleMute),
+        "喜欢当前歌曲", "红心 收藏 全局媒体快捷键 热键 hotkey" [HOTKEYS] => hotkey!(GlobalHotkeySlot::LikeCurrentTrack),
+        "显示/隐藏窗口", "托盘 最小化 全局媒体快捷键 热键 hotkey" [HOTKEYS] => hotkey!(GlobalHotkeySlot::ToggleWindow),
+        "桌面歌词 开/关", "悬浮歌词 全局媒体快捷键 热键 hotkey" [HOTKEYS] => hotkey!(GlobalHotkeySlot::ToggleDesktopLyrics),
+        "桌面歌词 锁定/解锁", "锁词 全局媒体快捷键 热键 hotkey" [HOTKEYS] => hotkey!(GlobalHotkeySlot::ToggleDesktopLyricsLock),
+        "迷你窗口 开/关", "精简模式 全局媒体快捷键 热键 hotkey" [HOTKEYS] => hotkey!(GlobalHotkeySlot::ToggleMinimalMode),
+        "歌词页 开/关", "全屏歌词 全局媒体快捷键 热键 hotkey" [HOTKEYS] => hotkey!(GlobalHotkeySlot::ToggleLyricsOverlay),
     }
     General (Proxy) => {
         "网络代理", "proxy",
@@ -406,9 +411,10 @@ impl Setting {
     }
 
     pub fn anchor(&self, hits: &[HitRegion]) -> Option<RectF> {
-        hits.iter()
-            .find(|hit| (self.matches)(&hit.action))
-            .map(|hit| hit.rect)
+        let mut found = hits.iter().filter(|hit| (self.matches)(&hit.action));
+        // A shortcut is on the drawn keyboard first, and in the list below by its name.
+        let hit = if self.page == Some(Detail::Hotkeys) { found.last() } else { found.next() };
+        hit.map(|hit| hit.rect)
     }
 }
 

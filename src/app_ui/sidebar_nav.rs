@@ -81,7 +81,7 @@ impl AppUi {
                     }
                     y += self.sidebar_row_step(hidden, edit_t);
                 }
-                for slot in &layout.sidebar.primary {
+                for slot in self.sidebar_in_order(&layout.sidebar.primary) {
                     match slot {
                         ResolvedSlot::Builtin(key) => {
                             let route = match *key {
@@ -117,7 +117,7 @@ impl AppUi {
             let t = match sec {
                 "library" => {
                     let items = self.sidebar_library_items_for();
-                    for slot in self.sidebar_library_slots(layout) {
+                    for slot in self.sidebar_in_order(self.sidebar_library_slots(layout)) {
                         match slot {
                             ResolvedSlot::Builtin(key) => {
                                 let Some((_, _, _, route)) =

@@ -245,6 +245,7 @@ impl AppUi {
                 }
             }
             UiAction::ToggleAlbumsCoverFlow => {
+                self.context_menu = None;
                 if self.route == PageRoute::LibPlaylists {
                     self.playlists_cover_flow = !self.playlists_cover_flow;
                     if self.playlists_cover_flow {
@@ -267,6 +268,10 @@ impl AppUi {
             }
             UiAction::NavigateBack => {
                 self.handle_action_navigate_back();
+            }
+            UiAction::NavigateBackBy(steps) => {
+                self.context_menu = None;
+                self.navigate_back_by(steps);
             }
             UiAction::ToggleSidebar => {
                 if self.last_win_w > 0.0 && self.last_win_w < Theme::SIDEBAR_AUTO_COLLAPSE_WIDTH {
@@ -302,6 +307,7 @@ impl AppUi {
                 self.sidebar_edit_mode = !self.sidebar_edit_mode;
                 self.sidebar_edit_spring.target = if self.sidebar_edit_mode { 1.0 } else { 0.0 };
             }
+            UiAction::DragSidebarEdge => {}
             UiAction::ToggleSidebarItemHidden(k) => {
                 if let Some(pos) = self.settings.hidden_sidebar_keys.iter().position(|x| x == &k) {
                     self.settings.hidden_sidebar_keys.remove(pos);
@@ -927,7 +933,10 @@ impl AppUi {
                     }
                 }
             }
-            UiAction::RemoveQueueIndex(idx) => self.remove_queue_row(idx),
+            UiAction::RemoveQueueIndex(idx) => {
+                self.context_menu = None;
+                self.remove_queue_row(idx);
+            }
             UiAction::ClearUpcomingQueue => self.clear_upcoming_queue(),
             UiAction::RefreshCurrentView => {
                 self.failed_art.clear();
@@ -1197,6 +1206,7 @@ impl AppUi {
                 let url = self.custom_source_ui.url_input.trim().to_string();
                 if url.is_empty() {
                     let msg = "请先输入在线 .js 音源脚本链接 (http:// 或 https://)".to_string();
+                    self.custom_source_ui.url_focused = true;
                     self.custom_source_ui.status_msg = Some((msg.clone(), true));
                     self.set_banner(msg, true);
                 } else if !self.custom_source_ui.importing {
@@ -1254,7 +1264,7 @@ impl AppUi {
                             self.try_handover_queue_to_custom_source(prev_playing, true);
                         if let Some(act) = self.custom_source_ui.registry.active_source() {
                             let msg = format!("已切换当前音源为「{}」", act.meta.name);
-                            self.custom_source_ui.status_msg = Some((msg.clone(), false));
+                            self.custom_source_ui.status_msg = None;
                             if !handed_over {
                                 self.set_banner(msg, false);
                             }
@@ -1270,20 +1280,11 @@ impl AppUi {
                 match crate::custom_sources::set_source_enabled(&id, enabled) {
                     Ok(reg) => {
                         self.custom_source_ui.registry = reg;
-                        let handed_over = if enabled {
+                        // The switch itself says that it worked.
+                        self.custom_source_ui.status_msg = None;
+                        if enabled {
                             let prev_playing = self.effective_playing_backend();
-                            self.try_handover_queue_to_custom_source(prev_playing, true)
-                        } else {
-                            false
-                        };
-                        let msg = if enabled {
-                            "已启用自定义音源".to_string()
-                        } else {
-                            "已停用自定义音源".to_string()
-                        };
-                        self.custom_source_ui.status_msg = Some((msg.clone(), false));
-                        if !handed_over {
-                            self.set_banner(msg, false);
+                            self.try_handover_queue_to_custom_source(prev_playing, true);
                         }
                     }
                     Err(e) => {
@@ -1309,7 +1310,7 @@ impl AppUi {
                     Ok(reg) => {
                         self.custom_source_ui.registry = reg;
                         let msg = "已移除自定义音源".to_string();
-                        self.custom_source_ui.status_msg = Some((msg.clone(), false));
+                        self.custom_source_ui.status_msg = None;
                         self.set_banner(msg, false);
                     }
                     Err(e) => {
@@ -2121,7 +2122,8 @@ impl AppUi {
                 self.nas_editor.focused_field = None;
             }
             UiAction::ClearLocalFilter => {
-                self.local_filter_query.clear();
+                self.page_filter_mut().clear();
+                self.page_filter_changed();
             }
             UiAction::ToggleLocalSourcesChips => {
                 self.local_sources_panel_open = !self.local_sources_panel_open;
@@ -3063,14 +3065,7 @@ impl AppUi {
                     (modifiers & HOTKEY_MOD_SHIFT) != 0,
                     (modifiers & HOTKEY_MOD_WIN) != 0,
                 ) {
-                    for other in GlobalHotkeySlot::ALL {
-                        if other != slot && self.settings.global_hotkey_for(other) == binding {
-                            self.settings
-                                .set_global_hotkey_for(other, GlobalHotkeyBinding::unbound());
-                            self.global_hotkey_conflicts[other.index()] = false;
-                            self.global_hotkey_fallback_active[other.index()] = false;
-                        }
-                    }
+                    self.free_global_hotkey(slot, binding);
                     self.settings.set_global_hotkey_for(slot, binding);
                     self.selected_global_hotkey = slot;
                     self.recording_global_hotkey = None;
@@ -4422,6 +4417,14 @@ impl AppUi {
                 self.lyrics_view.music_free_blur = self.settings.lyrics_free_blur;
                 self.save_settings();
             }
+            UiAction::CopyLyrics(text) => {
+                self.context_menu = None;
+                if write_clipboard_unicode_text(&text) {
+                    self.set_banner("已复制歌词".to_string(), false);
+                } else {
+                    self.set_banner("复制失败，请重试".to_string(), true);
+                }
+            }
             UiAction::CycleLyricsBackdropStyle => {
                 let next = self.settings.lyrics_backdrop_style.next();
                 self.execute_action(UiAction::SetLyricsBackdropStyle(next));
@@ -4962,6 +4965,37 @@ impl AppUi {
                 self.persist_current_detail_sort();
                 self.detail_data_rev = self.detail_data_rev.wrapping_add(1);
             }
+            UiAction::OpenLibrarySortMenu { anchor } => {
+                self.close_menus();
+                self.local_filter_focused = false;
+                self.context_menu = Some(ContextMenuState::new(
+                    anchor,
+                    ContextMenuTarget::LibrarySort,
+                    false,
+                ));
+                self.context_submenu_open_spring.snap(0.0);
+                Self::trigger_open_spring(
+                    &mut self.context_menu_open_spring,
+                    self.settings.reduce_motion,
+                );
+            }
+            UiAction::SetLibrarySort(sort) => {
+                self.context_menu = None;
+                self.set_library_sort(sort);
+            }
+            UiAction::CycleLibrarySort(field) => {
+                if let Some(page) = self.library_page() {
+                    self.set_library_sort(self.library_sort(page).cycled(field));
+                }
+            }
+            UiAction::PlayLibraryShuffled => {
+                let list = self.library_songs_shown();
+                if !list.is_empty() {
+                    self.apply_shuffle_mode(true);
+                    let start = random_start_index(list.len());
+                    self.play_tracklist_unified(list, start, None);
+                }
+            }
             UiAction::ToggleDetailDescription => {
                 self.detail_ui.desc_open = !self.detail_ui.desc_open;
                 self.detail_desc_scroll_target_y = 0.0;
@@ -5033,6 +5067,10 @@ impl AppUi {
                     self.play_next_changed();
                     self.set_banner(format!("将在下一首播放《{tname}》"), false);
                 }
+            }
+            UiAction::PlayLastTrack(track) => {
+                self.context_menu = None;
+                self.play_last(track);
             }
             UiAction::QueueNextContainerTracks { title, tracks } => {
                 self.context_menu = None;
@@ -5520,6 +5558,7 @@ impl AppUi {
                     }
                 }
             }
+            UiAction::SetBiliVideoSpeed(speed) => self.set_bili_video_speed(speed),
             UiAction::ToggleBiliVideoPopover(pop) => {
                 if self.bili_video_stage.active_popover == Some(pop) {
                     if pop == BiliVideoPopover::Volume
@@ -6007,6 +6046,12 @@ impl AppUi {
                 }
                 if self.wake_hwnd != 0 {
                     self.save_settings();
+                }
+            }
+            UiAction::ToggleBiliPostExpand(id) => {
+                let open = &mut self.bili_social.expanded_posts;
+                if !open.remove(&id) {
+                    open.insert(id);
                 }
             }
             UiAction::ToggleBiliCommentExpand(id) => {

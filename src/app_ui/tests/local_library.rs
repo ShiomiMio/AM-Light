@@ -72,13 +72,129 @@ fn lyrics_offset_comes_back_with_its_song() {
     assert_eq!(ui.lyrics_view.remembered_offset("id:0"), None);
 }
 
+fn songs_named(names: &[&str]) -> Vec<AgentTrackInput> {
+    let song = |n: &&str| AgentTrackInput { name: n.to_string(), ..Default::default() };
+    names.iter().map(song).collect()
+}
+
+fn view_of<T: LibraryItem>(
+    items: &[T],
+    sort: DetailSortMode,
+    query: &str,
+) -> std::sync::Arc<LibraryView> {
+    LibraryViewCache::default().view((LibraryPage::Songs, 0, items.len(), 0, sort), query, items)
+}
+
+#[test]
+fn library_pages_sort_and_filter() {
+    let by = |field, descending| DetailSortMode { field, descending };
+    let song = |name: &str, artist: &str, album: &str, sec: f64| AgentTrackInput {
+        name: name.into(),
+        artist_name: artist.into(),
+        album_name: album.into(),
+        duration_sec: sec,
+        ..Default::default()
+    };
+    let songs = [
+        song("Zebra", "Mina", "Low Tide", 100.0),
+        song("Aurora", "", "Low Tide", 300.0),
+        song("moon", "Echo", "Atlas", 200.0),
+    ];
+    let view = |sort, query: &str| view_of(&songs, sort, query);
+    let title = view(by(DetailSortField::Title, false), "");
+    assert_eq!(title.order, [1, 2, 0]);
+    assert_eq!(title.letters, [(0, 0), (12, 1), (25, 2)]);
+    assert_eq!(title.total_sec, 600.0);
+    assert_eq!(view(by(DetailSortField::Title, true), "").order, [0, 2, 1]);
+    // Songs without an artist stay at the end in both directions.
+    assert_eq!(view(by(DetailSortField::Artist, false), "").order, [2, 0, 1]);
+    assert_eq!(view(by(DetailSortField::Artist, true), "").order, [0, 2, 1]);
+    assert_eq!(view(by(DetailSortField::Album, false), "").letters, [(0, 0), (11, 1)]);
+    // Orders that no name decides have no letters.
+    let length = view(by(DetailSortField::Duration, true), "");
+    assert_eq!((&length.order[..], length.letters.len()), (&[1, 2, 0][..], 0));
+    assert_eq!(view(by(DetailSortField::Default, false), "").order, [0, 1, 2]);
+    assert_eq!(view(by(DetailSortField::Default, true), "").order, [2, 1, 0]);
+
+    let found = view(by(DetailSortField::Title, false), "low");
+    assert_eq!((&found.order[..], found.total_sec), (&[1, 0][..], 400.0));
+    assert_eq!(found.letters, [(0, 0), (25, 1)]);
+    assert!(view(by(DetailSortField::Title, false), "nothing").order.is_empty());
+
+    let card = |title: &str, artist: &str| MediaCardItem {
+        title: title.into(),
+        subtitle: artist.into(),
+        ..Default::default()
+    };
+    let albums = [card("Tide", "Bo"), card("Atlas", "Cy"), card("Neon", "Al")];
+    assert_eq!(view_of(&albums, by(DetailSortField::Title, false), "").order, [1, 2, 0]);
+    assert_eq!(view_of(&albums, by(DetailSortField::Artist, false), "").order, [2, 0, 1]);
+    assert_eq!(view_of(&albums, default_library_sort(), "cy").order, [1]);
+}
+
+#[test]
+fn library_view_is_kept_until_something_changes() {
+    let mut cache = LibraryViewCache::default();
+    let songs = songs_named(&["b", "a"]);
+    let key = (LibraryPage::Songs, 1, 2, 0, default_library_sort());
+    let first = cache.view(key, "", &songs);
+    assert!(std::sync::Arc::ptr_eq(&first, &cache.view(key, "", &songs)));
+    assert_eq!(cache.view(key, "b", &songs).order, [0]);
+    assert_eq!(cache.view(key, "", &songs).order, [1, 0]);
+    let more = songs_named(&["b", "a", "0"]);
+    let grown = (LibraryPage::Songs, 2, 3, 0, default_library_sort());
+    assert_eq!(cache.view(grown, "", &more).order, [1, 0, 2]);
+}
+
+#[test]
+fn library_filter_takes_the_keys_and_belongs_to_its_page() {
+    let mut ui = AppUi::new(0);
+    ui.route = PageRoute::LibSongs;
+    ui.lib_songs = songs_named(&["Neon", "Atlas", "Aurora"]);
+    ui.lib_songs_rev += 1;
+    assert!(!ui.focus_page_filter(), "no field on screen yet");
+    ui.local_filter_rect = RectF::new(500.0, 60.0, 140.0, 34.0);
+    ui.search_from_shortcut();
+    assert!(ui.local_filter_focused && !ui.search_focused, "Ctrl+F finds in the list first");
+    for ch in "AU".chars() {
+        assert!(ui.on_char_input(ch));
+    }
+    let names = |ui: &AppUi| -> Vec<String> {
+        ui.library_songs_shown().into_iter().map(|t| t.name).collect()
+    };
+    assert_eq!(names(&ui), ["Aurora"]);
+    // The queue follows what the page shows.
+    assert_eq!(ui.tracks_for_list_source(TrackListSource::LibraryView)[0].name, "Aurora");
+    assert_eq!(ui.tracks_for_list_source(TrackListSource::LibrarySongs)[0].name, "Neon");
+    ui.search_from_shortcut();
+    assert!(ui.search_focused, "a second Ctrl+F leads to the search page");
+
+    ui.route = PageRoute::LibAlbums;
+    assert_eq!(ui.page_filter(), "");
+    ui.route = PageRoute::LibSongs;
+    assert_eq!(ui.page_filter(), "AU");
+    ui.execute_action(UiAction::ClearLocalFilter);
+    assert_eq!(names(&ui), ["Atlas", "Aurora", "Neon"]);
+    ui.execute_action(UiAction::CycleLibrarySort(DetailSortField::Title));
+    assert_eq!(names(&ui), ["Neon", "Aurora", "Atlas"]);
+    ui.execute_action(UiAction::CycleLibrarySort(DetailSortField::Title));
+    assert_eq!(names(&ui), ["Neon", "Atlas", "Aurora"], "then the library's own order");
+}
+
 #[test]
 fn names_inside_a_letter_follow_pinyin_order() {
     let labels = [
         "借口", "100天", "简单爱", "Jay 10", "jay 2", "100天", "！", "夹心", "じかん", "정", "江南",
     ];
-    let grouped = alpha_index::group_indices_by_alpha(labels.len(), |i| labels[i]);
-    let j: Vec<&str> = grouped.buckets[9].iter().map(|&i| labels[i]).collect();
+    let view = view_of(&songs_named(&labels), default_library_sort(), "");
+    let shown: Vec<&str> = view.order.iter().map(|&i| labels[i]).collect();
+    // The songs below one letter.
+    let below = |letter: usize| -> &[&str] {
+        let at = view.letters.iter().position(|l| l.0 == letter).unwrap();
+        let end = view.letters.get(at + 1).map_or(shown.len(), |l| l.1);
+        &shown[view.letters[at].1..end]
+    };
+    let j = below(9);
     assert_eq!(&j[..2], ["jay 2", "Jay 10"]);
     let han: Vec<&str> = j
         .iter()
@@ -87,10 +203,9 @@ fn names_inside_a_letter_follow_pinyin_order() {
         .collect();
     assert_eq!(han, ["夹心", "简单爱", "江南", "借口"]);
     for label in ["じかん", "정"] {
-        let bucket = alpha_index::alpha_bucket_for_label(label);
-        assert!(grouped.buckets[bucket].iter().any(|&i| labels[i] == label));
+        assert!(below(alpha_index::alpha_bucket_for_label(label)).contains(&label));
     }
-    assert_eq!(grouped.buckets[26].len(), 3);
+    assert_eq!(below(26).len(), 3);
 
     let mut tracks: Vec<AgentTrackInput> = labels
         .iter()

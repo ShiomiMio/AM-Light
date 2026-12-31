@@ -603,14 +603,27 @@ fn is_stepper(action: &UiAction) -> bool {
     )
 }
 
-/// How the page that is shown took the place of the one before.
-#[derive(Clone, Copy, Default, PartialEq)]
-enum PageMove {
-    #[default]
-    Switch,
-    /// To a second-level page, which comes in from the right, and back.
-    Push,
-    Pop,
+/// A second-level page on its way over the page it belongs to, or back to the right.
+struct PageSlide {
+    page: Detail,
+    /// Scroll position of the page that is leaving.
+    left_scroll: f32,
+    /// 0 with the first-level page in view, 1 with the second-level page.
+    at: f32,
+    speed: f32,
+}
+
+impl PageSlide {
+    /// Where the first-level and the second-level page are drawn in a column of width `w`.
+    fn offsets(&self, w: f32, dpi: f32) -> (f32, f32) {
+        let snap = |v: f32| (v * dpi).round() / dpi;
+        (snap(w * -0.3 * self.at), snap(w * (1. - self.at)))
+    }
+}
+
+/// Top of the page below the title.
+fn page_top(detail: Option<Detail>) -> f32 {
+    if detail == Some(Detail::Plugins) { 94. } else { 64. }
 }
 
 #[derive(Clone, Copy)]
@@ -647,7 +660,7 @@ pub(crate) struct SettingsSurface {
     target: Option<&'static Setting>,
     highlight: Option<(&'static Setting, Instant)>,
     section_fade_since: Option<Instant>,
-    page_move: PageMove,
+    slide: Option<PageSlide>,
     open_fade_since: Option<Instant>,
     pending_window_cmd: Option<SettingsWindowCmd>,
     last_lyrics_font_style: Option<d2d_renderer::LyricsFontStyle>,
@@ -864,7 +877,7 @@ impl SettingsSurface {
         }
         self.target = target;
         if previous.0.is_some() && previous != (Some(section), detail) {
-            self.fade_page(ui, PageMove::Switch);
+            self.fade_page(ui);
             ui.forget_settings_presses();
         }
         self.key_focus = self.key_focus.filter(|focus| *focus == KeyFocus::Sidebar);
@@ -875,9 +888,24 @@ impl SettingsSurface {
         self.links.clear();
         self.hits.clear();
     }
-    fn fade_page(&mut self, ui: &AppUi, page_move: PageMove) {
-        self.page_move = page_move;
+    fn fade_page(&mut self, ui: &AppUi) {
+        self.slide = None;
         self.section_fade_since = (!ui.settings.reduce_motion).then(Instant::now);
+    }
+    /// Lets the page of `from` go: a second-level page slides over the one it belongs to and back.
+    fn slide_page(&mut self, ui: &AppUi, from: (Option<Section>, Option<Detail>), left_scroll: f32) {
+        let nav = &ui.settings_nav;
+        let page = match (from.1, nav.active_detail) {
+            (Some(page), None) | (None, Some(page)) if from.0 == nav.active_subpage => page,
+            _ => return self.fade_page(ui),
+        };
+        self.section_fade_since = None;
+        // Still on its way, it turns round where it is.
+        let under_way = self.slide.take().filter(|slide| slide.page == page);
+        let start = if from.1.is_some() { 1. } else { 0. };
+        let (at, speed) = under_way.map_or((start, 0.), |slide| (slide.at, slide.speed));
+        self.slide =
+            (!ui.settings.reduce_motion).then_some(PageSlide { page, left_scroll, at, speed });
     }
     fn reset_scroll(&mut self) {
         self.scroll = 0.;
@@ -960,7 +988,9 @@ impl SettingsSurface {
         if self.focused {
             return self.query_edit.caret_pos(TextFieldId::SettingsSearch);
         }
-        let id = if let Some((target, _)) = self.proxy_editor.as_ref() {
+        let id = if let Some(input) = self.plugin_focus.as_ref() {
+            input.text_field()
+        } else if let Some((target, _)) = self.proxy_editor.as_ref() {
             TextFieldId::Proxy(*target)
         } else if self.source_focus {
             TextFieldId::CustomSourceUrl
@@ -1086,6 +1116,8 @@ impl SettingsSurface {
     /// Opens or leaves a second-level page. The scroll position comes with the action.
     fn navigate(&mut self, ui: &mut AppUi, action: UiAction) {
         let push = matches!(action, UiAction::OpenSettingsDetail(_));
+        let from = (ui.settings_nav.active_subpage, ui.settings_nav.active_detail);
+        let left_scroll = self.scroll;
         let focus = self.key_focus.take();
         if push {
             self.parent_focus = focus;
@@ -1098,7 +1130,7 @@ impl SettingsSurface {
         self.scroll_target = self.scroll;
         self.scroll_vel = 0.;
         self.highlight = None;
-        self.fade_page(ui, if push { PageMove::Push } else { PageMove::Pop });
+        self.slide_page(ui, from, left_scroll);
     }
     pub(crate) fn wheel(&mut self, ui: &mut AppUi, delta: f32) {
         if self.prompt_open {
@@ -1501,11 +1533,7 @@ impl SettingsSurface {
         if !embedded_overlay && detail == Some(Detail::Plugins) {
             ui.plugins_ui.step_animations(dt, ui.settings.reduce_motion);
         }
-        let top = if detail == Some(Detail::Plugins) {
-            94.
-        } else {
-            64.
-        };
+        let top = page_top(detail);
         let frame = RectF::new(0., 0., w, h);
         let body = RectF::new(sidebar, top, w - sidebar, h - top);
         let bg = Theme::settings_canvas_bg().with_alpha(1.);
@@ -1530,58 +1558,18 @@ impl SettingsSurface {
         if embedded_overlay {
             r.fill_rect(frame, bg);
         }
-        let title = match detail {
-            _ if searching => i18n::translate_ui_text("搜索结果"),
-            Some(page) => page.title_text(),
-            None => section.title_text(),
-        };
-        let controls_reserve = if embedded_overlay {
-            if show_mode_toggle { 100. } else { 62. }
-        } else if show_mode_toggle {
-            172.
-        } else {
-            134.
-        };
-        let title_right_limit = (w - controls_reserve).max(x + 120.);
-        // With a back control in front of it, a long title gets smaller before it is cut.
         let back = detail.map(|page| page.parent().title_text());
-        let title_x = match &back {
-            Some(back) => x + AppUi::settings_back_pill_width(r, back) + 14.,
-            None => x + 4.,
-        };
-        let title_w = (title_right_limit - title_x).min(x + width - 4. - title_x).max(80.);
-        let (section_alpha, section_dx, section_dy) = self.page_transition(ui, searching);
-        let title_size = if back.is_some() {
-            AppUi::fitting_size(r, &title, 23., 700, title_w - 4., 16.)
-        } else {
-            23.
-        };
-        r.draw_text_raw(
-            &title,
-            RectF::new(title_x + section_dx, 8., title_w, 48.),
-            title_size,
-            700,
-            ink.with_alpha(ink.a * section_alpha),
-            TextAlign::Left,
-            true,
-            false,
-        );
-        if detail == Some(Detail::Plugins) {
-            let red = if light {
-                Color::rgb(180, 22, 40)
-            } else {
-                Color::rgb(255, 119, 126)
-            };
-            r.draw_text(
-                "实验性功能，后续版本可能移除。",
-                RectF::new(x + 4., 54., width - 8., 34.),
-                13.5,
-                600,
-                red,
-                TextAlign::Left,
-                true,
-                true,
-            );
+        let (section_alpha, section_dy) = self.page_transition(ui, searching);
+        self.step_slide(ui, dt, searching);
+        let slide = self.slide.take();
+        // Of the two pages the first-level one is below, the second-level one comes over it.
+        let (under_dx, over_dx) =
+            slide.as_ref().map_or((0., 0.), |slide| slide.offsets(body.w, r.dpi_scale));
+        let page_dx = if detail.is_some() { over_dx } else { under_dx };
+        if let Some(slide) = slide.as_ref().filter(|_| detail.is_some()) {
+            let from = RectF::new(x + under_dx, 0., width, h);
+            Self::draw_leaving_page(ui, r, slide, None, from, body);
+            Self::cover_for_slide(r, body, h, over_dx, slide.at, bg);
         }
         r.push_clip(body);
         let pushed_section_fade = section_alpha < 0.995 && r.push_opacity_layer(body, section_alpha);
@@ -1600,7 +1588,9 @@ impl SettingsSurface {
             y = self.draw_results(ui, r, RectF::new(x, y, width, h), top, &matches);
         } else {
             ui.settings_locating = self.target.is_some() || self.tab_steps != 0;
-            y = ui.draw_settings_page(r, x + section_dx, y, width) + 6.;
+            ui.settings_controls.page_offset = (page_dx, section_dy);
+            y = ui.draw_settings_page(r, x + page_dx, y, width) + 6.;
+            ui.settings_controls.page_offset = (0., 0.);
             ui.settings_locating = false;
         }
         ui.max_scroll_y = (y - section_dy - open_dy + 32. + ui.scroll_y - h).max(0.);
@@ -1622,7 +1612,12 @@ impl SettingsSurface {
                 self.highlight = None;
             } else if let Some(rect) = setting.anchor(&ui.hit_regions) {
                 let half = (rect.h * 0.5).clamp(18., 25.);
-                let row = RectF::new(x + 4., rect.center_y() - half, width - 8., half * 2.);
+                let row = if setting.page == Some(Detail::Hotkeys) && rect.w > 120. {
+                    // The shortcuts stand in two columns.
+                    rect
+                } else {
+                    RectF::new(x + 4., rect.center_y() - half, width - 8., half * 2.)
+                };
                 r.fill_rounded_rect(row, 12., Theme::accent().with_alpha(alpha * 0.10));
                 r.stroke_rounded_rect_inset(row, 12., Theme::accent().with_alpha(alpha * 0.8), 1.4);
                 self.animating = true;
@@ -1632,6 +1627,11 @@ impl SettingsSurface {
             r.pop_layer();
         }
         r.pop_clip();
+        if let Some(slide) = slide.as_ref().filter(|_| detail.is_none()) {
+            let from = RectF::new(x + over_dx, 0., width, h);
+            Self::cover_for_slide(r, body, h, over_dx, slide.at, bg);
+            Self::draw_leaving_page(ui, r, slide, Some(slide.page), from, body);
+        }
         self.links.retain_mut(|(rect, _)| {
             let end = rect.bottom();
             rect.y = rect.y.max(top);
@@ -1675,13 +1675,41 @@ impl SettingsSurface {
         for rect in &mut ui.nas_editor.field_rects {
             clip_rect_below_top(rect, top);
         }
-        if let Some(back) = &back {
-            let right =
-                ui.draw_settings_back_pill(r, x, 32., back, UiAction::CloseSettingsDetail);
-            if self.key_focus == Some(KeyFocus::Back) {
-                draw_focus_ring(r, RectF::new(x, 16., right - x, 32.), 16.);
-            }
+        let controls_reserve = if embedded_overlay {
+            if show_mode_toggle { 100. } else { 62. }
+        } else if show_mode_toggle {
+            172.
+        } else {
+            134.
+        };
+        let title_right = (w - controls_reserve).max(x + 120.).min(x + width - 4.);
+        let header = RectF::new(x, 0., width, 94.);
+        // While a page slides the titles take turns, each moving a little the way of its page.
+        let (mut shown, mut title_dx) = (section_alpha, 0.);
+        if let Some(slide) = &slide {
+            let under = 1. - smoothstep(0., 0.55, slide.at);
+            let over = smoothstep(0.35, 0.95, slide.at);
+            let (under_x, over_x) = (slide.at * -24., (1. - slide.at) * 48.);
+            let page = Some(slide.page);
+            let (left, left_shown, left_dx) = if detail.is_some() {
+                (shown, title_dx) = (over, over_x);
+                (None, under, under_x)
+            } else {
+                (shown, title_dx) = (under, under_x);
+                (page, over, over_x)
+            };
+            let title = left.map_or_else(|| section.title_text(), Detail::title_text);
+            let hits = ui.hit_regions.len();
+            self.draw_page_title(ui, r, header, title_right, &title, left, left_shown, left_dx);
+            ui.hit_regions.truncate(hits);
         }
+        let title = match detail {
+            _ if searching => i18n::translate_ui_text("搜索结果"),
+            Some(page) => page.title_text(),
+            None => section.title_text(),
+        };
+        self.draw_page_title(ui, r, header, title_right, &title, detail, shown, title_dx);
+        self.slide = slide;
         let clamped_target = desired.clamp(0., ui.max_scroll_y);
         self.scroll_target = clamped_target;
         if ui.settings.reduce_motion {
@@ -1959,28 +1987,148 @@ impl SettingsSurface {
         ui.has_settling_toggle = old_settling;
         ui.frame_dt = saved_frame_dt;
     }
-    /// Opacity and offset of the page while it takes the place of another.
-    fn page_transition(&mut self, ui: &AppUi, searching: bool) -> (f32, f32, f32) {
+    /// Opacity and offset of the page while it takes the place of another section.
+    fn page_transition(&mut self, ui: &AppUi, searching: bool) -> (f32, f32) {
         let Some(since) = self.section_fade_since.filter(|_| !searching && !ui.settings.reduce_motion)
         else {
             self.section_fade_since = None;
-            return (1., 0., 0.);
+            return (1., 0.);
         };
-        let secs = if self.page_move == PageMove::Switch { 0.16 } else { 0.26 };
         let speed = clamp_animation_speed(ui.settings.animation_speed);
-        let raw = since.elapsed().as_secs_f32() * speed / secs;
+        let raw = since.elapsed().as_secs_f32() * speed / 0.16;
         if raw >= 1. {
             self.section_fade_since = None;
-            return (1., 0., 0.);
+            return (1., 0.);
         }
         self.animating = true;
         let left = 1. - pace::settle(raw);
-        let (dx, dy) = match self.page_move {
-            PageMove::Switch => (0., left * 8.),
-            PageMove::Push => (left * 36., 0.),
-            PageMove::Pop => (left * -36., 0.),
-        };
-        (1. - 0.68 * left, dx, dy)
+        (1. - 0.68 * left, left * 8.)
+    }
+    /// Moves a page that slides on, and forgets it once it has arrived.
+    fn step_slide(&mut self, ui: &AppUi, dt: f32, searching: bool) {
+        let Some(slide) = self.slide.as_mut() else { return };
+        let to = if ui.settings_nav.active_detail.is_some() { 1. } else { 0. };
+        let dt = dt * clamp_animation_speed(ui.settings.animation_speed);
+        let moves = !searching
+            && !ui.settings.reduce_motion
+            && pace::glide(&mut slide.at, &mut slide.speed, to, dt, pace::PANEL, 0.0008);
+        if moves {
+            self.animating = true;
+        } else {
+            self.slide = None;
+        }
+    }
+    /// Draws the page that goes away. Nothing on it can be used any more.
+    fn draw_leaving_page(
+        ui: &mut AppUi,
+        r: &mut D2DRenderer,
+        slide: &PageSlide,
+        detail: Option<Detail>,
+        at: RectF,
+        body: RectF,
+    ) {
+        use std::mem::{replace, take};
+        let top = page_top(detail);
+        let detail = replace(&mut ui.settings_nav.active_detail, detail);
+        let scroll = replace(&mut ui.scroll_y, slide.left_scroll);
+        let pointer = replace(&mut ui.mouse_pos, (-9999., -9999.));
+        let hits = take(&mut ui.hit_regions);
+        let drawn = take(&mut ui.settings_controls.drawn);
+        let fields = (ui.token_box_rect, ui.nas_editor.field_rects, ui.output_device_popover_anchor);
+        ui.settings_controls.page_offset = (at.x - body.x - (body.w - at.w) * 0.5, 0.);
+        r.push_clip(RectF::new(body.x, top, body.w, at.h - top));
+        ui.draw_settings_page(r, at.x, top + 6. - slide.left_scroll, at.w);
+        r.pop_clip();
+        ui.settings_controls.page_offset = (0., 0.);
+        (ui.token_box_rect, ui.nas_editor.field_rects, ui.output_device_popover_anchor) = fields;
+        ui.settings_controls.drawn = drawn;
+        ui.hit_regions = hits;
+        ui.mouse_pos = pointer;
+        ui.scroll_y = scroll;
+        ui.settings_nav.active_detail = detail;
+    }
+    /// The background of a second-level page over the page below it, which gets a little darker.
+    fn cover_for_slide(r: &mut D2DRenderer, body: RectF, h: f32, dx: f32, at: f32, bg: Color) {
+        let light = Theme::is_light();
+        let edge = body.x + dx;
+        let shade = |a: f32| Color::rgba(0, 0, 0, a);
+        r.push_clip(RectF::new(body.x, 0., body.w, h));
+        r.fill_rect(
+            RectF::new(body.x, 0., dx, h),
+            shade(if light { 0.06 } else { 0.24 } * at),
+        );
+        r.fill_linear_gradient_rect(
+            RectF::new(edge - 14., 0., 14., h),
+            0.,
+            edge - 14.,
+            0.,
+            edge,
+            0.,
+            shade(0.),
+            shade(if light { 0.07 } else { 0.26 }),
+        );
+        r.fill_rect(RectF::new(edge, 0., body.right() - edge, h), bg);
+        r.pop_clip();
+    }
+    /// Title of a page, with the way back in front of it on a second-level page.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_page_title(
+        &self,
+        ui: &mut AppUi,
+        r: &mut D2DRenderer,
+        area: RectF,
+        right: f32,
+        title: &str,
+        page: Option<Detail>,
+        alpha: f32,
+        dx: f32,
+    ) {
+        let x = area.x;
+        let fades = alpha < 0.995;
+        if alpha <= 0.004 || (fades && !r.push_opacity_layer(area.inset(-8., 0.), alpha)) {
+            return;
+        }
+        let (mut title_x, mut size) = (x + 4., 23.);
+        if let Some(page) = page {
+            let back = page.parent().title_text();
+            let end = ui.draw_settings_back_pill(r, x, 32., &back, UiAction::CloseSettingsDetail);
+            if self.key_focus == Some(KeyFocus::Back) {
+                draw_focus_ring(r, RectF::new(x, 16., end - x, 32.), 16.);
+            }
+            // With a back control in front of it, a long title gets smaller before it is cut.
+            title_x = end + 14.;
+            size = AppUi::fitting_size(r, title, 23., 700, (right - title_x).max(80.) - 4., 16.);
+        }
+        r.draw_text_raw(
+            title,
+            RectF::new(title_x + dx, 8., (right - title_x).max(80.), 48.),
+            size,
+            700,
+            Theme::text_primary(),
+            TextAlign::Left,
+            true,
+            false,
+        );
+        if page == Some(Detail::Plugins) {
+            let red = if Theme::is_light() {
+                Color::rgb(180, 22, 40)
+            } else {
+                Color::rgb(255, 119, 126)
+            };
+            r.draw_text(
+                "实验性功能，后续版本可能移除。",
+                RectF::new(x + 4., 54., area.w - 8., 34.),
+                13.5,
+                600,
+                red,
+                TextAlign::Left,
+                true,
+                true,
+            );
+        }
+        if fades {
+            r.pop_layer();
+        }
     }
     fn draw_scrollbar(&mut self, ui: &mut AppUi, r: &mut D2DRenderer, body: RectF, dt: f32) {
         let track = RectF::new(body.right() - 14., body.y, 14., body.h);

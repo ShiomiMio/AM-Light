@@ -8,6 +8,8 @@ const MINIMAL_ROW_STRIDE: f32 = MINIMAL_ROW_H + 2.0;
 const MINI_VOLUME_SLOT_W: f32 = 116.0;
 /// Collapsed speaker trigger button in the player bar (`volume` slot when hover popover is used).
 const MINI_VOLUME_COLLAPSED_SLOT_W: f32 = 36.0;
+/// How far a cover has flown home when it starts to give way to the card under it.
+const COVER_LANDING: f32 = 0.86;
 /// Narrowest title/artist column (and progress line) before the player bar drops extras.
 const MINI_META_MIN_W: f32 = 150.0;
 /// What the player bar still has room for next to a title of `MINI_META_MIN_W`.
@@ -312,6 +314,10 @@ impl AppUi {
         if item_id.is_empty() || card_rect.w <= 10.0 || card_rect.h <= 10.0 {
             return false;
         }
+        let landing = self
+            .cover_return_anim
+            .as_ref()
+            .is_some_and(|anim| self.cover_return_ease(anim).1 >= COVER_LANDING);
         if let Some(ref mut anim) = self.cover_return_anim {
             if anim.target_id == item_id {
                 anim.to_rect = card_rect;
@@ -323,10 +329,29 @@ impl AppUi {
                         ab.origin_radius = card_radius;
                     }
                 }
-                return true;
+                // Close to its place the cover dissolves into the finished card, caption included.
+                return !landing;
             }
         }
         false
+    }
+
+    /// How far a returning cover has come, and whether it has arrived.
+    fn cover_return_ease(&self, anim: &CoverReturnAnimState) -> (bool, f32) {
+        let linked_ab = anim.linked_album_expand
+            && self
+                .album_bg_expand
+                .as_ref()
+                .is_some_and(|ab| ab.is_closing && ab.target_id == anim.target_id);
+        if linked_ab {
+            let et = self.album_bg_expand_spring.value.clamp(0.0, 1.0);
+            let p = (1.0 - (et / anim.start_expand_t.max(0.05))).clamp(0.0, 1.0);
+            (et <= 0.012 || p >= 0.992, p)
+        } else {
+            let raw_t = (anim.started_at.elapsed().as_secs_f32() / anim.duration_sec.max(0.05))
+                .clamp(0.0, 1.0);
+            (raw_t >= 0.996, pace::settle(raw_t))
+        }
     }
 
     /// Renders the reverse flying cover (`detail hero -> origin card`) on `NavigateBack`.
@@ -338,20 +363,7 @@ impl AppUi {
             self.cover_return_anim = None;
             return;
         }
-        let linked_ab = anim.linked_album_expand
-            && self
-                .album_bg_expand
-                .as_ref()
-                .is_some_and(|ab| ab.is_closing && ab.target_id == anim.target_id);
-        let (done, ease) = if linked_ab {
-            let et = self.album_bg_expand_spring.value.clamp(0.0, 1.0);
-            let p = (1.0 - (et / anim.start_expand_t.max(0.05))).clamp(0.0, 1.0);
-            (et <= 0.012 || p >= 0.992, p)
-        } else {
-            let raw_t = (anim.started_at.elapsed().as_secs_f32() / anim.duration_sec.max(0.05))
-                .clamp(0.0, 1.0);
-            (raw_t >= 0.996, pace::settle(raw_t))
-        };
+        let (done, ease) = self.cover_return_ease(&anim);
         if done {
             self.cover_return_anim = None;
             return;
@@ -368,7 +380,9 @@ impl AppUi {
             (anim.from_radius + (anim.to_radius - anim.from_radius) * ease)
                 .clamp(0.0, cur_r.w.min(cur_r.h) * 0.5)
         };
-        let shadow_a = 0.20 * (1.0 - ease * 0.55);
+        self.flying_cover = Some((anim.from_rect, cur_r));
+        let alpha = 1.0 - smoothstep(COVER_LANDING, 0.985, ease);
+        let shadow_a = 0.20 * (1.0 - ease * 0.55) * alpha;
         r.draw_soft_cover_shadow(cur_r, cur_rad, 8.0 * (1.0 - ease * 0.4), 12.0 * (1.0 - ease * 0.4), shadow_a);
         let primary = anim.artwork_url.as_deref();
         let fallback = anim.fallback_artwork_url.as_deref();
@@ -377,9 +391,9 @@ impl AppUi {
         } else if let Some(fb) = fallback.filter(|s| !s.is_empty()) {
             self.request_artwork(r, fb, false);
         }
-        let drew = r.draw_rounded_artwork_with_underlay(primary, fallback, true, cur_r, cur_rad, 1.0);
+        let drew = r.draw_rounded_artwork_with_underlay(primary, fallback, true, cur_r, cur_rad, alpha);
         if !drew {
-            r.fill_rounded_rect(cur_r, cur_rad, Theme::bg_elevated());
+            r.fill_rounded_rect(cur_r, cur_rad, Theme::bg_elevated().with_alpha(alpha));
             r.draw_icon(
                 if anim.is_artist {
                     SfIcon::Mic
@@ -387,13 +401,13 @@ impl AppUi {
                     SfIcon::Albums
                 },
                 cur_r.inset(cur_r.w * 0.32, cur_r.h * 0.32),
-                Theme::text_muted(),
+                Theme::text_muted().with_alpha(Theme::text_muted().a * alpha),
             );
         }
         r.stroke_rounded_rect(
             cur_r,
             cur_rad,
-            Theme::ink(0.16 * (1.0 - ease * 0.45)),
+            Theme::ink(0.16 * (1.0 - ease * 0.45) * alpha),
             1.0,
         );
     }
@@ -436,7 +450,12 @@ impl AppUi {
                     }
                 }
             }
-            ContextMenuTarget::MinimalNowPlaying => {}
+            ContextMenuTarget::LibrarySort => {
+                if self.library_page().is_some() && self.last_library_sort_btn.w > 4.0 {
+                    return self.last_library_sort_btn;
+                }
+            }
+            ContextMenuTarget::MinimalNowPlaying | ContextMenuTarget::BackHistory => {}
         }
         cm.anchor
     }
@@ -620,7 +639,7 @@ impl AppUi {
                 self.settings.am_exclusive_enabled.hash(&mut h);
                 self.settings.local_bitperfect_enabled.hash(&mut h);
             }
-            _ => {}
+            _ => self.hash_library_view(&mut h),
         }
         Some(h.finish())
     }
@@ -971,6 +990,7 @@ impl AppUi {
         let pushed_fade = self.push_sidebar_edge_fade(r, nav_clip);
 
         let nav_origin_y = y;
+        self.begin_sidebar_rows(nav_clip);
         y -= self.sidebar_scroll_y;
 
         // Smoothly gliding active-route selection pill (drawn behind sidebar rows!)
@@ -1042,7 +1062,8 @@ impl AppUi {
                             );
                         }
                     }
-                    for slot in &layout.sidebar.primary {
+                    let mut held = None;
+                    for slot in self.sidebar_in_order(&layout.sidebar.primary) {
                         match slot {
                             crate::plugins::ui_layout::ResolvedSlot::Builtin(key) => {
                                 let Some(&(_, label, icon, ref target_route)) =
@@ -1055,11 +1076,17 @@ impl AppUi {
                                 if hidden && edit_t <= 0.005 {
                                     continue;
                                 }
+                                let dy = self.place_sidebar_row(*key, "primary", y, nav_clip);
+                                if self.sidebar_fx.top_row == Some(*key) {
+                                    held = Some((y + dy, *key, label, icon, target_route.clone(), hidden));
+                                    y += SIDEBAR_ROW_STEP;
+                                    continue;
+                                }
                                 y = self.draw_sidebar_row(
                                     r,
                                     x0,
                                     sb.w,
-                                    y,
+                                    y + dy,
                                     nav_clip,
                                     key,
                                     label,
@@ -1068,7 +1095,7 @@ impl AppUi {
                                     hidden,
                                     1.0,
                                     edit_t,
-                                );
+                                ) - dy;
                             }
                             crate::plugins::ui_layout::ResolvedSlot::Plugin(btn) => {
                                 if self.is_layout_plugin_button_active(&btn.plugin_id) {
@@ -1078,6 +1105,11 @@ impl AppUi {
                                 }
                             }
                         }
+                    }
+                    if let Some((y, key, label, icon, route, hidden)) = held {
+                        self.draw_sidebar_row(
+                            r, x0, sb.w, y, nav_clip, key, label, icon, route, hidden, 1.0, edit_t,
+                        );
                     }
                 }
                 "library" => {
@@ -1128,9 +1160,9 @@ impl AppUi {
 
         if lib_t > 0.004 {
             let lib_items = self.sidebar_library_items_for();
-            let lib_slots = self.sidebar_library_slots(&layout);
+            let lib_slots = self.sidebar_in_order(self.sidebar_library_slots(&layout));
             let mut full_lib_h = 0.0f32;
-            for slot in lib_slots {
+            for slot in &lib_slots {
                 match slot {
                     crate::plugins::ui_layout::ResolvedSlot::Builtin(key) => {
                         if !lib_items.iter().any(|(k, _, _, _)| k == key) {
@@ -1161,6 +1193,7 @@ impl AppUi {
             let mut inner_y = y - (1.0 - lib_t) * 8.0;
             let row_alpha = lib_t.powf(0.65);
 
+            let mut held = None;
             if !pushed_sec || sec_clip.h > 0.5 {
                 for slot in lib_slots {
                     match slot {
@@ -1175,11 +1208,18 @@ impl AppUi {
                             if hidden && edit_t <= 0.005 {
                                 continue;
                             }
+                            let dy = self.place_sidebar_row(*key, "library", inner_y, nav_clip);
+                            if self.sidebar_fx.top_row == Some(*key) {
+                                held =
+                                    Some((inner_y + dy, *key, label, icon, target_route.clone(), hidden));
+                                inner_y += SIDEBAR_ROW_STEP;
+                                continue;
+                            }
                             inner_y = self.draw_sidebar_row(
                                 r,
                                 x0,
                                 sb.w,
-                                inner_y,
+                                inner_y + dy,
                                 active_clip,
                                 key,
                                 label,
@@ -1188,7 +1228,7 @@ impl AppUi {
                                 hidden,
                                 row_alpha,
                                 edit_t,
-                            );
+                            ) - dy;
                         }
                         crate::plugins::ui_layout::ResolvedSlot::Plugin(btn) => {
                             if self.is_layout_plugin_button_active(&btn.plugin_id) {
@@ -1199,6 +1239,11 @@ impl AppUi {
                         }
                     }
                 }
+            }
+            if let Some((y, key, label, icon, route, hidden)) = held {
+                self.draw_sidebar_row(
+                    r, x0, sb.w, y, active_clip, key, label, icon, route, hidden, row_alpha, edit_t,
+                );
             }
             if pushed_sec && sec_clip.h > 0.5 {
                 r.pop_clip();
@@ -1867,7 +1912,7 @@ impl AppUi {
             r.draw_mono_text(
                 &pct_txt,
                 ring_btn,
-                8.2,
+                10.0,
                 600,
                 Theme::text_primary(),
                 TextAlign::Center,
@@ -2394,7 +2439,12 @@ impl AppUi {
                     if is_bili { "收藏夹" } else { "播放列表" }.to_string()
                 }
             }
-            _ => "AM Light".to_string(),
+            PageRoute::Search => "搜索".to_string(),
+            PageRoute::Visualizer => "可视化".to_string(),
+            PageRoute::Settings => "设置".to_string(),
+            PageRoute::BiliDynamic => "动态".to_string(),
+            PageRoute::BiliMessages => "消息".to_string(),
+            PageRoute::BiliFavorites => "收藏".to_string(),
         }
     }
 
@@ -3204,17 +3254,18 @@ impl AppUi {
         &self,
     ) -> Vec<(&'static str, &'static str, SfIcon, PageRoute)> {
         if self.settings.playback_backend == PlaybackBackend::Bilibili {
-            return vec![
+            let items = vec![
                 ("bili_lib_history", "历史记录", SfIcon::Clock, PageRoute::LibRecent),
                 ("bili_lib_following", "我的关注", SfIcon::PersonSquare, PageRoute::LibArtists),
                 ("bili_lib_dynamic", "动态", SfIcon::Sparkles, PageRoute::LibAlbums),
                 ("bili_lib_sleep", "助眠精选", SfIcon::Moon, PageRoute::LibForYou),
             ];
+            return self.sort_sidebar_items(items, |item| item.0);
         }
         let active_backend = backends::backend_for(self.settings.playback_backend);
         let foryou_lbl = active_backend.sidebar_for_you_label();
         let recent_lbl = active_backend.sidebar_recent_label();
-        vec![
+        let items = vec![
             ("lib_recent", recent_lbl, SfIcon::Clock, PageRoute::LibRecent),
             ("lib_artists", "艺人", SfIcon::Mic, PageRoute::LibArtists),
             ("lib_albums", "专辑", SfIcon::Albums, PageRoute::LibAlbums),
@@ -3222,7 +3273,8 @@ impl AppUi {
             ("lib_foryou", foryou_lbl, SfIcon::PersonSquare, PageRoute::LibForYou),
             ("lib_local", "本地音乐", SfIcon::Folder, PageRoute::LocalMusic),
             ("lib_dl", "已下载", SfIcon::DownloadCircle, PageRoute::LibDownloads),
-        ]
+        ];
+        self.sort_sidebar_items(items, |item| item.0)
     }
 
     #[inline]
@@ -4779,8 +4831,22 @@ impl AppUi {
         }
         let is_sel = self.route == target_route && !self.sidebar_edit_mode;
         let is_hov = nav_clip.contains(self.mouse_pos.0, self.mouse_pos.1)
-            && row.contains(self.mouse_pos.0, self.mouse_pos.1);
+            && row.contains(self.mouse_pos.0, self.mouse_pos.1)
+            && !self.sidebar_row_passed_over(key);
         let hov_t = self.eval_hover_alpha(fnv1a_hover_key("sb_row", key), is_hov);
+        let lift = if self.sidebar_fx.top_row == Some(key) { self.sidebar_fx.lift } else { 0.0 };
+        if lift > 0.0 {
+            // Opaque: it covers the rows it passes over.
+            let base = if Theme::is_light() {
+                r.draw_light_ambient_shadow(row, 9.0, 1.0, 0.0, lift);
+                Theme::bg_elevated()
+            } else {
+                r.draw_ambient_shadow(row, 9.0, Color::rgb(0, 0, 0), 0.22 * lift, 3.0, 10.0);
+                Theme::bg_tertiary().lerp(Theme::text_primary(), 0.08)
+            };
+            r.fill_rounded_rect(row, 9.0, base.with_alpha(lift));
+            r.stroke_rounded_rect_inset(row, 9.0, Theme::ink(0.08 * lift), 1.0);
+        }
 
         // Active selection background is rendered by the smoothly gliding `sel_pill` behind rows;
         // draw hover highlight only on non-selected (or edit-mode) rows!
@@ -4813,7 +4879,7 @@ impl AppUi {
         }
         r.draw_text(
             label,
-            RectF::new(row.x + 40.0, row.y, row.w - 68.0, row.h),
+            RectF::new(row.x + 40.0, row.y, row.w - 68.0 - 26.0 * edit_t, row.h),
             14.2,
             if is_sel { 600 } else { 400 },
             Theme::text_primary().with_alpha(vis_alpha),
@@ -4840,6 +4906,14 @@ impl AppUi {
             );
         }
 
+        if edit_t > 0.02 && self.sidebar_row_movable(key) {
+            // Handle: the row can be dragged.
+            let (gx, gy) = (row.right() - 44.0, row.center_y());
+            let ink = Theme::ink(if is_hov || lift > 0.0 { 0.55 } else { 0.26 } * edit_t * sec_alpha);
+            for dy in [-3.5, 0.0, 3.5] {
+                r.draw_line(gx - 6.0, gy + dy, gx + 6.0, gy + dy, ink, 1.4);
+            }
+        }
         if edit_t > 0.02 {
             let s = 0.65 + 0.35 * edit_t;
             let chk = RectF::new(row.right() - 26.0, row.y + 9.0, 18.0, 18.0);
@@ -6115,7 +6189,7 @@ impl AppUi {
                 // Sized for the longest value so the line keeps its ends while time ticks.
                 let mut labels = None;
                 if self.settings.player_bar_show_progress_time {
-                    let left_w = format_dur(self.smtc.duration_sec).len() as f32 * 5.8 + 4.0;
+                    let left_w = format_dur(self.smtc.duration_sec).len() as f32 * 6.1 + 4.0;
                     let right_w = left_w + 5.0;
                     if meta_rect.w >= MINI_META_MIN_W && pb.w - left_w - right_w >= MINI_META_MIN_W
                     {

@@ -3,17 +3,19 @@
 
 use super::*;
 
-const ALL_ICONS: [SfIcon; 65] = {
+const ALL_ICONS: [SfIcon; 78] = {
     use SfIcon::*;
     [
         House, Grid, Radio, Visualizer, Clock, Mic, Albums, MusicNote, PersonSquare,
         DownloadCircle, PlaylistGrid, Star, Search, ChevronLeft, ChevronRight, ChevronUp,
         ChevronDown, SidebarLeft, Play, Pause, Prev, Next, Shuffle, Repeat, RepeatOne, Translate,
-        LyricsBubble, QueueList, MoreDots, Plus, Check, Gear, Speaker, Folder, Trash, Refresh,
+        LyricsBubble, QueueList, QueueNext, QueueLast, Sort, MoreDots, Plus, Check, Gear, Speaker,
+        Folder, Trash, Refresh,
         Sparkles, WinMinimize, WinMaximize, WinRestore, WinClose, FullscreenEnter, FullscreenExit,
         MinimalMode, ExpandWindow, NetEaseCloud, UploadCloud, ListenTogetherPeople, Heartbeat,
-        Comment, ThumbUp, ThumbUpFilled, Sun, Moon, SparklesOutline, Monitor, Layers, SquareBox,
-        Bell, Flame, BiliTv, PlaylistNote, Share, Phonetic, Ruby,
+        Comment, ThumbUp, ThumbUpFilled, ThumbDown, ThumbDownFilled, Coin, Sun, Moon,
+        SparklesOutline, Monitor, Layers, SquareBox, Bell, Flame, BiliTv, PlaylistNote, Share,
+        Phonetic, Ruby, Copy, Headphones, AlignLeft, AlignCenter, AlignRight, Mail, Info,
     ]
 };
 
@@ -42,7 +44,7 @@ fn every_icon_draws_at_every_scale() {
         for (row, side) in [16.0f32, 20.0, 24.0].into_iter().enumerate() {
             for (i, icon) in ALL_ICONS.into_iter().enumerate() {
                 let x = (i % COLS) as f32 * CELL + (CELL - side) * 0.5;
-                let y = (row * 4 + i / COLS) as f32 * CELL + (CELL - side) * 0.5;
+                let y = (row * 5 + i / COLS) as f32 * CELL + (CELL - side) * 0.5;
                 let rect = RectF::new(x, y, side, side);
                 r.draw_icon(icon, rect, ink);
                 boxes.push((icon, side, rect));

@@ -14877,18 +14877,22 @@ fn alpha_index_multilingual_initials_compact_dots_and_scrubbing() {
 
     // 7. Grouping, exact offsets, nearest-populated fallback, and drag scrub clamping
     let labels = ["周杰伦", "Aimer", "林俊杰", "24K Magic", "AJR", "坂本龍一"];
-    let grouped = group_indices_by_alpha(labels.len(), |i| labels[i]);
-    assert_eq!(grouped.buckets[0].len(), 2); // Aimer, AJR
-    assert_eq!(grouped.buckets[1].len(), 1); // 坂本龍一
-    assert_eq!(grouped.buckets[11].len(), 1); // 林俊杰
-    assert_eq!(grouped.buckets[25].len(), 1); // 周杰伦
-    assert_eq!(grouped.buckets[26].len(), 1); // 24K Magic
-    let (offsets, total_h) = compute_card_grid_section_offsets(&grouped, 48.0, 900.0);
-    assert!(total_h > 400.0);
+    let cards: Vec<MediaCardItem> = labels
+        .iter()
+        .map(|l| MediaCardItem { title: l.to_string(), ..Default::default() })
+        .collect();
+    let key = (LibraryPage::Artists, 0, cards.len(), 0, default_library_sort());
+    let view = LibraryViewCache::default().view(key, "", &cards);
+    // Aimer and AJR, 坂本龍一, 林俊杰, 周杰伦, 24K Magic
+    assert_eq!(view.letters, [(0, 0), (1, 2), (11, 3), (25, 4), (26, 5)]);
+    // One grid from A to Z: a letter starts in the row its first card is in.
+    let (cols, _, _, _, row_pitch) = card_grid_metrics(500.0);
+    assert_eq!(cols, 2);
+    let offsets = view.letter_rows().map(|row| row.map(|i| 48.0 + (i / cols) as f32 * row_pitch));
     assert!(offsets[0].unwrap() < offsets[1].unwrap());
-    assert!(offsets[1].unwrap() < offsets[11].unwrap());
+    assert_eq!(offsets[1], offsets[11]);
     assert!(offsets[11].unwrap() < offsets[25].unwrap());
-    assert!(offsets[25].unwrap() < offsets[26].unwrap());
+    assert_eq!(offsets[25], offsets[26]);
 
     let (resolved_b, target_y) =
         resolve_alpha_scroll_target(&offsets, 2, 5000.0).expect("nearest populated bucket");
@@ -15283,20 +15287,17 @@ fn scroll_loading_az_offscreen_d2d_visual_proof_zero_errors() {
         ui.step_and_render_ex(&mut renderer, 0.016, false);
     }
     assert!(ui.alpha_index.visible);
-    let anheqiao_orig_idx = ui
-        .lib_songs
+    let at = ui
+        .tracks_for_list_source(TrackListSource::LibraryView)
         .iter()
         .position(|t| t.name == "安和桥")
         .expect("安和桥 present");
     assert!(
         ui.hit_regions.iter().any(|hr| matches!(
             hr.action,
-            UiAction::PlayTrackList {
-                source: TrackListSource::LibrarySongs,
-                index,
-            } if index == anheqiao_orig_idx
+            UiAction::PlayTrackList { source: TrackListSource::LibraryView, index } if index == at
         )),
-        "grouped LibSongs hit region must preserve authoritative original track index {anheqiao_orig_idx}"
+        "a click on a song plays that song, position {at} of the page"
     );
     if let Some(ref dir) = proof_dir {
         renderer
@@ -20270,8 +20271,11 @@ fn detail_sort_and_cascading_floating_submenus_offscreen_proof() {
     ui.step_and_render_ex(&mut renderer, 0.016, false);
     let art_row = ui.context_menu.as_ref().unwrap().artist_row_rect;
     assert!(art_row.w > 40.0);
-    // Hover trigger row opens cascading artist submenu automatically
+    // Resting on the row opens the artist submenu, passing over it does not.
     ui.on_mouse_move(art_row.center_x(), art_row.center_y());
+    assert!(!ui.context_menu.as_ref().is_some_and(|c| c.show_artist_submenu));
+    std::thread::sleep(std::time::Duration::from_millis(120));
+    ui.step_and_render_ex(&mut renderer, 0.016, false);
     assert!(ui.context_menu.as_ref().is_some_and(|c| c.show_artist_submenu));
     ui.step_and_render_ex(&mut renderer, 0.016, false);
     {
