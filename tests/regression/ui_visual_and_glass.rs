@@ -3863,6 +3863,10 @@ fn test_liquid_glass_rework_v2_ruthless_visual_and_pixel_qa() {
         // Snap exact keyframes t = 0.10, 0.35, 0.70, 1.0 (while also verifying spring advances naturally!)
         ui.step_and_render_ex(&mut r, 1.0 / 60.0, false);
         assert!(ui.album_bg_expand_spring.value > 0.02, "album_bg_expand_spring must advance on step");
+        // The old page fades out above the new one first.
+        for _ in 0..30 {
+            ui.step_and_render_ex(&mut r, 1.0 / 60.0, false);
+        }
 
         let mut buf_t10 = Vec::new();
         let mut buf_t100_crimson = Vec::new();
