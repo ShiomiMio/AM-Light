@@ -1,0 +1,284 @@
+===== listen_together
+    Finished `test` profile [unoptimized] target(s) in 0.24s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 7 tests
+test app_ui::tests::listen_together_icon_hides_on_lyrics_overlay_and_non_netease_backends ... ok
+test app_ui::tests::listen_together_local_cmd_advances_seq_and_guards_loading_and_failed_retry ... ok
+test app_ui::tests::netease_ui::netease_sidebar_split_inbox_and_non_glass_listen_together_proofs ... ok
+test listen_together::tests::anonymous_echo_does_not_bypass_local_cooldown_but_partner_cmd_does ... ok
+test listen_together::tests::parse_sync_playlist_prefers_server_time_and_handles_string_command_info ... ok
+test listen_together::tests::steady_state_without_timestamp_never_loops_back_to_zero ... ok
+test listen_together::tests::transient_empty_status_and_non_200_do_not_close_room ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 1637 filtered out; finished in 2.43s
+
+===== a_playlist_is_read_again
+    Finished `test` profile [unoptimized] target(s) in 0.26s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 1 test
+test app_ui::tests::a_playlist_is_read_again_after_a_song_was_added ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1643 filtered out; finished in 0.01s
+
+===== transfer
+    Finished `test` profile [unoptimized] target(s) in 0.26s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 2 tests
+test app_ui::tests::background_work::a_playlist_transfer_animates_until_its_ring_shows_progress ... ok
+test app_ui::tests::whats_new_and_transfer_modals_redesign_proof ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1642 filtered out; finished in 3.45s
+
+===== netease
+    Finished `test` profile [unoptimized] target(s) in 0.23s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 49 tests
+test am_api::tests::artwork_canonical_stem_ref_normalizes_netease_param_without_collapsing_signed_queries ... ok
+test app_ui::netease_inbox::tests::a_message_only_goes_to_the_person_it_was_typed_for ... ok
+test app_ui::netease_inbox::tests::an_answer_belongs_to_its_tab_and_account ... ok
+test app_ui::queue_tests::netease_hears_of_a_play_when_it_starts_and_when_it_ends ... ok
+test app_ui::tests::icons_kugou_netease_embedded_png_proof ... ok
+test app_ui::tests::issue10_netease_refresh_offscreen_d2d_hit_regions_and_proof_pngs ... ok
+test app_ui::tests::issue_16_custom_source_handover_routes_netease_qq_kugou_queue ... ok
+test app_ui::tests::listen_together_icon_hides_on_lyrics_overlay_and_non_netease_backends ... ok
+test app_ui::tests::netease_backend_never_restores_bilibili_sidebar_playlists_from_disk_cache ... ok
+test app_ui::tests::netease_personal_fm_refill_threshold_dedup_and_heartbeat_clear ... ok
+test app_ui::tests::netease_ui::lyrics_white_and_dark_border_covers_stay_comfortable_without_flash ... ok
+test app_ui::tests::netease_ui::netease_home_extras_preserve_section_indices_and_feature_play_hits ... ok
+test app_ui::tests::netease_ui::netease_sidebar_split_inbox_and_non_glass_listen_together_proofs ... ok
+test app_ui::tests::netease_ui::queue_next_container_menu_and_order_preservation ... ok
+test app_ui::tests::netease_ui::settings_overlay_transition_keeps_one_to_one_scale_and_smooth_text_params ... ok
+test app_ui::tests::playlist_disk_cache_clear_for_backend_isolates_netease_only ... ok
+test lyrics::tests::local_music_matches_netease_eapi_yrc_parity_translation_and_romaji ... ok
+test lyrics::tests::local_track_prefers_netease_eapi_first_even_with_am_token_for_cjk_and_non_cjk ... ok
+test netease_api::tests::a_lost_answer_is_not_taken_for_a_message_that_was_not_sent ... ok
+test netease_api::tests::a_play_is_logged_as_started_and_as_finished ... ok
+test netease_api::tests::a_podcast_lists_its_episodes ... ok
+test netease_api::tests::cloud_upload_url_and_helpers_format_correctly ... ok
+test netease_api::tests::compact_play_count_and_inbox_parsers ... ok
+test netease_api::tests::extract_liked_playlist_prefers_owned_special_type_5 ... ok
+test netease_api::tests::fetch_heartbeat_rejects_empty_cookie_immediately ... ok
+test netease_api::tests::group_artist_release_sections_classifies_albums_singles_live_and_similar ... ok
+test netease_api::tests::higher_quality_levels_and_vip_vs_copyright_error_messaging ... ok
+test netease_api::tests::japanese_keeps_its_pronunciation_beside_the_translation ... ok
+test netease_api::tests::liked_music_playlist_detection_matches_special_type_and_titles ... ok
+test netease_api::tests::ne_encode_type_matches_quality_tier_and_full_fallback_chain ... ok
+test netease_api::tests::parse_daily_songs_joins_inline_and_recommend_reasons ... ok
+test netease_api::tests::parse_heartbeat_response_handles_login_required_and_error_codes ... ok
+test netease_api::tests::parse_heartbeat_response_handles_song_info_direct_and_dedup ... ok
+test netease_api::tests::parse_netease_lyrics_falls_through_credit_only_aux_to_tlyric_and_romalrc ... ok
+test netease_api::tests::parse_netease_lyrics_handles_yrc_ytlrc_romalrc_credits_and_pure_music ... ok
+test netease_api::tests::parse_netease_search_candidates_handles_eapi_cloudsearch_and_legacy_shapes ... ok
+test netease_api::tests::parse_recent_songs_containers_and_play_record_week_alltime ... ok
+test netease_api::tests::parse_song_stream_candidate_extracts_loudness_ttl_trial_and_labels ... ok
+test netease_api::tests::parse_song_stream_candidate_strips_cookie_upgrades_https_and_rejects_untrusted_hosts ... ok
+test netease_api::tests::parse_toplist_cards_and_liked_id_helpers ... ok
+test netease_api::tests::parse_user_playlists_categorized_splits_liked_created_subscribed ... ok
+test netease_api::tests::personal_fm_batch_dedup_excludes_both_prefixed_and_raw_ids ... ok
+test netease_api::tests::pick_preferred_stream_prefers_full_over_trial_and_higher_bitrate ... ok
+test netease_api::tests::playlist_detail_joins_top_level_privileges_and_seed_skips_no_copyright ... ok
+test netease_api::tests::privilege_no_trial_and_expired_vip_classification ... ok
+test netease_api::tests::saved_albums_follow_every_page_and_report_an_expired_login ... ok
+test netease_api::tests::stream_denial_and_timeout_budget_short_circuit_correctly ... ok
+test netease_api::tests::unmatched_cloud_disk_songs_show_the_tags_of_the_uploaded_file ... ok
+test netease_api::tests::validate_iso_date_strip_ne_id_and_reject_invalid_container_ids ... ok
+
+test result: ok. 49 passed; 0 failed; 0 ignored; 0 measured; 1595 filtered out; finished in 8.10s
+
+===== inbox
+    Finished `test` profile [unoptimized] target(s) in 0.30s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 4 tests
+test app_ui::netease_inbox::tests::a_message_only_goes_to_the_person_it_was_typed_for ... ok
+test app_ui::netease_inbox::tests::an_answer_belongs_to_its_tab_and_account ... ok
+test app_ui::tests::netease_ui::netease_sidebar_split_inbox_and_non_glass_listen_together_proofs ... ok
+test netease_api::tests::compact_play_count_and_inbox_parsers ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 1640 filtered out; finished in 1.90s
+
+===== i18n
+    Finished `test` profile [unoptimized] target(s) in 0.26s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 28 tests
+test i18n::tests::am_upload_virtual_playlist_and_sync_strings_translate_in_all_five_locales ... ok
+test i18n::tests::artist_release_categories_and_tabs_translate_in_all_five_locales ... ok
+test i18n::tests::audit_ui_docs_five_locale_translations ... ok
+test i18n::tests::bilibili_page_strings_translate_in_all_five_locales ... ok
+test i18n::tests::community_feedback_wave_five_locale_translations ... ok
+test i18n::tests::compat_and_mismatch_ui_strings_translate_in_all_five_locales ... ok
+test i18n::tests::desktop_lyrics_strings_translate_in_all_five_locales ... ok
+test i18n::tests::freeze_guard_idle_timeout_and_diag_banners_translate_in_all_five_locales ... ok
+test i18n::tests::local_nas_bilibili_and_sleep_timer_translate_in_all_five_locales ... ok
+test i18n::tests::lyrics_cover_clarity_strings_translate_in_all_five_locales ... ok
+test i18n::tests::manual_playlist_refresh_strings_translate_in_all_five_locales ... ok
+test i18n::tests::multi_artist_picker_and_submenu_strings_translate_in_all_five_locales ... ok
+test i18n::tests::native_player_device_and_ogg_errors_translate_in_all_five_locales ... ok
+test i18n::tests::phase2b_multiplatform_ui_strings_translate_in_all_five_locales ... ok
+test i18n::tests::settings_plan_e_strings_translate_in_all_five_locales ... ok
+test i18n::tests::settings_ux_redesign_strings_translate_in_all_five_locales ... ok
+test i18n::tests::spotify_and_experimental_upload_strings_translate_in_all_five_locales ... ok
+test i18n::tests::tray_output_popover_heartbeat_and_fm_translate_in_all_five_locales ... ok
+test i18n::tests::visual_render_tier_strings_translate_in_all_five_locales ... ok
+test i18n::tests::wave2_v030_ui_strings_five_locale_translations ... ok
+test i18n::tests::web_am_zero_render_strings_translate_in_all_five_locales ... ok
+test i18n_extra::tests::counts_of_one_are_singular_in_english ... ok
+test i18n_extra::tests::everyday_words_are_translated_only_as_labels ... ok
+test i18n_extra::tests::templates_keep_names_and_translate_nested_texts ... ok
+test i18n_extra::tests::whole_text_rows_win_over_label_templates ... ok
+test i18n_literal_audit::every_chinese_ui_literal_has_a_translation ... FAILED
+test i18n_literal_audit::extra_rows_are_complete_and_keep_every_placeholder ... ok
+test sync_guard::tests::canonical_poison_recovered_banner_matches_i18n_all_locales ... ok
+
+failures:
+
+---- i18n_literal_audit::every_chinese_ui_literal_has_a_translation stdout ----
+UI literals: 3861, not translated: 5, allowed: 65
+
+thread 'i18n_literal_audit::every_chinese_ui_literal_has_a_translation' (3424) panicked at src\i18n_literal_audit.rs:368:5:
+add these to src/i18n_extra.rs, or to ALLOWED with a reason:
+custom_sources/downloader.rs:688  下载失败：服务器返回的不是音频
+custom_sources/js_runtime.rs:36  网络请求失败
+custom_sources/js_runtime.rs:533  调用已取消
+custom_sources/js_runtime.rs:1269  脚本线程错误: {e}
+custom_sources/mod.rs:271  读取自定义音源注册表失败: {e}
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    i18n_literal_audit::every_chinese_ui_literal_has_a_translation
+
+test result: FAILED. 27 passed; 1 failed; 0 ignored; 0 measured; 1616 filtered out; finished in 0.97s
+
+error: test failed, to rerun pass `--lib`
+===== am_api
+    Finished `test` profile [unoptimized] target(s) in 0.24s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 25 tests
+test am_api::tests::a_burst_of_401s_downloads_the_web_player_token_once ... ok
+test am_api::tests::apple_music_home_shelves_omit_redundant_english_subtitles_and_preserve_item_metadata ... ok
+test am_api::tests::art_write_semaphore_caps_concurrent_writes_at_four ... ok
+test am_api::tests::artist_release_views_and_path_builders_match_amp_contract ... ok
+test am_api::tests::artist_resolve_query_chain_preserves_exact_names_without_blind_truncation ... ok
+test am_api::tests::artwork_canonical_stem_ref_normalizes_netease_param_without_collapsing_signed_queries ... ok
+test am_api::tests::artwork_helpers_normalize_hdslb_dedup_auth_and_read_local_file ... ok
+test am_api::tests::authoritative_id_gate_never_falls_back_to_fuzzy_search_after_confirmed_no_motion ... ok
+test am_api::tests::bounded_uri_launch_thread_enforces_timeout ... ok
+test am_api::tests::catalog_artist_fast_views_path_uses_compact_initial_limits ... ok
+test am_api::tests::catalog_requests_follow_the_ui_language ... ok
+test am_api::tests::error_pages_are_not_cached_as_artwork ... ok
+test am_api::tests::extract_artist_avatar_url_follows_three_step_cascade_and_library_catalog ... ok
+test am_api::tests::format_artist_artwork_template_and_fill_artwork_template_preserve_crop_tokens ... ok
+test am_api::tests::match_library_song_in_snapshot_enforces_edition_parity_duration_and_excludes ... ok
+test am_api::tests::motion_album_candidate_matches_enforces_edition_equality_and_bidirectional_parity ... ok
+test am_api::tests::names_for_a_chinese_service_are_found_by_song_id ... ok
+test am_api::tests::parse_motion_video_lookup_distinguishes_found_confirmed_none_and_not_found ... ok
+test am_api::tests::parse_serialized_server_data_shelves_preserves_sr_crop_and_title_links ... ok
+test am_api::tests::playlist_appends_are_resent_only_when_that_cannot_duplicate_tracks ... ok
+test am_api::tests::resolve_album_candidate_preserves_editions_without_blind_first_fallback ... ok
+test am_api::tests::select_best_resolved_artist_candidate_prefers_exact_match_over_tribute_or_cover ... ok
+test am_api::tests::test_local_art_cache_isolated_from_http_lru_with_legacy_fallback_and_snapshot ... ok
+test am_api::tests::upscale_apple_artwork_url_for_lyrics_rewrites_mzstatic_and_preserves_other_urls ... ok
+test am_api::tests::utf8_prefix_checks_and_file_artwork_path_preserve_hash_without_panicking ... ok
+
+test result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 1619 filtered out; finished in 0.13s
+
+===== updater
+    Finished `test` profile [unoptimized] target(s) in 0.24s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 16 tests
+test updater::tests::a_broken_download_goes_on_where_it_stopped ... ok
+test updater::tests::a_file_that_never_fits_its_checksum_ends_the_download ... ok
+test updater::tests::a_part_of_another_file_is_downloaded_again ... ok
+test updater::tests::embedded_changelog_summary_v0214_covers_key_features ... ok
+test updater::tests::embedded_changelog_summary_v0215_covers_key_features ... ok
+test updater::tests::embedded_changelog_summary_v0216_covers_key_features ... ok
+test updater::tests::embedded_changelog_summary_v0217_covers_key_features ... ok
+test updater::tests::embedded_changelog_summary_v030_covers_key_features ... ok
+test updater::tests::embedded_changelog_summary_v031_covers_key_features ... ok
+test updater::tests::embedded_changelog_summary_v040_covers_key_features ... ok
+test updater::tests::embedded_changelog_summary_v041_covers_key_features ... ok
+test updater::tests::format_display_version_handles_release_and_dev_timestamp ... ok
+test updater::tests::parse_structured_changelog_categorizes_and_extracts_contributors ... ok
+test updater::tests::prerelease_channel_parses_and_ranks_rolling_dev_and_semver ... ok
+test updater::tests::update_channel_serde_and_file_reader_default_to_stable ... ok
+test updater::tests::without_a_checksum_nothing_is_continued ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 1628 filtered out; finished in 3.83s
+
+===== a_room_that
+    Finished `test` profile [unoptimized] target(s) in 0.24s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 1 test
+test app_ui::tests::a_room_that_has_not_heard_our_command_does_not_take_it_back ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1643 filtered out; finished in 1.38s
+
+===== a_like_that
+    Finished `test` profile [unoptimized] target(s) in 0.29s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 1 test
+test app_ui::tests::a_like_that_was_not_saved_is_taken_back ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1643 filtered out; finished in 1.42s
+
+===== library
+    Finished `test` profile [unoptimized] target(s) in 0.25s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 43 tests
+test am_agent::tests::live_amp_library_agent_compat_ipc_verification ... ignored, Live AMPLibraryAgent IPC verification; set AM_LIGHT_LIVE_DATA=1 and run this test alone with --ignored --nocapture
+test am_agent::tests::live_play_uploaded_cloud_library_track_verify ... ignored, Live SILENT AMPLibraryAgent libraryParams playback verification; set AM_LIGHT_LIVE_DATA=1 and run this test alone with --ignored --nocapture
+test am_agent::tests::live_resolve_uploaded_cloud_library_item_id ... ignored, Live read-only AMPLibraryAgent eFindLibraryItems IPC verification; set AM_LIGHT_LIVE_DATA=1 and run this test alone with --ignored --nocapture
+test am_agent::tests::mixed_queue_run_planner_splits_catalog_and_library_runs_cleanly ... ok
+test am_agent::tests::parse_db_item_identifier_40b_and_format_library_item_id ... ok
+test am_api::tests::extract_artist_avatar_url_follows_three_step_cascade_and_library_catalog ... ok
+test am_api::tests::match_library_song_in_snapshot_enforces_edition_parity_duration_and_excludes ... ok
+test amp_compat::tests::real_local_amp_library_agent_pe_extraction_if_installed ... ok
+test app_ui::detail_tests::apple_music_album_facts_come_from_the_catalog_when_the_library_lacks_them ... ok
+test app_ui::input_tests::the_cover_of_the_current_library_song_pauses_it ... ok
+test app_ui::queue_tests::opened_file_outside_the_library_can_be_resumed_after_a_restart_and_a_scan ... ok
+test app_ui::tests::background_work::a_library_sync_only_animates_the_pages_with_its_button ... ok
+test app_ui::tests::external_smtc_sidebar_and_library_never_fall_through_to_apple_music ... ok
+test app_ui::tests::large_library::a_list_in_use_elsewhere_still_gets_its_covers ... ok
+test app_ui::tests::large_library::found_covers_reach_every_kept_list_without_working_it_out_again ... ok
+test app_ui::tests::large_library::songs_on_screen_get_their_covers_looked_up_before_those_scrolled_away ... ok
+test app_ui::tests::large_library::typing_in_the_filter_keeps_the_sorted_library ... ok
+test app_ui::tests::library_artists_path_includes_catalog_and_extracts_catalog_avatar ... ok
+test app_ui::tests::local_library::a_locked_playlist_file_is_read_again_before_it_is_replaced ... ok
+test app_ui::tests::local_library::a_restored_list_that_did_not_start_can_be_started_again ... ok
+test app_ui::tests::local_library::a_scan_lets_failed_local_covers_load_again ... ok
+test app_ui::tests::local_library::a_song_that_fails_after_pause_does_not_start_the_next_one ... ok
+test app_ui::tests::local_library::cache_rows_that_name_kept_data_translate_in_all_languages ... ok
+test app_ui::tests::local_library::downloads_page_buttons_fit_their_labels_in_every_language ... ok
+test app_ui::tests::local_library::every_local_playlist_is_reachable_from_the_more_menu ... ok
+test app_ui::tests::local_library::every_playlist_is_reachable_from_the_batch_menu ... ok
+test app_ui::tests::local_library::file_changes_during_a_scan_queue_exactly_one_more_scan ... ok
+test app_ui::tests::local_library::imported_lyrics_reach_only_the_song_they_were_chosen_for ... ok
+test app_ui::tests::local_library::local_playlist_dialogs_draw_and_block_the_page_below ... ok
+test app_ui::tests::local_library::local_playlist_messages_translate_in_all_languages ... ok
+test app_ui::tests::local_library::local_playlists_are_created_edited_and_kept_after_restart ... ok
+test app_ui::tests::local_library::lyrics_offset_comes_back_with_its_song ... ok
+test app_ui::tests::local_library::names_inside_a_letter_follow_pinyin_order ... ok
+test app_ui::tests::local_library::playlist_file_holds_no_server_login ... ok
+test app_ui::tests::local_library::removed_local_songs_stay_removed_after_a_scan_until_restored ... ok
+test app_ui::tests::local_library::searching_a_sorted_library_gives_the_same_list_as_sorting_the_matches ... ok
+test app_ui::tests::local_library::sorting_a_large_library_stays_fast ... ok
+test app_ui::tests::local_library::switching_the_lyrics_source_keeps_imported_lyrics ... ok
+test app_ui::tests::local_library::the_link_field_of_a_page_that_was_left_takes_no_clicks ... ok
+test app_ui::tests::remove_from_playlist_and_library_and_bili_qr_proof ... ok
+test app_ui::tests::stale_async_sidebar_and_library_cards_rejected_after_switch_and_logout ... ok
+test lyrics::tests::fetch_lyrics_local_track_pipeline_sidecar_then_library_then_embedded ... ok
+test lyrics::tests::lyrics_library_index_matching_priority_persistence_and_cache_invalidation ... ok
+
+test result: ok. 40 passed; 0 failed; 3 ignored; 0 measured; 1601 filtered out; finished in 7.34s
+

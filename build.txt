@@ -1,0 +1,4 @@
+    Updating crates.io index
+   Compiling am-light v0.5.1 (D:\a\AM-Light\AM-Light)
+    Finished `test` profile [unoptimized] target(s) in 2m 21s
+  Executable unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
