@@ -248,6 +248,7 @@ fn plain_name(action: &UiAction) -> Option<&'static str> {
         UiAction::Comments(CommentsModalAction::Refresh) => "刷新",
         UiAction::LocalBatchToggleSelectAll => "全选",
         UiAction::SetThemeColor(_, None) => "默认",
+        UiAction::NetEaseInboxFocusComposer => "输入私信内容，Enter 发送",
         UiAction::FocusBiliDanmakuInput => "点我发弹幕",
         UiAction::Navigate(PageRoute::Settings) | UiAction::OpenSettingsToDiagnostics => "设置",
         UiAction::PlayContainer { shuffle: true, .. }
@@ -502,9 +503,15 @@ impl AppUi {
             }
         };
         match field {
+            Some(action @ UiAction::FocusSearch) => Some((action_key(&action), self.search_box_rect)),
             Some(action) => Some((action_key(&action), RectF::default())),
             None => self.ring_target(scope),
         }
+    }
+
+    fn is_search_field(&self, rect: RectF) -> bool {
+        let field = self.search_box_rect;
+        rect.contains(field.center_x(), field.center_y()) && rect.w <= field.w + 1.0
     }
 
     fn is_menu(&self, scope: &FocusScope) -> bool {
@@ -872,6 +879,9 @@ impl AppUi {
             node.name = label(name);
         } else if let Some((name, _)) = tip.filter(|_| matches!(action, UiAction::ToggleLyricsOverlay)) {
             (node.name, node.help) = (format!("{}: {drawn}", label("正在播放")), label(name));
+        } else if let UiAction::RunSearchQuery(text) = action {
+            // Drawn in pieces, with what was typed in another colour.
+            node.name = text.clone();
         } else if !drawn.is_empty() {
             node.name = drawn;
         } else if let UiAction::OpenContainerFromCard { title_hint, .. } = action {
@@ -935,6 +945,8 @@ impl AppUi {
         let tab = |on: bool| (Role::Tab, Some(on));
         let submenu = |open: fn(&ContextMenuState) -> bool| self.context_menu.as_ref().map(open);
         match action {
+            // The row of the sidebar has the same action, but only leads to the field.
+            UiAction::FocusSearch if !self.is_search_field(rect) => {}
             a if is_text_field(a) => node.role = Role::Edit,
             UiAction::ScrubMiniPlayerSeek(_) => {
                 let (at, end) = (self.current_playhead_sec(), self.smtc.duration_sec.max(0.0));
