@@ -65,7 +65,7 @@ impl AppUi {
         }
         if self.ne_inbox.open {
             if self.ne_inbox.modal_rect.contains(self.mouse_pos.0, self.mouse_pos.1) {
-                self.ne_inbox.scroll_by(px);
+                self.glide_wheel(GlideList::NetEaseInbox, px);
             }
             return;
         }
@@ -1665,6 +1665,14 @@ impl AppUi {
             && self.press_text_field(TextFieldId::PlaylistName, x, y)
         {
             self.active_drag = Some(ActiveDrag::FieldTextSelect);
+            return true;
+        }
+        if self.ne_inbox.open || self.ne_inbox.create_playlist_open {
+            if let Some(id) = self.focused_text_field() {
+                if self.press_text_field(id, x, y) {
+                    self.active_drag = Some(ActiveDrag::FieldTextSelect);
+                }
+            }
             return true;
         }
         if self.center_prompt_open()

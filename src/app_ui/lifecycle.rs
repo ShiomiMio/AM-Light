@@ -4356,6 +4356,16 @@ impl AppUi {
             true,
             rm,
         ) || Self::overlay_spring_is_animating(
+            &self.ne_inbox.open_spring,
+            self.ne_inbox.open,
+            true,
+            rm,
+        ) || Self::overlay_spring_is_animating(
+            &self.ne_inbox.create_spring,
+            self.ne_inbox.create_playlist_open,
+            true,
+            rm,
+        ) || Self::overlay_spring_is_animating(
             &self.transfer_modal_open_spring,
             self.transfer_modal.is_some(),
             self.closing_transfer_modal.is_some(),
@@ -4447,6 +4457,8 @@ impl AppUi {
             || self.local_folder_modal.is_some()
             || self.comments_modal.open
             || self.listen_together.modal_open
+            || self.ne_inbox.open
+            || self.ne_inbox.create_playlist_open
             || self.update_modal.is_some()
             || self.whats_new_modal.is_some()
             || self.show_more_popover
@@ -4501,6 +4513,7 @@ impl AppUi {
             || self.closing_transfer_modal.is_some()
             || self.listen_together.modal_open
             || self.lt_modal_open_spring.value > 0.012
+            || self.ne_inbox.is_visible()
             || self.comments_modal.open
             || self.comments_modal.open_t > 0.0
             || self.update_modal.is_some()
@@ -5482,6 +5495,7 @@ impl AppUi {
             || self.detail_refresh_anim.is_active()
             || self.sidebar_refresh_anim.is_active()
             || (!self.settings.reduce_motion && self.is_showing_loading_skeleton())
+            || self.ne_inbox.shows_spinner()
         {
             return true;
         }

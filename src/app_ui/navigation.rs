@@ -3377,6 +3377,8 @@ impl AppUi {
         // Whatever covers the page closes first, just as it does for Esc.
         if self.local_folder_modal.is_some()
             || self.comments_modal.open
+            || self.ne_inbox.open
+            || self.ne_inbox.create_playlist_open
             || (self.show_settings_overlay && !self.settings_window_view)
             || self.bili_video_stage.open
             || (!self.show_lyrics_overlay

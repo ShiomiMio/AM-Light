@@ -411,6 +411,10 @@ impl AppUi {
             UiAction::SetThemeMode(AppThemeMode::Light) => ("切换到浅色外观", ""),
             UiAction::SetThemeMode(AppThemeMode::Dark) => ("切换到深色外观", ""),
             UiAction::SetThemeMode(AppThemeMode::System) => ("跟随系统外观", ""),
+            UiAction::OpenNetEaseInbox => ("私信", ""),
+            UiAction::OpenNetEaseCreatePlaylist => ("新建网易云歌单", ""),
+            UiAction::NetEaseInboxMarkAllRead => ("一键全读", ""),
+            UiAction::NetEaseInboxBackToList => ("返回", "Esc"),
             // Pages
             UiAction::RefreshCurrentDetail | UiAction::RefreshCurrentView => ("刷新", "F5"),
             UiAction::RescanLocalMedia => ("重新扫描", ""),

@@ -221,6 +221,7 @@ pub(in crate::app_ui) enum GlideList {
     ContextMenu,
     ContextSubmenu,
     MoreSubmenu,
+    NetEaseInbox,
 }
 
 /// Wheel travel still to be made in a [`GlideList`].
@@ -460,6 +461,10 @@ impl AppUi {
                 &mut self.more_popover_submenu_scroll_y,
                 self.more_popover_submenu_max_scroll_y,
             )),
+            GlideList::NetEaseInbox => self
+                .ne_inbox
+                .open
+                .then_some((&mut self.ne_inbox.scroll_y, self.ne_inbox.max_scroll_y)),
         }
     }
 

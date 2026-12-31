@@ -10,7 +10,7 @@ const COVER_RADIUS: f32 = 12.0;
 const ON_COVER: Color = Color::rgb(255, 255, 255);
 
 /// What all shelves of one page share.
-struct ShelfPage {
+pub(in crate::app_ui) struct ShelfPage {
     x0: f32,
     w: f32,
     area: RectF,
@@ -421,7 +421,7 @@ impl AppUi {
     }
 
     /// `Some(playing)` when the card stands for what the player has loaded.
-    fn shelf_card_current(&self, card: &ShelfCard) -> Option<bool> {
+    pub(in crate::app_ui) fn shelf_card_current(&self, card: &ShelfCard) -> Option<bool> {
         if let Some(tr) = card.track {
             return self.current_track_state(tr);
         }
@@ -472,7 +472,7 @@ impl AppUi {
 
     /// Play button of a card. The current item shows its spectrum there until it is hovered, then
     /// pause or resume.
-    fn draw_card_play_button(
+    pub(in crate::app_ui) fn draw_card_play_button(
         &mut self,
         r: &mut D2DRenderer,
         rect: RectF,
@@ -490,7 +490,7 @@ impl AppUi {
 
     /// Clicks on a card: the whole card, then its play and menu buttons on top.
     #[allow(clippy::too_many_arguments)]
-    fn push_card_hits(
+    pub(in crate::app_ui) fn push_card_hits(
         &mut self,
         page: &ShelfPage,
         card: &ShelfCard,
@@ -899,7 +899,7 @@ impl AppUi {
     }
 
     /// "•••" at the right end of a song row while the pointer is on it.
-    fn draw_row_menu_button<'t>(
+    pub(in crate::app_ui) fn draw_row_menu_button<'t>(
         &mut self,
         r: &mut D2DRenderer,
         clip: RectF,
@@ -930,7 +930,7 @@ impl AppUi {
     }
 
     /// Small cover of a song row with its play, pause or spectrum overlay.
-    fn draw_row_cover(
+    pub(in crate::app_ui) fn draw_row_cover(
         &mut self,
         r: &mut D2DRenderer,
         url: &str,
@@ -1170,7 +1170,7 @@ impl AppUi {
         }
     }
 
-    fn shelf_page(&self, r: &D2DRenderer, x0: f32, w: f32, allow_motion: bool, discover: bool) -> ShelfPage {
+    pub(in crate::app_ui) fn shelf_page(&self, r: &D2DRenderer, x0: f32, w: f32, allow_motion: bool, discover: bool) -> ShelfPage {
         ShelfPage {
             x0,
             w,
@@ -2470,7 +2470,12 @@ impl AppUi {
         w: f32,
         heading: &str,
     ) -> f32 {
-        let mut y = Self::draw_shelf_page_heading(r, x0, y, w, heading);
+        // The NetEase pages have no large title, so their placeholders start where they do.
+        let mut y = if self.settings.playback_backend == PlaybackBackend::NetEase {
+            y
+        } else {
+            Self::draw_shelf_page_heading(r, x0, y, w, heading)
+        };
 
         if self.home_albums.is_empty() && self.home_playlists.is_empty() {
             if self.is_showing_loading_skeleton() || self.local_scanning {
@@ -2482,7 +2487,7 @@ impl AppUi {
             if self.settings.playback_backend == PlaybackBackend::Spotify {
                 return self.draw_spotify_empty_prompt(r, x0, y, w);
             }
-            return self.draw_load_failed_notice(r, x0, y, w);
+            return self.draw_load_failed_notice(r, x0, y, w, UiAction::RefreshCurrentView);
         }
 
         let revealing = self.begin_page_reveal(r, y);
@@ -2587,7 +2592,14 @@ impl AppUi {
     }
 
     /// An online page that stays empty after loading: most often there is no connection.
-    fn draw_load_failed_notice(&mut self, r: &mut D2DRenderer, x0: f32, y: f32, w: f32) -> f32 {
+    pub(in crate::app_ui) fn draw_load_failed_notice(
+        &mut self,
+        r: &mut D2DRenderer,
+        x0: f32,
+        y: f32,
+        w: f32,
+        retry: UiAction,
+    ) -> f32 {
         self.draw_shelf_notice(
             r,
             x0,
@@ -2596,7 +2608,7 @@ impl AppUi {
             SfIcon::Refresh,
             "无法载入内容",
             "请检查网络连接，然后重试。",
-            Some(("重试", UiAction::RefreshCurrentView)),
+            Some(("重试", retry)),
         )
     }
 
@@ -2952,7 +2964,7 @@ impl AppUi {
                 }
             }
             if self.route == PageRoute::Radio {
-                return self.draw_load_failed_notice(r, x0, y, w);
+                return self.draw_load_failed_notice(r, x0, y, w, UiAction::RefreshCurrentView);
             }
             return self.draw_shelf_notice(r, x0, y, w, SfIcon::Albums, "暂无内容", "", None);
         }

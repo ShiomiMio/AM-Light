@@ -324,6 +324,7 @@ impl AppUi {
             || self.sidebar_playlists_refreshing
             || (self.route == PageRoute::LocalMusic && self.local_scanning)
             || self.is_showing_loading_skeleton()
+            || self.ne_inbox.shows_spinner()
             || (self.settings.playback_backend == PlaybackBackend::Bilibili
                 && (self.bili_home.feed_loading
                     || self.bili_social.msg_loading
@@ -741,6 +742,18 @@ impl AppUi {
         let _ = Self::step_dialog_spring(
             &mut self.lt_modal_open_spring,
             self.listen_together.modal_open,
+            anim_dt,
+            rm,
+        );
+        let _ = Self::step_dialog_spring(
+            &mut self.ne_inbox.open_spring,
+            self.ne_inbox.open,
+            anim_dt,
+            rm,
+        );
+        let _ = Self::step_dialog_spring(
+            &mut self.ne_inbox.create_spring,
+            self.ne_inbox.create_playlist_open,
             anim_dt,
             rm,
         );
