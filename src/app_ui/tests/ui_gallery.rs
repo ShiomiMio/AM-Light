@@ -654,7 +654,10 @@ const SCENES: &[(&str, SceneFn)] = &[
         s.ui.playback_loading = true;
         s.ui.playback_loading_started = Some(Instant::now());
     }),
-    ("comments_empty", |s| s.comments_with(|p| p.items.clear())),
+    ("comments_empty", |s| s.comments_with(|p| {
+        p.items.clear();
+        (p.hot_total, p.latest_total, p.total_pages, p.has_more) = (Some(0), Some(0), 1, false);
+    })),
     ("comments_error", |s| s.comments_with(|p| {
         p.items.clear();
         p.error = Some("timeout".into());
