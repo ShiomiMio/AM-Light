@@ -3831,6 +3831,8 @@ mod tests {
             display_row.x + display_row.w * 0.5,
             display_row.y + display_row.h * 0.5,
         );
+        // The submenu opens once the pointer rests on its row.
+        std::thread::sleep(std::time::Duration::from_millis(250));
         for _ in 0..2 {
             ui.step_and_render_ex(&mut r, 0.016, false);
         }
