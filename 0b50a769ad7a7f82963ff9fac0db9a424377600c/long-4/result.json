@@ -1,0 +1,218 @@
+{
+ "runner": 4,
+ "size": {
+  "base": 22563328,
+  "new": 22957056
+ },
+ "short": [],
+ "paint": [],
+ "long": [
+  {
+   "rev": "base",
+   "shown": 1138.5409000000095,
+   "s_start": {
+    "private": 123.9296875,
+    "working": 144.26953125,
+    "uss": 102.79296875,
+    "handles": 609,
+    "threads": 36,
+    "gdi": 22,
+    "user": 23,
+    "children": []
+   },
+   "idle1": {
+    "cpu_s": 0.015624905182867046,
+    "gcycles": 0.0623903533945388
+   },
+   "s_80": {
+    "private": 123.72265625,
+    "working": 144.15625,
+    "uss": 102.66015625,
+    "handles": 594,
+    "threads": 30,
+    "gdi": 22,
+    "user": 21,
+    "children": []
+   },
+   "idle5": {
+    "cpu_s": 0.0,
+    "gcycles": 0.048162900289668575
+   },
+   "s_5min": {
+    "private": 121.0625,
+    "working": 23.74609375,
+    "uss": 6.26171875,
+    "handles": 575,
+    "threads": 22,
+    "gdi": 22,
+    "user": 20,
+    "children": []
+   },
+   "iconic": true,
+   "s_min5": {
+    "private": 93.6328125,
+    "working": 28.3515625,
+    "uss": 10.1875,
+    "handles": 574,
+    "threads": 24,
+    "gdi": 22,
+    "user": 20,
+    "children": []
+   },
+   "idlemin": {
+    "cpu_s": 0.015624886719571303,
+    "gcycles": 0.05279135426268166
+   },
+   "s_min65": {
+    "private": 93.73828125,
+    "working": 21.69921875,
+    "uss": 10.0,
+    "handles": 582,
+    "threads": 25,
+    "gdi": 22,
+    "user": 21,
+    "children": []
+   },
+   "s_back": {
+    "private": 118.6796875,
+    "working": 58.84765625,
+    "uss": 39.66796875,
+    "handles": 582,
+    "threads": 25,
+    "gdi": 22,
+    "user": 21,
+    "children": []
+   },
+   "exit": 53.195899999991525
+  },
+  {
+   "rev": "new",
+   "shown": 892.8465999999844,
+   "s_start": {
+    "private": 123.828125,
+    "working": 147.8515625,
+    "uss": 106.171875,
+    "handles": 612,
+    "threads": 38,
+    "gdi": 22,
+    "user": 22,
+    "children": []
+   },
+   "idle1": {
+    "cpu_s": 0.015624915234834842,
+    "gcycles": 0.06814696730270234
+   },
+   "s_80": {
+    "private": 123.57421875,
+    "working": 147.73046875,
+    "uss": 106.0390625,
+    "handles": 592,
+    "threads": 31,
+    "gdi": 22,
+    "user": 20,
+    "children": []
+   },
+   "idle5": {
+    "cpu_s": 0.031249762397639887,
+    "gcycles": 0.050319441404513825
+   },
+   "s_5min": {
+    "private": 120.58203125,
+    "working": 22.97265625,
+    "uss": 7.0,
+    "handles": 573,
+    "threads": 22,
+    "gdi": 22,
+    "user": 19,
+    "children": []
+   },
+   "iconic": true,
+   "s_min5": {
+    "private": 91.55859375,
+    "working": 28.47265625,
+    "uss": 11.55078125,
+    "handles": 572,
+    "threads": 23,
+    "gdi": 22,
+    "user": 19,
+    "children": []
+   },
+   "idlemin": {
+    "cpu_s": 0.0,
+    "gcycles": 0.04755818630826574
+   },
+   "s_min65": {
+    "private": 91.59375,
+    "working": 19.265625,
+    "uss": 11.16796875,
+    "handles": 578,
+    "threads": 24,
+    "gdi": 22,
+    "user": 20,
+    "children": []
+   },
+   "s_back": {
+    "private": 118.390625,
+    "working": 52.1484375,
+    "uss": 36.95703125,
+    "handles": 578,
+    "threads": 25,
+    "gdi": 22,
+    "user": 20,
+    "children": []
+   },
+   "exit": 37.46810000006917
+  }
+ ],
+ "play": [
+  {
+   "rev": "new",
+   "visible": {
+    "cpu_s": 0.0,
+    "gcycles": 0.057208759332246055
+   },
+   "min": {
+    "cpu_s": 0.01562474894934623,
+    "gcycles": 0.055538214639736176
+   },
+   "s": {
+    "private": 100.921875,
+    "working": 134.3203125,
+    "uss": 93.3046875,
+    "handles": 616,
+    "threads": 31,
+    "gdi": 22,
+    "user": 23,
+    "children": []
+   },
+   "exit": 34.00239999996302
+  },
+  {
+   "rev": "base",
+   "visible": {
+    "cpu_s": 0.015624830119034502,
+    "gcycles": 0.03938427479447222
+   },
+   "min": {
+    "cpu_s": 0.0,
+    "gcycles": 0.03574982120808972
+   },
+   "s": {
+    "private": 92.55078125,
+    "working": 121.67578125,
+    "uss": 80.94140625,
+    "handles": 575,
+    "threads": 31,
+    "gdi": 22,
+    "user": 21,
+    "children": []
+   },
+   "exit": 26.456499999994776
+  }
+ ],
+ "cpu": "AMD64 Family 26 Model 2 Stepping 1, AuthenticAMD",
+ "screen": [
+  1024,
+  768
+ ]
+}
