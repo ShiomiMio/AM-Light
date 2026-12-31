@@ -2800,12 +2800,16 @@ impl AppUi {
     /// A line of the lyrics as the page shows it, with its translation below.
     fn lyrics_line_text(&self, line: usize) -> Option<String> {
         let line = self.current_lyrics.as_ref()?.lines.get(line)?;
+        let text = line.text.trim();
+        if text.is_empty() {
+            return None;
+        }
         let translation = line.translation.as_deref().map(str::trim).filter(|t| {
             !t.is_empty() && self.lyrics_view.effective_show_translation()
         });
         Some(match translation {
-            Some(translation) => format!("{}\n{translation}", line.text.trim()),
-            None => line.text.trim().to_string(),
+            Some(translation) => format!("{text}\n{translation}"),
+            None => text.to_string(),
         })
     }
 
