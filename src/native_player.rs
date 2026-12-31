@@ -1450,6 +1450,29 @@ pub fn insert_next_in_queue(track: AgentTrackInput) -> bool {
     inserted
 }
 
+/// Puts `track` behind all the songs that wait in the live queue.
+pub fn append_to_queue(track: AgentTrackInput) -> bool {
+    let (rev, (active, tracks, idx)) = {
+        let Ok(mut g) =
+            PLAYER.lock_timeout(PLAYER_QUICK_LOCK_TIMEOUT, "native_player::append_to_queue")
+        else {
+            return false;
+        };
+        if !g.active || g.queue.is_empty() {
+            return false;
+        }
+        if !g.original_queue.is_empty() {
+            g.original_queue.push(track.clone());
+        }
+        g.queue.push(track);
+        g.queue_order_rev = g.queue_order_rev.wrapping_add(1);
+        (next_queue_rev(), snapshot_queue_locked(&g))
+    };
+    publish_ui_queue(rev, active, tracks, idx);
+    wake_ui();
+    true
+}
+
 /// Makes `q` the live queue starting at `idx`, shuffled around that track when shuffle is on.
 fn install_queue_locked(g: &mut PlayerShared, q: Vec<AgentTrackInput>, idx: usize, gen: u64) {
     if q.is_empty() {
@@ -13424,6 +13447,8 @@ mod tests {
         assert_eq!(current, "b");
         assert!(edit_queue(QueueEdit::ClearUpcoming, None));
         assert_eq!(ids(), ["b"]);
+        assert!(append_to_queue(mk_play_test_track("y")) && append_to_queue(mk_play_test_track("z")));
+        assert_eq!((ids(), get_queue_index()), (vec!["b".into(), "y".into(), "z".into()], 0));
     }
 
     #[test]

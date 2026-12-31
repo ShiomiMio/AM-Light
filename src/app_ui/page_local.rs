@@ -3470,7 +3470,7 @@ impl AppUi {
             r.draw_icon(
                 icon,
                 RectF::new(ir.x + 10.0, ir.center_y() - 7.5, 15.0, 15.0),
-                Theme::text_secondary().lerp(Theme::accent(), hov_t),
+                Theme::text_primary().with_alpha(0.86),
             );
             r.draw_text(
                 lbl,
@@ -3517,7 +3517,7 @@ impl AppUi {
             r.draw_icon(
                 icon,
                 RectF::new(ir.x + 10.0, ir.center_y() - 7.5, 15.0, 15.0),
-                Theme::text_secondary().lerp(Theme::accent(), hov_t),
+                Theme::text_primary().with_alpha(0.86),
             );
             r.draw_text(
                 lbl,
@@ -3661,7 +3661,7 @@ impl AppUi {
             r.draw_icon(
                 icon,
                 RectF::new(ir.x + 10.0, ir.center_y() - 7.0, 14.0, 14.0),
-                Theme::text_secondary().lerp(Theme::accent(), hov_t),
+                Theme::text_primary().with_alpha(0.86),
             );
             r.draw_text(
                 &label,

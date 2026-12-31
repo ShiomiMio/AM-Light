@@ -175,6 +175,15 @@ const SCENES: &[(&str, SceneFn)] = &[
         s.frames(3);
         s.act(UiAction::ToggleQueuePopover);
     }),
+    ("queue_menu", |s| {
+        s.home();
+        s.queue();
+        s.frames(3);
+        s.act(UiAction::ToggleQueuePopover);
+        s.settle();
+        let row = s.find(|a| matches!(a, UiAction::JumpQueueIndex(4)));
+        s.ui.on_right_click(row.x + 90.0, row.center_y());
+    }),
     ("queue_empty", |s| {
         s.home();
         s.frames(3);
@@ -187,10 +196,10 @@ const SCENES: &[(&str, SceneFn)] = &[
         s.at(icon.center_x(), icon.center_y());
     }),
     ("output_devices", |s| {
-        s.home();
-        s.frames(3);
-        s.act(UiAction::ToggleOutputDevicePopover);
+        s.settings(SettingsSectionId::Audio);
         s.ui.devices = devices();
+        s.settle();
+        s.act(UiAction::ToggleOutputDevicePopover);
     }),
     ("more", |s| {
         s.home();
@@ -214,6 +223,18 @@ const SCENES: &[(&str, SceneFn)] = &[
         s.click(|a| matches!(a, UiAction::OpenDetailContextMenu { .. }));
         s.frames(3);
         s.act(UiAction::ToggleContextSortSubmenu);
+    }),
+    ("context_menu_album", |s| {
+        s.home();
+        s.frames(3);
+        let anchor = RectF::new(s.w * 0.5, s.h * 0.4, 1.0, 1.0);
+        let card = MediaCardItem {
+            id: "1".into(),
+            kind: "albums".into(),
+            title: "Aurora Highway".into(),
+            ..Default::default()
+        };
+        s.act(UiAction::OpenPlaylistCardContextMenu { card, anchor });
     }),
     ("lyrics_menu", |s| s.lyrics_menu(ContextMenuTarget::NowPlaying)),
     ("lyrics_menu_bright", |s| {
@@ -1316,6 +1337,11 @@ fn ui_gallery() {
             s.r.write_bgra_to_png(sw, sh, &px, &path).expect("save png");
         } else {
             s.r.save_backbuffer_to_png(&path).expect("save png");
+        }
+        if env("TIPS") == "1" {
+            for line in s.ui.buttons_without_tip() {
+                println!("[tips] {name} {line}");
+            }
         }
         let moving = if paused && s.ui.needs_continuous_animation() { "  still asks for frames" } else { "" };
         println!("[gallery] {name}{moving}");
