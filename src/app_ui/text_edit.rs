@@ -293,6 +293,47 @@ impl History {
     }
 }
 
+/// Blinking of the caret in the main window. It shows steadily after every change, and stops
+/// blinking when nobody types for a while, so an open field does not keep the app awake.
+#[derive(Clone, Debug, Default)]
+pub(in crate::app_ui) struct CaretBlink {
+    /// Where the caret is, and since when.
+    at: Option<(u64, Instant)>,
+    pub hidden: bool,
+    next: Option<Instant>,
+}
+
+impl CaretBlink {
+    const TIMES: u32 = 10;
+
+    /// `every` is how long it shows and how long it stays away; `None` keeps it steady.
+    fn tick(&mut self, place: Option<u64>, now: Instant, every: Option<std::time::Duration>) {
+        let (Some(place), Some(every)) = (place, every) else {
+            *self = Self::default();
+            return;
+        };
+        let since = match self.at {
+            Some((same, since)) if same == place => since,
+            _ => self.at.insert((place, now)).1,
+        };
+        let halves = (now.saturating_duration_since(since).as_millis() / every.as_millis().max(1)) as u32;
+        self.hidden = halves < Self::TIMES && halves % 2 == 1;
+        self.next = (halves < Self::TIMES).then(|| since + every * (halves + 1));
+    }
+
+    pub fn wake_ms(&self) -> Option<u32> {
+        let left = self.next?.saturating_duration_since(Instant::now());
+        Some(left.as_millis() as u32 + 1)
+    }
+}
+
+/// Blink time set in Windows. Tests look at pictures, which must not depend on the clock.
+fn caret_blink_time() -> Option<std::time::Duration> {
+    let ms = unsafe { windows::Win32::UI::WindowsAndMessaging::GetCaretBlinkTime() };
+    (!cfg!(test) && ms != 0 && ms != u32::MAX)
+        .then(|| std::time::Duration::from_millis(u64::from(ms.max(200))))
+}
+
 /// Text that an input method is still working on.
 #[derive(Clone, Debug, Default, Hash)]
 struct Composing {
@@ -584,6 +625,8 @@ pub(in crate::app_ui) struct FieldEdit {
     pending_click: Option<(f32, f32)>,
     pointer: PointerSelect,
     history: History,
+    /// The caret is blinking and out of sight just now.
+    pub caret_hidden: bool,
 }
 
 impl FieldEdit {
@@ -796,7 +839,9 @@ impl FieldEdit {
             );
         }
         let caret_x = (rect.x + caret - self.scroll_x).clamp(rect.x, (rect.right() - 1.6).max(rect.x));
-        r.fill_rounded_rect(RectF::new(caret_x, line_y, 1.6, line_h), 0.8, style.accent);
+        if !self.caret_hidden {
+            r.fill_rounded_rect(RectF::new(caret_x, line_y, 1.6, line_h), 0.8, style.accent);
+        }
         r.pop_clip();
         self.caret_pos = Some((caret_x, line_y + line_h + 2.0));
     }
@@ -806,6 +851,7 @@ impl FieldEdit {
         use std::hash::Hash;
         self.cursor.hash(h);
         self.anchor.hash(h);
+        self.caret_hidden.hash(h);
         hash_composing(h);
         self.pending_click.is_some().hash(h);
     }
@@ -816,6 +862,27 @@ impl FieldEdit {
 }
 
 impl AppUi {
+    /// Once per frame, before anything asks whether the picture has changed.
+    pub(in crate::app_ui) fn tick_caret(&mut self) {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        let place = if self.search_focused {
+            (self.search_query.as_str(), self.search_cursor, self.search_sel_anchor).hash(&mut h);
+            Some(())
+        } else {
+            self.focused_text_field().map(|id| {
+                std::mem::discriminant(&id).hash(&mut h);
+                (self.field_edit.cursor, self.field_edit.anchor).hash(&mut h);
+                self.field_edit.char_xs_text.hash(&mut h);
+            })
+        };
+        hash_composing(&mut h);
+        let place = place.filter(|()| self.is_window_focused).map(|()| h.finish());
+        let every = caret_blink_time().filter(|_| !self.settings.reduce_motion);
+        self.caret_blink.tick(place, Instant::now(), every);
+        self.field_edit.caret_hidden = self.caret_blink.hidden;
+    }
+
     /// The text field that keyboard input goes to, apart from the main search box.
     pub(in crate::app_ui) fn focused_text_field(&self) -> Option<TextFieldId> {
         if let Some(dialog) = &self.local_playlist_dialog {
@@ -994,6 +1061,24 @@ impl AppUi {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_caret_blinks_while_typing_goes_on_and_then_rests() {
+        let every = std::time::Duration::from_millis(500);
+        let t0 = Instant::now();
+        let at = |ms: u64| t0 + std::time::Duration::from_millis(ms);
+        let mut c = CaretBlink::default();
+        c.tick(Some(1), t0, Some(every));
+        assert!(!c.hidden && c.next == Some(at(500)));
+        c.tick(Some(1), at(510), Some(every));
+        assert!(c.hidden && c.next == Some(at(1000)));
+        c.tick(Some(2), at(520), Some(every));
+        assert!(!c.hidden, "typing brings it back at once");
+        c.tick(Some(2), at(5_600), Some(every));
+        assert!(!c.hidden && c.next.is_none(), "it no longer wakes the app");
+        c.tick(Some(2), at(600), None);
+        assert!(!c.hidden && c.next.is_none());
+    }
 
     #[test]
     fn words_end_where_the_script_changes() {

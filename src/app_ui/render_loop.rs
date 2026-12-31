@@ -1210,6 +1210,7 @@ impl AppUi {
             );
         }
         self.shelves.step(dt, anim_dt, self.settings.reduce_motion);
+        self.tick_caret();
         self.step_popover_and_modal_scrolls(dt);
         self.detail_ui.step(anim_dt, self.settings.reduce_motion);
         self.step_local_ui_animations(anim_dt);

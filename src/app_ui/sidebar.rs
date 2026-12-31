@@ -2540,11 +2540,13 @@ impl AppUi {
             let caret_x = (text_vp.x + caret_rel_x - self.search_scroll_x)
                 .clamp(text_vp.x, text_vp.right() - 1.6);
             self.search_caret_screen_x = caret_x;
-            r.fill_rounded_rect(
-                RectF::new(caret_x, caret_y, 1.6, caret_h),
-                0.8,
-                Theme::accent(),
-            );
+            if !self.caret_blink.hidden {
+                r.fill_rounded_rect(
+                    RectF::new(caret_x, caret_y, 1.6, caret_h),
+                    0.8,
+                    Theme::accent(),
+                );
+            }
         }
         r.pop_clip();
 
