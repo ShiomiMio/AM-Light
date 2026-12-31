@@ -2624,7 +2624,10 @@ fn phase2b_history_store_settings_actions_and_home_cards_isolation() {
     assert_eq!(merged[0].track.id, "ne:666");
     assert_eq!(merged[1].track.id, "ne:555");
 
-    ui.execute_action(UiAction::ClearLocalPlayHistory);
+    // The button asks first.
+    ui.execute_action(UiAction::AskBefore(Box::new(UiAction::ClearLocalPlayHistory)));
+    assert!(!ui.play_history_store.entries_for(PlaybackBackend::NetEase).is_empty());
+    ui.execute_action(UiAction::ConfirmPromptAccept);
     assert!(ui.play_history_store.entries_for(PlaybackBackend::NetEase).is_empty());
 
     let detail_dto = PlatformDetail {
