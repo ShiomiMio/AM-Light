@@ -70,8 +70,14 @@ impl AppUi {
         let mut y = origin;
         let custom = matches!(route, PageRoute::Home | PageRoute::Browse)
             && self.settings.playback_backend == PlaybackBackend::CustomSource;
+        // These pages draw their own title.
+        let bili = matches!(
+            route,
+            PageRoute::BiliDynamic | PageRoute::BiliMessages | PageRoute::BiliFavorites
+        );
         if !search
             && !custom
+            && !bili
             && !matches!(route, PageRoute::ContainerDetail { .. } | PageRoute::Settings)
         {
             let title = if route == PageRoute::LibPlaylists {
@@ -79,6 +85,7 @@ impl AppUi {
             } else {
                 self.minimal_route_title(&route)
             };
+            let title = i18n::ui_label(&title);
             self.note_page_title(&title, y);
             if y + 42.0 >= win.y && y <= win.bottom() {
                 r.draw_text(
@@ -191,21 +198,7 @@ impl AppUi {
                     std::mem::take(&mut self.browse_sections)
                 };
                 for section in &sections {
-                    if !section.title.is_empty() {
-                        if y + 36.0 >= win.y && y <= win.bottom() {
-                            r.draw_text(
-                                &section.title,
-                                RectF::new(22.0, y, win.w - 44.0, 36.0),
-                                17.0,
-                                650,
-                                Theme::text_primary(),
-                                TextAlign::Left,
-                                true,
-                                false,
-                            );
-                        }
-                        y += 36.0;
-                    }
+                    y = Self::compact_heading(r, win, y, &section.title);
                     if !section.tracks.is_empty() {
                         y = self.compact_tracks(r, win, safe_band, y, &section.tracks, None);
                     } else {
@@ -226,6 +219,38 @@ impl AppUi {
                 let songs = std::mem::take(&mut self.home_songs);
                 y = self.compact_tracks(r, win, safe_band, y, &songs, Some(TrackListSource::HomeSongs));
                 self.home_songs = songs;
+            }
+            PageRoute::Home => {
+                let shelves = std::mem::take(&mut self.home_shelves);
+                let cards = std::mem::take(&mut self.home_playlists);
+                y = self.compact_shelves(r, win, safe_band, y, &shelves, &cards);
+                self.home_shelves = shelves;
+                self.home_playlists = cards;
+            }
+            PageRoute::Browse => {
+                let shelves = std::mem::take(&mut self.browse_shelves);
+                let cards = std::mem::take(&mut self.home_albums);
+                y = self.compact_shelves(r, win, safe_band, y, &shelves, &cards);
+                self.browse_shelves = shelves;
+                self.home_albums = cards;
+            }
+            PageRoute::Radio => {
+                let shelves = std::mem::take(&mut self.radio_shelves);
+                let cards = std::mem::take(&mut self.radio_cards);
+                y = self.compact_shelves(r, win, safe_band, y, &shelves, &cards);
+                self.radio_shelves = shelves;
+                self.radio_cards = cards;
+            }
+            PageRoute::LibAlbums | PageRoute::LibArtists | PageRoute::LibForYou => {
+                let key = match route {
+                    PageRoute::LibAlbums => "albums",
+                    PageRoute::LibArtists => "artists",
+                    _ => "foryou",
+                };
+                if let Some(cards) = self.lib_cards.get_mut(key).map(std::mem::take) {
+                    y = self.compact_cards(r, win, safe_band, y, &cards);
+                    self.lib_cards.insert(key.to_string(), cards);
+                }
             }
             PageRoute::LibSongs => {
                 let songs = self.lib_songs_with_hybrid_arc();
@@ -264,6 +289,9 @@ impl AppUi {
                 self.cached_merged_recent_tracks = recent;
             }
             PageRoute::Settings => y = self.draw_settings_page(r, 14.0, y, win.w - 28.0),
+            PageRoute::BiliDynamic => y = self.draw_bili_dynamic_page(r, 20.0, y + 4.0, win.w - 40.0),
+            PageRoute::BiliMessages => y = self.draw_bili_messages_page(r, 20.0, y + 4.0, win.w - 40.0),
+            PageRoute::BiliFavorites => y = self.draw_bili_favorites_page(r, 20.0, y + 4.0, win.w - 40.0),
             _ => {
                 // The square player's editorial renderer already understands backend-specific routes.
                 let saved_scroll = self.minimal_scroll_y;
@@ -566,6 +594,80 @@ impl AppUi {
             self.compact_card(r, clip, safe_band, y + index as f32 * ROW, &cards[index]);
         }
         y + cards.len() as f32 * ROW
+    }
+
+    /// Section title; takes no room when empty. Returns where the rows start.
+    fn compact_heading(r: &mut D2DRenderer, clip: RectF, y: f32, title: &str) -> f32 {
+        if title.is_empty() {
+            return y;
+        }
+        if y + 36.0 >= clip.y && y <= clip.bottom() {
+            r.draw_text(
+                title,
+                RectF::new(22.0, y, clip.w - 44.0, 36.0),
+                17.0,
+                650,
+                Theme::text_primary(),
+                TextAlign::Left,
+                true,
+                false,
+            );
+        }
+        y + 36.0
+    }
+
+    /// Editorial shelves one below the other, or `cards` when there is none.
+    fn compact_shelves(
+        &mut self,
+        r: &mut D2DRenderer,
+        clip: RectF,
+        safe_band: RectF,
+        mut y: f32,
+        shelves: &[EditorialShelf],
+        cards: &[MediaCardItem],
+    ) -> f32 {
+        if shelves.iter().all(|shelf| shelf.items.is_empty()) {
+            return self.compact_cards(r, clip, safe_band, y, cards);
+        }
+        for shelf in shelves.iter().filter(|shelf| !shelf.items.is_empty()) {
+            y = Self::compact_heading(r, clip, y, &shelf.title);
+            for index in visible_rows(y, shelf.items.len(), clip) {
+                let item = &shelf.items[index];
+                let row_y = y + index as f32 * ROW;
+                let direct = matches!(
+                    item.kind.as_str(),
+                    "song" | "songs" | "stations" | "station" | "ne-song" | "qq-song" | "kg-song" | "kg-fm"
+                );
+                let action = if direct {
+                    let kind = if item.play_kind.is_empty() { &item.kind } else { &item.play_kind };
+                    UiAction::PlayContainer { kind: kind.clone(), id: item.id.clone(), shuffle: false }
+                } else {
+                    UiAction::Navigate(PageRoute::ContainerDetail {
+                        kind: item.kind.clone(),
+                        id: item.id.clone(),
+                        title_hint: item.title.clone(),
+                    })
+                };
+                self.compact_row(
+                    r,
+                    clip,
+                    safe_band,
+                    row_y,
+                    fnv1a_hover_key("compact_card", &item.id),
+                    &item.title,
+                    &item.subtitle,
+                    (!item.artwork_url.is_empty()).then_some(item.artwork_url.as_str()),
+                    action,
+                );
+                r.draw_icon(
+                    if direct { SfIcon::Play } else { SfIcon::ChevronRight },
+                    RectF::new(clip.w - 41.0, row_y + 22.0, 14.0, 14.0),
+                    Theme::text_secondary(),
+                );
+            }
+            y += shelf.items.len() as f32 * ROW;
+        }
+        y
     }
 
     #[allow(clippy::too_many_arguments)]
