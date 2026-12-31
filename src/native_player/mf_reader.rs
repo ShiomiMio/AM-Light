@@ -477,7 +477,7 @@ mod tests {
     #[test]
     fn mp3_and_aac_songs_begin_and_end_where_the_recording_did() {
         const FRAMES: usize = 12_000;
-        // As much may be lost after a seek.
+        // As much may be lost after a seek into the song.
         const PACKET: usize = 1_152;
         let tone = |n: usize| (n as f64 * 440.0 / 44_100.0 * std::f64::consts::TAU).cos() * 0.5;
         let _thread = MfThread {
@@ -541,9 +541,8 @@ mod tests {
             assert!(first <= 4_410 && all.len() >= FRAMES - 4_410 - PACKET, "{kind}");
             opened.reader.seek_to(0.0).unwrap();
             let (first, all) = rest(&mut opened.reader);
-            println!("{kind}: a seek to 0 gives {first}, {} frames", all.len());
-            println!("off by {} {}", off(&all, 0, 0..200), off(&all, 0, 5_000..9_000));
-            assert!(first == 0 && all.len() >= FRAMES - PACKET, "{kind}");
+            assert_eq!((first, all.len()), (0, FRAMES), "{kind}");
+            assert!(off(&all, 0, 0..FRAMES) < 0.1, "{kind}");
             drop(opened);
             let _ = fs::remove_file(path);
         }
