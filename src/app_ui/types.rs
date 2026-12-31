@@ -2896,6 +2896,7 @@ pub(in crate::app_ui) struct CachedDetailTracksHybrid {
 pub(in crate::app_ui) struct CachedDetailTracksSorted {
     pub(in crate::app_ui) sig:
         Option<(String, TrackSliceO1Sig, PendingSyncO1Sig, u8, DetailSortMode)>,
+    pub(in crate::app_ui) filter: String,
     pub(in crate::app_ui) tracks: std::sync::Arc<[AgentTrackInput]>,
 }
 

@@ -446,3 +446,23 @@ fn a_catalog_album_brings_the_artists_other_albums() {
     assert!(more_by_artist_cards(Some(&card("1"))).is_empty());
     assert!(more_by_artist_cards(None).is_empty());
 }
+
+#[test]
+fn the_filter_and_the_sorting_of_a_playlist_agree_with_what_is_played() {
+    let mut ui = AppUi::new(0);
+    let songs = ["b lin", "c", "a lin", "d"].map(|n| song(n, "x", "y", &[]));
+    open(&mut ui, "library-playlists", "me", songs.to_vec());
+    ui.detail_sort_mode = DetailSortMode { field: DetailSortField::Title, descending: false };
+    let shown = |ui: &AppUi| -> Vec<String> {
+        let list = ui.tracks_for_list_source(TrackListSource::DetailTracks);
+        list.into_iter().map(|t| t.name).collect()
+    };
+    assert_eq!(shown(&ui), ["a lin", "b lin", "c", "d"]);
+    // The page brings its filter back when it is opened again, with the songs unchanged.
+    ui.detail_ui.filter = "Lin ".into();
+    assert_eq!(shown(&ui), ["a lin", "b lin"]);
+    let all: Vec<String> = ui.detail_tracks_unfiltered().into_iter().map(|t| t.name).collect();
+    assert_eq!(all, ["a lin", "b lin", "c", "d"], "\"Play Next\" takes the whole playlist");
+    ui.detail_ui.filter.clear();
+    assert_eq!(shown(&ui), ["a lin", "b lin", "c", "d"]);
+}
