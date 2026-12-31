@@ -91,8 +91,12 @@ fn hand_out<'a>(
             .min_by(|a, b| (a.rect.w * a.rect.h).total_cmp(&(b.rect.w * b.rect.h)));
         match on {
             Some(place) => place.texts.push(t),
-            None if !covered && t.text.chars().any(char::is_alphanumeric) => loose.push((t, zone)),
-            None => {}
+            None if covered || !t.text.chars().any(char::is_alphanumeric) => {}
+            // A shadow is the same text once more.
+            None if loose.last().is_some_and(|(l, _): &(&DrawnText, _)| {
+                l.text == t.text && distance(l.rect, t.rect) < 3.0
+            }) => {}
+            None => loose.push((t, zone)),
         }
     }
     loose
@@ -251,6 +255,8 @@ fn plain_name(action: &UiAction) -> Option<&'static str> {
         UiAction::SetThemeColor(_, None) => "默认",
         UiAction::NetEaseInboxFocusComposer => "输入私信内容，Enter 发送",
         UiAction::FocusBiliDanmakuInput => "点我发弹幕",
+        UiAction::FocusCustomSourceUrlInput => "粘贴 .js 链接",
+        UiAction::PluginFocusInput(PluginFocusedInput::Url) => "插件链接",
         UiAction::Navigate(PageRoute::Settings) | UiAction::OpenSettingsToDiagnostics => "设置",
         UiAction::PlayContainer { shuffle: true, .. }
         | UiAction::PlayDetailTracks { shuffle: true, .. } => "随机播放",
@@ -881,6 +887,8 @@ impl AppUi {
                 UiAction::FocusLocalFilter => self.page_filter().to_string(),
                 UiAction::FocusDetailFilter => self.detail_ui.filter.clone(),
                 UiAction::NetEaseInboxFocusComposer => self.ne_inbox.composer_text.clone(),
+                // An empty field shows its name.
+                _ if drawn == node.name => String::new(),
                 _ => drawn,
             });
             return node;
@@ -1594,6 +1602,7 @@ mod tests {
         let texts = [
             text("Song", 80.0, 10.0),
             text("Button", 600.0, 10.0),
+            text("Below", 0.0, 91.0),
             text("Below", 0.0, 90.0),
             text("eyJhbGciOi••••••••a1b2c3", 300.0, 10.0),
         ];
