@@ -552,7 +552,7 @@ fn test_i18n_languages_autonyms_templates_and_metadata_safety() {
     );
     assert_eq!(
         translate_ui_text_for("源歌单：「深夜电台」 · 共 25 首歌曲", ResolvedLang::En),
-        "Source: \"深夜电台\" · 25 tracks"
+        "Source: “深夜电台” · 25 tracks"
     );
     assert_eq!(
         translate_ui_text_for("已将 3 首歌曲添加到“跑步”", ResolvedLang::En),
