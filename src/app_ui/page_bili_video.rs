@@ -5277,7 +5277,14 @@ impl AppUi {
         };
         let quality_w = hud_pill_width(r, &quality, m.text, true, 0.0);
         let volume_slot = if fullscreen { 0.0 } else { m.btn + m.gap };
-        let room = rx - left - (m.btn + m.gap) * 2.0 - volume_slot - quality_w - 20.0;
+        let speed = self.bili_video_stage.speed;
+        let speed_lbl = if speed == 1.0 { ui_label("倍速").into_owned() } else { bili_speed_label(speed) };
+        let speed_w = hud_pill_width(r, &speed_lbl, m.text, true, m.pill_h * 2.0) + m.gap;
+        let mut room = rx - left - (m.btn + m.gap) * 2.0 - volume_slot - quality_w - 20.0;
+        if speed != 1.0 {
+            // A speed in use stays in view, with a shorter clock if need be.
+            room -= speed_w;
+        }
 
         let now = format_bili_duration(self.smtc.position_sec);
         let full = format!("{now} / {}", format_bili_duration(self.smtc.duration_sec));
@@ -5334,19 +5341,14 @@ impl AppUi {
         };
         let quality_act = UiAction::ToggleBiliVideoPopover(BiliVideoPopover::Quality);
         place(self, r, &mut rx, left + 4.0 + volume_slot, &quality, None, quality_act);
-        let speed = self.bili_video_stage.speed;
-        let speed_lbl = if speed == 1.0 { ui_label("倍速").into_owned() } else { bili_speed_label(speed) };
         let speed_act = UiAction::ToggleBiliVideoPopover(BiliVideoPopover::Speed);
-        // Clear of the clock. In a narrow window the danmaku menu goes before a speed not in use.
-        let speed_min_x = if fullscreen {
-            min_x + 26.0
-        } else if speed == 1.0 {
-            let dm_w = hud_pill_width(r, &dm_menu_lbl, m.text, true, m.pill_h * 2.0);
-            min_x + volume_slot + dm_w + m.gap
-        } else {
-            min_x + volume_slot
-        };
-        place(self, r, &mut rx, speed_min_x, &speed_lbl, on(speed != 1.0), speed_act);
+        // Clear of the clock. A speed not in use does not take the place of the danmaku menu.
+        let speed_min_x = min_x + if fullscreen { 26.0 } else { volume_slot };
+        let dm_left = rx - volume_slot - hud_pill_width(r, &dm_menu_lbl, m.text, true, m.pill_h * 2.0);
+        let takes_dm_place = !fullscreen && dm_left >= min_x && dm_left - speed_w < min_x;
+        if speed != 1.0 || !takes_dm_place {
+            place(self, r, &mut rx, speed_min_x, &speed_lbl, on(speed != 1.0), speed_act);
+        }
         if fullscreen {
             place(self, r, &mut rx, min_x + 26.0, &codec_lbl, codec_tint, codec_act.clone());
             place(self, r, &mut rx, min_x, &dm_menu_lbl, None, dm_menu_act.clone());
