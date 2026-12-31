@@ -185,11 +185,31 @@ fn replace_file_atomic(src: &Path, dst: &Path) -> Result<(), String> {
     })
 }
 
+/// Opens a file for reading. A virus scanner or a backup may hold it for a moment; callers that
+/// went on without its content would replace it with an empty one on their next save.
+fn open_patiently(path: &Path) -> std::io::Result<std::fs::File> {
+    const SHARING_VIOLATION: i32 = 32;
+    const LOCK_VIOLATION: i32 = 33;
+    let mut tries = 0;
+    loop {
+        match std::fs::File::open(path) {
+            Err(e)
+                if matches!(e.raw_os_error(), Some(SHARING_VIOLATION | LOCK_VIOLATION))
+                    && tries < 8 =>
+            {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(25));
+            }
+            res => return res,
+        }
+    }
+}
+
 /// Reads a UTF-8 file with a strict byte ceiling, guarding against oversized files.
 pub(crate) fn read_bounded_utf8_file(path: &Path, max_bytes: usize) -> Result<String, String> {
     use std::io::Read;
-    let file = std::fs::File::open(path)
-        .map_err(|e| format!("failed to open {}: {e}", path.display()))?;
+    let file =
+        open_patiently(path).map_err(|e| format!("failed to open {}: {e}", path.display()))?;
     let meta = file
         .metadata()
         .map_err(|e| format!("failed to stat {}: {e}", path.display()))?;
@@ -430,7 +450,7 @@ impl SecretStore {
         edit: impl FnOnce(&mut Self) -> Result<R, String>,
     ) -> Result<R, String> {
         let _guard = VAULT_WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        match std::fs::File::open(path) {
+        match open_patiently(path) {
             Ok(_) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(format!("failed to open {}: {e}", path.display())),
