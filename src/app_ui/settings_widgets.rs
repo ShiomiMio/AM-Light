@@ -560,10 +560,13 @@ impl AppUi {
         want_w: f32,
         items: [(&str, bool, UiAction); N],
     ) {
-        let x = Self::draw_settings_row(r, row, kind, title);
-        let left = Self::settings_row_label_right(r, x, kind, title) + 16.0;
         let right = row.right() - 18.0;
-        let w = want_w.min(right - left).max(N as f32 * 34.0);
+        let x = row.x + 18.0 + if kind == RowKind::Dependent { DEPENDENT_INDENT } else { 0.0 };
+        let left = Self::settings_row_label_right(r, x, kind, title) + 16.0;
+        // In a narrow window the segments get closer first, then the label smaller.
+        let least = (N as f32 * 34.0).min((right - x) * 0.72);
+        let w = want_w.min(right - left).max(least);
+        Self::draw_settings_row_text(r, row, kind, title, "", right - w - 8.0);
         let widest = items
             .iter()
             .map(|(label, ..)| r.measure_single_line_text_width(&i18n::ui_label(label), 12.0, 600))

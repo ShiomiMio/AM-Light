@@ -82,7 +82,8 @@ fn hand_out<'a>(
     texts: impl Iterator<Item = Zoned<'a>>,
 ) -> Vec<(&'a DrawnText, Zone)> {
     let mut loose = Vec::new();
-    for (t, zone, covered) in texts {
+    // What is left to see of a password or token is not to be read out either.
+    for (t, zone, covered) in texts.filter(|(t, ..)| !t.text.contains("•••")) {
         let (x, y) = (t.rect.center_x(), t.rect.center_y());
         let on = places
             .iter_mut()
@@ -90,8 +91,12 @@ fn hand_out<'a>(
             .min_by(|a, b| (a.rect.w * a.rect.h).total_cmp(&(b.rect.w * b.rect.h)));
         match on {
             Some(place) => place.texts.push(t),
-            None if !covered && t.text.chars().any(char::is_alphanumeric) => loose.push((t, zone)),
-            None => {}
+            None if covered || !t.text.chars().any(char::is_alphanumeric) => {}
+            // A shadow is the same text once more.
+            None if loose.last().is_some_and(|(l, _): &(&DrawnText, _)| {
+                l.text == t.text && distance(l.rect, t.rect) < 3.0
+            }) => {}
+            None => loose.push((t, zone)),
         }
     }
     loose
@@ -226,6 +231,17 @@ fn is_text_field(action: &UiAction) -> bool {
             | UiAction::FocusBiliDanmakuInput
             | UiAction::NetEaseInboxFocusComposer
             | UiAction::PluginFocusInput(_)
+            | UiAction::FocusTokenBox
+    )
+}
+
+/// Fields whose text a screen reader must not say.
+fn is_secret_field(action: &UiAction) -> bool {
+    matches!(
+        action,
+        UiAction::FocusNasField(2)
+            | UiAction::FocusTokenBox
+            | UiAction::PluginFocusInput(page_plugins::PluginFocusedInput::SecretField { .. })
     )
 }
 
@@ -243,6 +259,7 @@ fn plain_name(action: &UiAction) -> Option<&'static str> {
         UiAction::ScrubPopoverVolume(_) | UiAction::ScrubVerticalVolume(_) => "音量",
         UiAction::FocusSearch | UiAction::FocusLocalFilter => "搜索",
         UiAction::FocusDetailFilter => "在播放列表中查找",
+        UiAction::FocusTokenBox => "Media-User-Token",
         UiAction::WindowMinimize => "最小化",
         UiAction::WindowToggleMaximize => "最大化",
         UiAction::Comments(CommentsModalAction::Refresh) => "刷新",
@@ -250,6 +267,8 @@ fn plain_name(action: &UiAction) -> Option<&'static str> {
         UiAction::SetThemeColor(_, None) => "默认",
         UiAction::NetEaseInboxFocusComposer => "输入私信内容，Enter 发送",
         UiAction::FocusBiliDanmakuInput => "点我发弹幕",
+        UiAction::FocusCustomSourceUrlInput => "粘贴 .js 链接",
+        UiAction::PluginFocusInput(PluginFocusedInput::Url) => "插件链接",
         UiAction::Navigate(PageRoute::Settings) | UiAction::OpenSettingsToDiagnostics => "设置",
         UiAction::PlayContainer { shuffle: true, .. }
         | UiAction::PlayDetailTracks { shuffle: true, .. } => "随机播放",
@@ -499,6 +518,7 @@ impl AppUi {
                 Some(TextFieldId::CustomSourceUrl) => Some(UiAction::FocusCustomSourceUrlInput),
                 Some(TextFieldId::Proxy(p)) => Some(UiAction::FocusNetworkProxyUrl(p)),
                 Some(TextFieldId::Danmaku) => Some(UiAction::FocusBiliDanmakuInput),
+                Some(TextFieldId::DanmakuBlocklistInput) => Some(UiAction::FocusBiliDanmakuBlockInput),
                 _ => None,
             }
         };
@@ -619,11 +639,16 @@ impl AppUi {
 
     fn text_part(t: &DrawnText, zone: Zone) -> Part {
         let level = heading_level(t);
+        // A running clock stays the same element, or a reader would lose its place every second.
+        let id = match is_clock(t.text.trim_start_matches('-')) {
+            true => debug_key(&("clock", zone)),
+            false => debug_key(&("text", t.text.as_str())),
+        };
         Part {
             rect: t.rect,
             zone,
             node: Node {
-                id: debug_key(&("text", t.text.as_str())),
+                id,
                 role: if level > 0 { Role::Heading } else { Role::Text },
                 level,
                 name: t.text.clone(),
@@ -860,13 +885,20 @@ impl AppUi {
         let icon = rect.w <= ICON_BUTTON && rect.h <= ICON_BUTTON;
         if node.role == Role::Edit {
             node.name = plain_name(action).map(label).unwrap_or_default();
-            node.secret = matches!(action, UiAction::FocusNasField(2));
+            node.secret = is_secret_field(action);
+            if matches!(action, UiAction::FocusTokenBox) {
+                // What is drawn next to "saved" is a part of the token.
+                node.help =
+                    if self.settings.user_token.is_empty() { drawn.clone() } else { label("已保存") };
+            }
             node.value = Some(match action {
                 _ if node.secret => String::new(),
                 UiAction::FocusSearch => self.search_query.clone(),
                 UiAction::FocusLocalFilter => self.page_filter().to_string(),
                 UiAction::FocusDetailFilter => self.detail_ui.filter.clone(),
                 UiAction::NetEaseInboxFocusComposer => self.ne_inbox.composer_text.clone(),
+                // An empty field shows its name.
+                _ if drawn == node.name => String::new(),
                 _ => drawn,
             });
             return node;
@@ -1076,9 +1108,13 @@ impl AppUi {
             Spot::Window(_) => Zone::TopBar,
             Spot::Result | Spot::Page(_) => Zone::Content,
         };
+        // What is scrolled out of view was not drawn and so has no name.
+        let view = tree.nodes()[root].rect;
+        let view = RectF::new(view.x, view.y, view.w, view.h);
         let mut places: Vec<Place> = spots
             .iter()
             .enumerate()
+            .filter(|(_, s)| s.focused || view.contains(shown(s.rect).center_x(), shown(s.rect).center_y()))
             .map(|(i, s)| Place {
                 i,
                 key: s.key,
@@ -1507,7 +1543,7 @@ impl AppUi {
             self.mark_search_query_edited();
         } else if let Some(id) = self.focused_text_field() {
             self.with_text_field(id, |edit, old| edit.select_all(id, old));
-        } else {
+        } else if !self.token_box_focused {
             return;
         }
         if !text.is_empty() {
@@ -1528,6 +1564,31 @@ mod tests {
             weight: 500,
             layer: 0,
         }
+    }
+
+    #[test]
+    fn secret_fields_are_named_but_not_read_out() {
+        let mut ui = AppUi::new(0);
+        ui.settings.user_token = "token-1234".into();
+        let place = RectF::new(0.0, 0.0, 300.0, 36.0);
+        let preview = text("tok...1234", 20.0, 9.0);
+        let secret = page_plugins::PluginFocusedInput::SecretField {
+            plugin_id: "p".into(),
+            key: "k".into(),
+        };
+        for action in [
+            UiAction::FocusTokenBox,
+            UiAction::FocusNasField(2),
+            UiAction::PluginFocusInput(secret),
+        ] {
+            let node = ui.region_node(None, &action, (place, place), Zone::Content, &[&preview]);
+            assert_eq!(node.role, Role::Edit, "{action:?}");
+            assert!(node.secret && node.value.as_deref() == Some(""), "{action:?}");
+            assert!(!node.name.contains("1234") && !node.help.contains("1234"), "{action:?}");
+        }
+        let url = UiAction::FocusNasField(0);
+        let node = ui.region_node(None, &url, (place, place), Zone::Content, &[&preview]);
+        assert!(!node.secret && node.value.as_deref() == Some("tok...1234"));
     }
 
     #[test]
@@ -1577,12 +1638,26 @@ mod tests {
             texts: Vec::new(),
         };
         let mut places = [place(0, 0.0, 700.0), place(1, 590.0, 80.0)];
-        let texts = [text("Song", 80.0, 10.0), text("Button", 600.0, 10.0), text("Below", 0.0, 90.0)];
+        let texts = [
+            text("Song", 80.0, 10.0),
+            text("Button", 600.0, 10.0),
+            text("Below", 0.0, 91.0),
+            text("Below", 0.0, 90.0),
+            text("eyJhbGciOi••••••••a1b2c3", 300.0, 10.0),
+        ];
         let hidden = DrawnText { layer: 0, ..text("Under the bar", 0.0, 90.0) };
         let texts = texts.iter().map(|t| (t, Zone::Content, false));
         let loose = hand_out(&mut places, texts.chain([(&hidden, Zone::Content, true)]));
         let names = [joined(&places[0].texts), joined(&places[1].texts)];
-        assert_eq!(names, ["Song", "Button"]);
+        assert_eq!(names, ["Song", "Button"], "and nothing of the token");
         assert_eq!(loose.len(), 1);
+    }
+
+    #[test]
+    fn a_running_clock_stays_the_same_element() {
+        let id = |t: &str| AppUi::text_part(&text(t, 0.0, 0.0), Zone::Player).node.id;
+        assert_eq!(id("1:23"), id("1:24"));
+        assert_eq!(id("-2:01"), id("-2:00"));
+        assert_ne!(id("Night Drive"), id("Lumen"));
     }
 }

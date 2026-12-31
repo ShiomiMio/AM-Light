@@ -3,7 +3,7 @@ use crate::app_ui::{
     settings_nav::*, SettingsSurface, SettingsWindowCmd, SETTINGS_TITLEBAR_H,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    WM_CAPTURECHANGED, WM_KILLFOCUS, WM_XBUTTONUP,
+    WM_CAPTURECHANGED, WM_KILLFOCUS, WM_SETFOCUS, WM_XBUTTONUP,
 };
 
 struct Preferences {
@@ -691,6 +691,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
         WM_MOUSEWHEEL => {
             access(|win, ui| win.surface.wheel(ui, (wp.0 >> 16) as i16 as f32 / 120.));
         }
+        WM_SETFOCUS => accessibility::note_front(hwnd.0 as isize),
         WM_KILLFOCUS | WM_CAPTURECHANGED => {
             access(|win, ui| {
                 win.surface.cancel_drag(ui);

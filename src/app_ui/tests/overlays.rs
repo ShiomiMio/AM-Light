@@ -620,3 +620,43 @@ fn buttons_of_the_lyrics_page_are_named_too() {
     drop(r);
     destroy_offscreen_test_window(hwnd, com);
 }
+
+/// On the drawn keyboard every shortcut names what it does, on whichever key it is put.
+#[test]
+fn every_shortcut_fits_the_narrowest_key_in_every_language() {
+    use crate::app_ui::settings_nav::SettingsDetailPage;
+    let _sandbox = crate::paths::ScopedTestDataDir::temp_unique("keycap_fit");
+    let (hwnd, com, mut r) = create_offscreen_test_renderer(w!("KeycapFit"));
+    r.resize(1100, 760, 1.0);
+    let mut ui = am_ui(3, true);
+    ui.settings.reduce_motion = true;
+    ui.settings.global_hotkeys_enabled = true;
+    ui.pending_settings_detail = Some(SettingsDetailPage::Hotkeys);
+    ui.open_settings_overlay(Some(SettingsDetailPage::Hotkeys.parent()));
+    frames(&mut ui, &mut r, 60);
+    let surface = ui.settings_overlay_surface.as_ref().expect("the settings are open");
+    let key = |a: &UiAction| matches!(a, UiAction::BindGlobalHotkeyFromKey { .. });
+    let keys = surface.hits.iter().filter(|h| key(&h.action) && h.rect.w > 1.0);
+    let narrowest = keys.map(|h| h.rect.w).fold(f32::MAX, f32::min);
+    assert!((20.0..60.0).contains(&narrowest), "{narrowest}");
+    let mut cut = Vec::new();
+    for lang in [
+        AppLanguage::ZhCn,
+        AppLanguage::ZhTw,
+        AppLanguage::En,
+        AppLanguage::Ja,
+        AppLanguage::Ko,
+    ] {
+        set_language(&mut ui, lang);
+        for slot in GlobalHotkeySlot::ALL {
+            if AppUi::keycap_name(&mut r, slot, narrowest - 5.0).is_none() {
+                cut.push(format!("{lang:?} {}", slot.keycap_text()));
+            }
+        }
+    }
+    set_language(&mut ui, AppLanguage::ZhCn);
+    assert!(cut.is_empty(), "wider than a key of {narrowest}: {cut:?}");
+    drop(ui);
+    drop(r);
+    destroy_offscreen_test_window(hwnd, com);
+}

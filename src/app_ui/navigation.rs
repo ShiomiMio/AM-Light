@@ -3039,6 +3039,11 @@ impl AppUi {
     }
 
     pub fn navigate_to(&mut self, next: PageRoute) {
+        if self.route != next {
+            if let PageRoute::ContainerDetail { id, .. } = &next {
+                self.detail_ui.forget_filter(id);
+            }
+        }
         self.navigate_to_internal(next, true);
     }
 
@@ -3615,7 +3620,7 @@ impl AppUi {
             return false;
         };
         let further = std::mem::take(&mut self.nav_forward);
-        self.navigate_to(entry.route);
+        self.navigate_to_internal(entry.route, true);
         self.nav_forward = further;
         self.scroll_restore = ScrollRestore::to(entry.scroll_y);
         self.scroll_y = entry.scroll_y;

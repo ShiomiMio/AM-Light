@@ -1952,7 +1952,7 @@ impl AppUi {
                 12.0,
                 600,
                 if has_sel {
-                    Theme::accent()
+                    Theme::accent_ink_over(Theme::bg_primary(), Theme::accent_soft())
                 } else {
                     Theme::text_secondary()
                 },
@@ -2416,7 +2416,7 @@ impl AppUi {
                                     14.5,
                                     700,
                                     if is_sel {
-                                        Theme::accent()
+                                        Theme::accent_row_ink()
                                     } else {
                                         Theme::text_secondary()
                                     },
@@ -2501,7 +2501,7 @@ impl AppUi {
                         13.0,
                         if is_sel { 600 } else { 500 },
                         if is_sel {
-                            Theme::accent()
+                            Theme::accent_row_ink()
                         } else {
                             Theme::text_primary()
                         },
@@ -3113,7 +3113,7 @@ impl AppUi {
                     17.0,
                     15.0,
                 );
-                r.draw_live_equalizer_bars(eq_r, Theme::accent(), &bars5, is_playing_now);
+                r.draw_live_equalizer_bars(eq_r, Theme::accent_row_ink(), &bars5, is_playing_now);
             } else {
                 let play_t = if dots_hov { 0.0 } else { hov_t };
                 if play_t < 0.995 {
@@ -3169,7 +3169,7 @@ impl AppUi {
                     500
                 },
                 if is_cur || is_row_loading {
-                    Theme::accent()
+                    Theme::accent_row_ink()
                 } else {
                     Theme::text_primary()
                 },

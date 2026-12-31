@@ -347,7 +347,10 @@ impl AppUi {
                 } else {
                     item.summary.trim()
                 };
-                let sum_r = RectF::new(body_x, card.y + 38.0, body_w, 36.0);
+                // Two whole lines at most, whatever the font: the card has no room for a third.
+                let sum_h = clamped_text_height(r, summary, body_w, 13.0, 2);
+                let sum_r = RectF::new(body_x, card.y + 38.0, body_w, sum_h);
+                r.push_clip(sum_r);
                 r.draw_text_wrapped_ellipsis(
                     summary,
                     sum_r,
@@ -356,6 +359,7 @@ impl AppUi {
                     bili_text_secondary(is_light),
                     TextAlign::Left,
                 );
+                r.pop_clip();
 
                 // Right-side quoted source video/comment box.
                 if has_quote {

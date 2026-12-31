@@ -3107,6 +3107,9 @@ mod win_app {
 
             WM_ACTIVATE => {
                 let deactivated = (wparam.0 & 0xFFFF) == 0;
+                if !deactivated {
+                    accessibility::note_front(hwnd.0 as isize);
+                }
                 WIN_CTX.with(|cell| {
                     if let Ok(mut borrow) = cell.try_borrow_mut() {
                         if let Some(ctx) = borrow.as_mut() {
