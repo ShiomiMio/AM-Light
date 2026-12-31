@@ -2046,6 +2046,8 @@ pub struct PlaybackFault {
 
 struct WorkerError {
     kind: PlaybackFaultKind,
+    /// The song could not be read or decoded; its cached copy or its address may be the reason.
+    source_failed: bool,
     text: String,
 }
 
@@ -2053,6 +2055,7 @@ impl From<String> for WorkerError {
     fn from(text: String) -> Self {
         Self {
             kind: PlaybackFaultKind::Track,
+            source_failed: true,
             text,
         }
     }
@@ -2062,6 +2065,7 @@ impl WorkerError {
     fn device(text: String) -> Self {
         Self {
             kind: PlaybackFaultKind::Device,
+            source_failed: false,
             text,
         }
     }
@@ -2081,6 +2085,19 @@ fn forget_failed_download_locked(g: &mut PlayerShared, cache_dir: &Path) -> Opti
     damaged
 }
 
+/// Deletes a file that the decoder's thread may still be about to close; Media Foundation does not
+/// let it be deleted before.
+fn remove_closing_file(path: &Path) {
+    for _ in 0..50 {
+        match fs::remove_file(path) {
+            Err(e) if crate::audio_tags::is_sharing_violation(&e) => {
+                thread::sleep(Duration::from_millis(10));
+            }
+            _ => return,
+        }
+    }
+}
+
 fn record_playback_worker_error(gen: u64, err: impl Into<WorkerError>) {
     let err = err.into();
     let mut damaged_cache_file = None;
@@ -2094,7 +2111,7 @@ fn record_playback_worker_error(gen: u64, err: impl Into<WorkerError>) {
             set_paused_locked(&mut g, true);
             g.worker_alive = false;
             g.switching_track = false;
-            if err.kind == PlaybackFaultKind::Track {
+            if err.source_failed {
                 damaged_cache_file = forget_failed_download_locked(&mut g, &stream_cache_dir());
             }
             set_pending_seek_locked(&mut g, None);
@@ -2115,7 +2132,7 @@ fn record_playback_worker_error(gen: u64, err: impl Into<WorkerError>) {
         None
     };
     if let Some(path) = damaged_cache_file {
-        let _ = fs::remove_file(path);
+        remove_closing_file(&path);
     }
     if let Some((rev, st, pos, epoch)) = snap_update {
         publish_live_audio_clock(gen, st.active, false, false, pos, None, epoch);
@@ -12311,6 +12328,27 @@ mod tests {
         assert!(apply_shuffle_locked(&mut g, true, 77));
         let ids: Vec<&str> = g.queue[1..].iter().map(|t| t.id.as_str()).collect();
         assert_ne!(ids[..29], (1..30).map(|i| format!("ne:{i}")).collect::<Vec<_>>());
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn a_damaged_copy_goes_once_the_decoder_has_closed_it() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ: u32 = 1;
+        let path = std::env::temp_dir().join(format!("amlight_closing_{}.mp3", std::process::id()));
+        fs::write(&path, b"damaged").unwrap();
+        let held = fs::OpenOptions::new().read(true).share_mode(FILE_SHARE_READ).open(&path).unwrap();
+        let (removing, started) = std::sync::mpsc::channel();
+        let target = path.clone();
+        let remover = thread::spawn(move || {
+            assert!(fs::remove_file(&target).is_err());
+            removing.send(()).unwrap();
+            remove_closing_file(&target);
+        });
+        started.recv().unwrap();
+        drop(held);
+        remover.join().unwrap();
+        assert!(!path.exists());
     }
 
     #[test]

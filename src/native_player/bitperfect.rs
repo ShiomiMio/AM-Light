@@ -138,6 +138,8 @@ pub(super) enum BpError {
         bits: u32,
         ch: usize,
     },
+    /// The song cannot be read or decoded.
+    Source(String),
     Other(String),
 }
 
@@ -162,7 +164,7 @@ impl BpError {
             BpError::DeviceLost(detail) if detail.is_empty() => msg_device_lost(),
             BpError::DeviceLost(detail) => format!("{}: {detail}", msg_device_lost()),
             BpError::FormatUnsupported { sr, bits, ch } => msg_format_unsupported(*sr, *bits, *ch),
-            BpError::Other(s) => s.clone(),
+            BpError::Source(s) | BpError::Other(s) => s.clone(),
         }
     }
 }
@@ -1871,9 +1873,10 @@ pub(super) fn render_bitperfect_loop(
         }
         Err(e) => {
             let err = WorkerError {
+                source_failed: matches!(e, BpError::Source(_)),
                 kind: match e {
                     BpError::FormatUnsupported { .. } => PlaybackFaultKind::FormatUnsupported,
-                    BpError::Other(_) => PlaybackFaultKind::Track,
+                    BpError::Source(_) | BpError::Other(_) => PlaybackFaultKind::Track,
                     BpError::DeviceBusy | BpError::ExclusiveNotAllowed | BpError::DeviceLost(_) => {
                         PlaybackFaultKind::Device
                     }
@@ -2289,7 +2292,7 @@ unsafe fn render_bitperfect_inner(
                 let g = lock_dec(&dec);
                 if g.queue.is_empty() {
                     if let Some(e) = g.error.clone() {
-                        return Err(e.into());
+                        return Err(BpError::Source(e));
                     }
                 }
             }
@@ -2300,7 +2303,7 @@ unsafe fn render_bitperfect_inner(
                         last_pos = pos;
                         pending_seek = None;
                     }
-                    Some(Err(e)) => return Err(e.into()),
+                    Some(Err(e)) => return Err(BpError::Source(e)),
                     None => continue,
                 }
             }
@@ -2332,7 +2335,7 @@ unsafe fn render_bitperfect_inner(
                     drained |= fed.drained;
                 }
                 Err(WriteError::Device(e)) => recover_device!(e),
-                Err(WriteError::Decoder(e)) => return Err(e.into()),
+                Err(WriteError::Decoder(e)) => return Err(BpError::Source(e)),
             }
             onset_ref_sec = sink.played_sec();
             if let Err(e) = sink.client.Start() {
@@ -2380,7 +2383,7 @@ unsafe fn render_bitperfect_inner(
                     device_failures = 0;
                 }
                 Err(WriteError::Device(e)) => recover_device!(e),
-                Err(WriteError::Decoder(e)) => return Err(e.into()),
+                Err(WriteError::Decoder(e)) => return Err(BpError::Source(e)),
             }
         }
 
