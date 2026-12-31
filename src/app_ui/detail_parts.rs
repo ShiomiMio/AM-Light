@@ -441,7 +441,8 @@ pub(in crate::app_ui) fn draw_hero_title(
     let mut h = 0.0;
     for s in two {
         size = s;
-        two_lines = r.measure_wrapped_text_height_raw("国g", 400.0, s, 700) * 2.0;
+        // Lines are as tall as this title's own letters, so that no third one shows.
+        two_lines = r.measure_wrapped_text_height_raw(title, 9000.0, s, 700) * 2.0;
         h = r.measure_wrapped_text_height_raw(title, w, s, 700);
         if h <= two_lines + 1.0 {
             break;
@@ -680,19 +681,28 @@ impl AppUi {
                 Some((s, act)) => (s.end, Some(act)),
                 None => (links.peek().map_or(line.len(), |(s, _)| s.start), None),
             };
-            let text = &line[at..end];
-            let tw = r.measure_single_line_text_width(text, size, 500);
+            let mut text = std::borrow::Cow::Borrowed(&line[at..end]);
+            let mut tw = r.measure_single_line_text_width(&text, size, 500);
+            // No room for the next name: say that there is more.
+            let last = end < line.len() && px + tw + 26.0 > right;
+            if last {
+                text = format!("{text}…").into();
+                tw = r.measure_single_line_text_width(&text, size, 500);
+            }
             let rect = RectF::new(px, y, (tw + 2.0).min(right - px), 26.0);
             let hit = RectF::new(px, y - 1.0, rect.w, 28.0);
             let hov = action.is_some() && my >= TOP_BAR_GUARD_H && hit.contains(mx, my);
             let color = if action.is_some() { Theme::accent() } else { plain };
-            r.draw_text_raw(text, rect, size, 500, color, TextAlign::Left, false, false);
+            r.draw_text_raw(&text, rect, size, 500, color, TextAlign::Left, false, false);
             if hov {
                 let ly = y + 23.5;
                 r.draw_line(px, ly, px + tw.min(rect.w), ly, color.with_alpha(0.6), 1.0);
             }
             if let Some(action) = action {
                 self.hit_regions.push(HitRegion { rect: hit, action });
+            }
+            if last {
+                break;
             }
             px += tw;
             at = end;
@@ -839,7 +849,10 @@ impl AppUi {
     }
 
     pub(in crate::app_ui) fn detail_filter_focused(&self) -> bool {
-        self.detail_ui.filter_focused && matches!(self.route, PageRoute::ContainerDetail { .. })
+        self.detail_ui.filter_focused
+            && matches!(self.route, PageRoute::ContainerDetail { .. })
+            && !self.show_lyrics_overlay
+            && !self.show_settings_overlay
     }
 
     /// Long playlists have a field to find a song in them. Bilibili folders load page by page, so it
@@ -1004,41 +1017,25 @@ impl AppUi {
 
     /// What the page says when there is nothing to list. Returns the bottom.
     pub(in crate::app_ui) fn draw_empty_tracks(
+        &mut self,
         r: &mut D2DRenderer,
-        is_playlist: bool,
+        detail: &ContainerDetailData,
         x0: f32,
         y: f32,
         w: f32,
     ) -> f32 {
-        let hint = if is_playlist {
-            "添加到此播放列表的歌曲会显示在这里。"
+        let filtered = !self.detail_ui.filter.is_empty() && !detail.tracks.is_empty();
+        let (icon, title, body) = if filtered {
+            (SfIcon::Search, "没有匹配的歌曲", "请检查拼写，或换个关键词。")
+        } else if detail.kind.contains("playlist") {
+            (SfIcon::MusicNote, "没有歌曲", "添加到此播放列表的歌曲会显示在这里。")
         } else {
-            "这里暂时没有可以播放的歌曲。"
+            (SfIcon::MusicNote, "没有歌曲", "这里暂时没有可以播放的歌曲。")
         };
-        Self::draw_page_notice(r, SfIcon::MusicNote, "没有歌曲", hint, x0, y + 54.0, w) + 20.0
-    }
-
-    /// Icon, headline and a sentence in the middle of the page. Returns where buttons may start.
-    pub(in crate::app_ui) fn draw_page_notice(
-        r: &mut D2DRenderer,
-        icon: SfIcon,
-        title: &str,
-        text: &str,
-        x0: f32,
-        y: f32,
-        w: f32,
-    ) -> f32 {
-        let glyph = RectF::new(x0 + w * 0.5 - 22.0, y, 44.0, 44.0);
-        r.draw_icon(icon, glyph, Theme::text_muted());
-        let head = RectF::new(x0, glyph.bottom() + 14.0, w, 26.0);
-        let ink = Theme::text_primary();
-        r.draw_text(title, head, 17.0, 650, ink, TextAlign::Center, true, false);
-        let tw = w.min(460.0);
-        let th = r.measure_wrapped_text_height(text, tw, 13.2, 400).clamp(18.0, 72.0);
-        let body = RectF::new(x0 + (w - tw) * 0.5, head.bottom() + 4.0, tw, th + 2.0);
-        let ink = Theme::text_secondary();
-        r.draw_text(text, body, 13.2, 400, ink, TextAlign::Center, false, true);
-        body.bottom() + 20.0
+        let actions =
+            if filtered { vec![("清除筛选", UiAction::ClearDetailFilter)] } else { Vec::new() };
+        let state = EmptyState { icon, title, body, actions, accent: Theme::accent() };
+        self.draw_empty_state(r, x0, y + 20.0, w, state) + 20.0
     }
 
     /// Text button at the right end of a section heading.

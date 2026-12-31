@@ -1489,31 +1489,23 @@ impl AppUi {
                 .detail_error
                 .as_deref()
                 .unwrap_or("无法加载内容，请检查网络和登录状态");
-            let btn_y = Self::draw_page_notice(r, SfIcon::Albums, "加载失败", err_msg, x0, y + 40.0, w);
-            let needs_login = self.settings.playback_backend == PlaybackBackend::Bilibili
-                && !self.bili_is_logged_in();
-            let mut buttons = vec![("重试", Some(Theme::accent()), UiAction::RefreshCurrentView)];
-            if needs_login {
-                buttons.push(("前往设置登录", None, UiAction::Navigate(PageRoute::Settings)));
+            let err_msg = err_msg.to_string();
+            let mut actions = vec![("重试", UiAction::RefreshCurrentView)];
+            if self.settings.playback_backend == PlaybackBackend::Bilibili && !self.bili_is_logged_in() {
+                actions.push(("前往设置登录", UiAction::Navigate(PageRoute::Settings)));
             }
-            let widths: Vec<f32> = buttons
-                .iter()
-                .map(|(label, ..)| {
-                    let label = i18n::translate_ui_text(label);
-                    r.measure_single_line_text_width(&label, 13.5, 600) + 44.0
-                })
-                .collect();
-            let total = widths.iter().sum::<f32>() + 10.0 * (buttons.len() - 1) as f32;
-            let mut bx = x0 + (w - total) * 0.5;
-            for ((label, tint, action), bw) in buttons.into_iter().zip(widths) {
-                let rect = RectF::new(bx, btn_y, bw, 36.0);
-                self.draw_ipad_pill_btn(r, rect, label, tint, false, Some(action));
-                bx += bw + 10.0;
-            }
+            let state = EmptyState {
+                icon: SfIcon::Albums,
+                title: "加载失败",
+                body: &err_msg,
+                actions,
+                accent: Theme::accent(),
+            };
+            let bottom = self.draw_empty_state(r, x0, y, w, state);
             if let Some((cur_r, cur_rad, ref fly_art, _)) = launch_anim_frame {
                 draw_flying_cover(self, r, cur_r, cur_rad, fly_art.as_deref(), None);
             }
-            return btn_y + 116.0;
+            return bottom;
         };
 
         let is_artist = is_artist_media_kind(&detail.kind);
@@ -1601,17 +1593,8 @@ impl AppUi {
             // An artist without top songs still has albums below.
             if is_artist {
                 y
-            } else if !self.detail_ui.filter.is_empty() && !detail.tracks.is_empty() {
-                let state = EmptyState {
-                    icon: SfIcon::Search,
-                    title: "没有匹配的歌曲",
-                    body: "请检查拼写，或换个关键词。",
-                    actions: vec![("清除筛选", UiAction::ClearDetailFilter)],
-                    accent: Theme::accent(),
-                };
-                self.draw_empty_state(r, x0, y + 20.0, w, state) + 20.0
             } else {
-                Self::draw_empty_tracks(r, detail.kind.contains("playlist"), x0, y, w)
+                self.draw_empty_tracks(r, &detail, x0, y, w)
             }
         } else if is_artist {
             self.draw_top_songs(r, hybrid_tracks, x0, y + 14.0, w, &row_style)
