@@ -454,13 +454,12 @@ fn text_fields_edit_at_the_caret() {
     let rev = ui.local_lib_rev;
     ui.on_text_key_down(LEFT, false, false);
     ui.on_text_key_down(LEFT, false, false);
-    assert_eq!(ui.local_lib_rev, rev, "moving the caret does not refilter");
     assert!(ui.on_char_input('雨'));
     assert_eq!(ui.local_filter_query, "晴雨天x");
     ui.on_text_key_down(HOME, false, false);
     ui.on_text_key_down(DELETE, false, false);
     assert_eq!(ui.local_filter_query, "雨天x");
-    assert!(ui.local_lib_rev != rev);
+    assert_eq!(ui.local_lib_rev, rev, "the text is part of every cache key, the library did not change");
     ui.on_text_key_down(RIGHT, false, true);
     assert_eq!(ui.on_text_key_down(b'C' as u16, true, false).1.as_deref(), Some("雨"));
     assert_eq!(ui.on_text_key_down(b'X' as u16, true, false).1.as_deref(), Some("雨"));
