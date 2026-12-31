@@ -178,7 +178,7 @@ impl Tree {
             if at == 0 {
                 return None;
             }
-            let row = &self.children[parent];
+            let row = self.children.get(parent)?;
             let i = row.iter().position(|&c| c == at)?;
             row.get(i.checked_add_signed(by)?).copied()
         };
@@ -326,7 +326,9 @@ mod provider {
     use windows::Win32::System::Threading::GetCurrentThreadId;
     use windows::Win32::System::Variant::{VARIANT, VT_I4};
     use windows::Win32::UI::Accessibility::*;
-    use windows::Win32::UI::WindowsAndMessaging::{IsIconic, KillTimer, PostMessageW, SetTimer};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetForegroundWindow, IsIconic, IsWindowVisible, KillTimer, PostMessageW, SetTimer,
+    };
 
     /// `lParam` of `WM_GETOBJECT` that asks for a UI Automation provider.
     const ROOT_OBJECT: i32 = -25;
@@ -452,6 +454,11 @@ mod provider {
                     let _ = PostMessageW(Some(hwnd), WM_APP_ACCESSIBILITY, WPARAM(0), LPARAM(0));
                 }
             }
+        }
+
+        /// Whether the keyboard goes to this window.
+        fn is_in_front(&self) -> bool {
+            self.hwnd == unsafe { GetForegroundWindow() }.0 as isize
         }
 
         /// Upper left corner of the window's contents on the screen, in pixels.
@@ -640,6 +647,12 @@ mod provider {
         }
     }
 
+    // Its methods run on threads of UI Automation.
+    const _: fn() = || {
+        fn check<T: Send + Sync>() {}
+        check::<Element>();
+    };
+
     /// One element of a window. Holds no data but its ID, so it is never out of date.
     #[implement(
         ISimple,
@@ -704,11 +717,14 @@ mod provider {
             self.read(|tree, node| {
                 Ok(match id {
                     UIA_HasKeyboardFocusPropertyId => {
-                        tree.focused().is_some_and(|f| f.id == self.id).into()
+                        let here = tree.focused().is_some_and(|f| f.id == self.id);
+                        (here && self.shared.is_in_front()).into()
                     }
                     UIA_IsOffscreenPropertyId => {
                         let hwnd = HWND(self.shared.hwnd as *mut c_void);
-                        unsafe { IsIconic(hwnd) }.as_bool().into()
+                        // In the tray it is hidden.
+                        let shown = unsafe { IsWindowVisible(hwnd).as_bool() && !IsIconic(hwnd).as_bool() };
+                        (!shown).into()
                     }
                     // Windows describes the window itself.
                     UIA_AutomationIdPropertyId | UIA_NamePropertyId if self.id == WINDOW_ID => {
@@ -1017,6 +1033,8 @@ mod provider {
     /// The window's own side, on its thread.
     struct Host {
         shared: Arc<Shared>,
+        /// What UI Automation was given for the window itself.
+        root: ISimple,
         events: Vec<Event>,
         focus: u64,
         structure_at: u64,
@@ -1050,11 +1068,13 @@ mod provider {
         let api = api()?;
         IN_USE.store(true, Ordering::Relaxed);
         let key = hwnd.0 as isize;
-        let shared = with_host(key, |host| host.shared.clone()).or_else(|| {
+        let root = with_host(key, |host| host.root.clone()).or_else(|| {
             let shared = Arc::new(Shared::new(key));
+            let root = element(&shared, WINDOW_ID);
             HOSTS.with(|hosts| {
                 hosts.try_borrow_mut().ok()?.push(Host {
                     shared: shared.clone(),
+                    root: root.clone(),
                     events: Vec::new(),
                     focus: WINDOW_ID,
                     structure_at: 0,
@@ -1065,9 +1085,8 @@ mod provider {
             })?;
             // Nothing was recorded for a screen reader so far: draw a frame.
             shared.wake_window();
-            Some(shared)
+            Some(root)
         })?;
-        let root = element(&shared, WINDOW_ID);
         Some(unsafe { (api.return_provider)(hwnd, wparam, lparam, root.as_raw()) })
     }
 
@@ -1103,6 +1122,17 @@ mod provider {
         if IN_USE.load(Ordering::Relaxed) {
             LAST_KEY.store(now_ms(), Ordering::Relaxed);
         }
+    }
+
+    /// The window has come to the front: says where the keyboard is, as that was kept quiet while
+    /// another program had it.
+    pub fn note_front(hwnd: isize) {
+        with_host(hwnd, |host| {
+            if host.focus != WINDOW_ID {
+                host.events.push(Event::Focus(host.focus));
+                host.shared.wake_window();
+            }
+        });
     }
 
     /// Replaces the tree of a window, which then gets a message to `flush` the changes.
@@ -1164,7 +1194,8 @@ mod provider {
                 let mut push = |id, a: VARIANT, b: VARIANT| {
                     self.events.push(Event::Changed(node.id, id, a, b));
                 };
-                if old.name != node.name {
+                // The name of a text is what it says; the only one that changes is a running clock.
+                if old.name != node.name && node.role != Role::Text {
                     let (a, b) = (old.name.as_str(), node.name.as_str());
                     push(UIA_NamePropertyId, a.into(), b.into());
                 }
@@ -1243,6 +1274,8 @@ mod provider {
         // A client that has gone away is no trouble of ours.
         let _ = unsafe {
             match event {
+                // A reader would leave the program in front and come here.
+                Event::Focus(_) if !shared.is_in_front() => return,
                 Event::Focus(id) => {
                     let to = element(shared, id);
                     (api.raise_event)(to.as_raw(), UIA_AutomationFocusChangedEventId)
@@ -1335,14 +1368,14 @@ mod provider {
     /// Lets go of a window that is being destroyed.
     pub fn on_destroy(hwnd: HWND) {
         let key = hwnd.0 as isize;
-        let Some(shared) = with_host(key, |host| host.shared.clone()) else {
+        let host = HOSTS.with(|hosts| {
+            let mut hosts = hosts.try_borrow_mut().ok()?;
+            let at = hosts.iter().position(|h| h.shared.hwnd == key)?;
+            Some(hosts.swap_remove(at))
+        });
+        let Some(Host { shared, root, .. }) = host else {
             return;
         };
-        HOSTS.with(|hosts| {
-            if let Ok(mut hosts) = hosts.try_borrow_mut() {
-                hosts.retain(|h| h.shared.hwnd != key);
-            }
-        });
         {
             let mut shown = shared.lock();
             shown.gone = true;
@@ -1355,7 +1388,7 @@ mod provider {
         unsafe {
             let _ = (api.return_provider)(hwnd, WPARAM(0), LPARAM(0), std::ptr::null_mut());
             if let Some(disconnect) = api.disconnect {
-                let _ = disconnect(element(&shared, WINDOW_ID).as_raw());
+                let _ = disconnect(root.as_raw());
             }
         }
     }
@@ -1380,7 +1413,8 @@ mod tests {
         let mut t = Tree::new(node(0, Role::Window, "App", (0.0, 0.0, 400.0, 300.0)), 1.5);
         let side = t.add(0, node(10, Role::Group, "Sidebar", (0.0, 0.0, 100.0, 300.0)));
         let home = Node { selected: Some(true), press: true, ..node(11, Role::ListItem, "Home", (0.0, 20.0, 100.0, 30.0)) };
-        t.add(side, home);
+        let home = t.add(side, home);
+        t.set_focus(home);
         t.add(side, node(12, Role::ListItem, "Search", (0.0, 50.0, 100.0, 30.0)));
         let bar = t.add(0, node(20, Role::ToolBar, "Player", (120.0, 240.0, 260.0, 50.0)));
         let volume = Node {
@@ -1475,7 +1509,12 @@ mod tests {
             check(&|out| (table.GetPatternProvider)(simple.as_raw(), UIA_TogglePatternId, out));
             check(&|out| (table.HostRawElementProvider)(simple.as_raw(), out));
             check(&|out| (part.vtable().Navigate)(part.as_raw(), NavigateDirection_Parent, out));
-            check(&|out| (root.vtable().GetFocus)(root.as_raw(), out));
+            let (x, y) = (f64::MAX, f64::MAX);
+            let mut hit = junk;
+            // Beside everything there is still the window.
+            assert_eq!((root.vtable().ElementProviderFromPoint)(root.as_raw(), x, y, &mut hit), S_OK);
+            assert!(hit != junk && !hit.is_null());
+            drop(IRawElementProviderFragment::from_raw(hit));
             check(&|out| (item.vtable().SelectionContainer)(item.as_raw(), out));
             // A failure leaves nothing behind either.
             let mut out = junk;
@@ -1573,6 +1612,10 @@ mod tests {
             let r = home.CurrentBoundingRectangle().expect("place");
             let (w, h) = (r.right - r.left, r.bottom - r.top);
             assert!(h > 0 && w >= h * 3, "100 by 30: {r:?}");
+            // Wine does not tell.
+            if let Ok(here) = home.CurrentHasKeyboardFocus() {
+                assert_eq!(here.as_bool(), GetForegroundWindow() == hwnd, "only the window in front");
+            }
             let above = walker.GetParentElement(&home).expect("parent");
             assert_eq!(above.CurrentName().expect("name").to_string(), "Sidebar");
             let item = home.GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(UIA_SelectionItemPatternId);

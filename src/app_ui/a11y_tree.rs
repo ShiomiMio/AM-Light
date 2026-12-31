@@ -82,7 +82,8 @@ fn hand_out<'a>(
     texts: impl Iterator<Item = Zoned<'a>>,
 ) -> Vec<(&'a DrawnText, Zone)> {
     let mut loose = Vec::new();
-    for (t, zone, covered) in texts {
+    // What is left to see of a password or token is not to be read out either.
+    for (t, zone, covered) in texts.filter(|(t, ..)| !t.text.contains("•••")) {
         let (x, y) = (t.rect.center_x(), t.rect.center_y());
         let on = places
             .iter_mut()
@@ -619,11 +620,16 @@ impl AppUi {
 
     fn text_part(t: &DrawnText, zone: Zone) -> Part {
         let level = heading_level(t);
+        // A running clock stays the same element, or a reader would lose its place every second.
+        let id = match is_clock(t.text.trim_start_matches('-')) {
+            true => debug_key(&("clock", zone)),
+            false => debug_key(&("text", t.text.as_str())),
+        };
         Part {
             rect: t.rect,
             zone,
             node: Node {
-                id: debug_key(&("text", t.text.as_str())),
+                id,
                 role: if level > 0 { Role::Heading } else { Role::Text },
                 level,
                 name: t.text.clone(),
@@ -858,9 +864,17 @@ impl AppUi {
         }
         let drawn = joined(texts);
         let icon = rect.w <= ICON_BUTTON && rect.h <= ICON_BUTTON;
+        if matches!(action, UiAction::FocusTokenBox) {
+            (node.name, node.help) = ("Media-User-Token".into(), drawn);
+            return node;
+        }
         if node.role == Role::Edit {
             node.name = plain_name(action).map(label).unwrap_or_default();
-            node.secret = matches!(action, UiAction::FocusNasField(2));
+            node.secret = matches!(
+                action,
+                UiAction::FocusNasField(2)
+                    | UiAction::PluginFocusInput(PluginFocusedInput::SecretField { .. })
+            );
             node.value = Some(match action {
                 _ if node.secret => String::new(),
                 UiAction::FocusSearch => self.search_query.clone(),
@@ -1577,12 +1591,25 @@ mod tests {
             texts: Vec::new(),
         };
         let mut places = [place(0, 0.0, 700.0), place(1, 590.0, 80.0)];
-        let texts = [text("Song", 80.0, 10.0), text("Button", 600.0, 10.0), text("Below", 0.0, 90.0)];
+        let texts = [
+            text("Song", 80.0, 10.0),
+            text("Button", 600.0, 10.0),
+            text("Below", 0.0, 90.0),
+            text("eyJhbGciOi••••••••a1b2c3", 300.0, 10.0),
+        ];
         let hidden = DrawnText { layer: 0, ..text("Under the bar", 0.0, 90.0) };
         let texts = texts.iter().map(|t| (t, Zone::Content, false));
         let loose = hand_out(&mut places, texts.chain([(&hidden, Zone::Content, true)]));
         let names = [joined(&places[0].texts), joined(&places[1].texts)];
-        assert_eq!(names, ["Song", "Button"]);
+        assert_eq!(names, ["Song", "Button"], "and nothing of the token");
         assert_eq!(loose.len(), 1);
+    }
+
+    #[test]
+    fn a_running_clock_stays_the_same_element() {
+        let id = |t: &str| AppUi::text_part(&text(t, 0.0, 0.0), Zone::Player).node.id;
+        assert_eq!(id("1:23"), id("1:24"));
+        assert_eq!(id("-2:01"), id("-2:00"));
+        assert_ne!(id("Night Drive"), id("Lumen"));
     }
 }
