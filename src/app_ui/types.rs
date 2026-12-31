@@ -3831,14 +3831,22 @@ impl PlayHistoryDiskStore {
     }
 
     pub fn load_from_path(path: &std::path::Path) -> Self {
-        let Ok(raw) = AppSettings::read_file_patiently(path) else {
-            return Self::default();
+        Self::try_load_from_path(path).unwrap_or_default()
+    }
+
+    /// `None`: the file is there but cannot be read now. Until it could be, a save moves it aside
+    /// instead of replacing it.
+    pub fn try_load_from_path(path: &std::path::Path) -> Option<Self> {
+        let raw = match AppSettings::read_file_patiently(path) {
+            Ok(raw) => raw,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Some(Self::default()),
+            Err(_) => return None,
         };
-        serde_json::from_slice(&raw).unwrap_or_else(|e| {
+        Some(serde_json::from_slice(&raw).unwrap_or_else(|e| {
             crate::logger::warn("History", &format!("the listening history is damaged: {e}"));
             AppSettings::keep_corrupt_copy(path, &raw);
             Self::readable_part(&raw)
-        })
+        }))
     }
 
     /// Every play of a damaged file that can still be read.
@@ -3865,10 +3873,20 @@ impl PlayHistoryDiskStore {
         }
     }
 
-    pub fn load() -> Self {
-        Self::cache_path()
-            .map(|p| Self::load_from_path(&p))
-            .unwrap_or_default()
+    /// Waits for a file that another program holds open for longer.
+    pub async fn load_when_readable() -> Self {
+        let mut pause = std::time::Duration::from_secs(1);
+        for _ in 0..6 {
+            let load = || Self::cache_path().map(|p| Self::try_load_from_path(&p));
+            match tokio::task::spawn_blocking(load).await {
+                Ok(Some(None)) => {}
+                Ok(Some(Some(store))) => return store,
+                _ => break,
+            }
+            tokio::time::sleep(pause).await;
+            pause *= 2;
+        }
+        Self::default()
     }
 
     pub fn entries_for(&self, backend: PlaybackBackend) -> &[PlayHistoryEntry] {

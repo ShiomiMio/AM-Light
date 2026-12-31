@@ -2195,6 +2195,10 @@ impl AppSettings {
         if let Some(parent) = path.parent() {
             let _ = fs::create_dir_all(parent);
         }
+        if let Err(e) = crate::plugins::secret_store::set_unread_aside(path) {
+            crate::logger::warn("Settings", &e);
+            return;
+        }
         static TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         let seq = TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let tmp_name = format!("settings_v2.{}.{seq}.tmp", std::process::id());
@@ -2295,6 +2299,7 @@ impl AppSettings {
                 _ => break,
             }
         }
+        crate::plugins::secret_store::note_read(path, &res);
         res
     }
 

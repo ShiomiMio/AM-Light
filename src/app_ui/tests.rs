@@ -25499,6 +25499,30 @@ fn a_damaged_listening_history_loses_only_what_is_damaged() {
 }
 
 #[test]
+fn a_listening_history_that_could_not_be_read_is_not_replaced() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let dir = crate::paths::ScopedTestDataDir::temp_unique("history_locked");
+    let path = dir.root().join("play_history.json");
+    let store = |id: &str| {
+        let mut store = PlayHistoryDiskStore::default();
+        store.record_play(PlaybackBackend::NetEase, test_track(id, id, "Artist"), 1000, None);
+        store
+    };
+    let first = |path: &std::path::Path| {
+        let store = PlayHistoryDiskStore::load_from_path(path);
+        store.entries_for(PlaybackBackend::NetEase)[0].track.id.clone()
+    };
+    store("ne:old").save_to_path(&path);
+
+    let held = fs::OpenOptions::new().read(true).share_mode(0).open(&path).unwrap();
+    assert!(PlayHistoryDiskStore::try_load_from_path(&path).is_none());
+    drop(held);
+    store("ne:new").save_to_path(&path);
+    assert_eq!(first(&path), "ne:new");
+    assert_eq!(first(&dir.root().join("play_history.json.unread")), "ne:old");
+}
+
+#[test]
 fn a_like_that_was_not_saved_is_taken_back() {
     use windows::core::w;
 

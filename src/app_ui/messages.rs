@@ -3657,6 +3657,7 @@ impl AppUi {
                 }
                 AsyncMsg::LocalPlayHistoryLoaded(store) => {
                     // Merge any entries already recorded in the current session ahead of disk entries
+                    let had_plays = !self.play_history_store.by_backend.is_empty();
                     for (tag, disk_entries) in store.by_backend {
                         let cur = self.play_history_store.by_backend.entry(tag).or_default();
                         if cur.is_empty() {
@@ -3669,6 +3670,9 @@ impl AppUi {
                                 PLAY_HISTORY_MAX_PER_BACKEND,
                             );
                         }
+                    }
+                    if had_plays {
+                        self.save_play_history_async();
                     }
                     self.recent_history_rev = self.recent_history_rev.wrapping_add(1);
                 }

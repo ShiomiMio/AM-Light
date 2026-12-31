@@ -2519,9 +2519,7 @@ impl AppUi {
             let tx_hist = self.tx.clone();
             let hwnd_hist = self.wake_hwnd;
             self.rt.spawn(async move {
-                let store = tokio::task::spawn_blocking(PlayHistoryDiskStore::load)
-                    .await
-                    .unwrap_or_default();
+                let store = PlayHistoryDiskStore::load_when_readable().await;
                 let _ = tx_hist.send(AsyncMsg::LocalPlayHistoryLoaded(store));
                 Self::post_ui_wake(hwnd_hist);
             });
