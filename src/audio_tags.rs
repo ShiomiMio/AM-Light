@@ -361,7 +361,7 @@ pub fn write_audio_tags(
     })
 }
 
-fn is_sharing_violation(err: &std::io::Error) -> bool {
+pub(crate) fn is_sharing_violation(err: &std::io::Error) -> bool {
     err.kind() == std::io::ErrorKind::PermissionDenied || err.raw_os_error() == Some(32)
 }
 
