@@ -2908,6 +2908,7 @@ impl D2DRenderer {
                 .lyrics_backdrop_gpu
                 .as_ref()
                 .is_some_and(|g| g.has_transient_surfaces())
+            || self.last_lyrics_backdrop_src.is_some()
             || self.soft_content_slot.bitmap.is_some();
         if !had_any {
             return;
