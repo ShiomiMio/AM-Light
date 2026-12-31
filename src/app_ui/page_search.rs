@@ -142,13 +142,15 @@ fn kind_word(kind: &str, fallback: &'static str) -> &'static str {
     }
 }
 
-/// Errors that name something the user can fix are told as they are, the rest is technical.
+/// Errors that name something the user can do about them are told as they are, the rest is technical.
 fn is_account_error(err: &str) -> bool {
     err.contains("登录")
         || err.contains("会员")
         || err.contains("音源")
         || err.contains("Cookie")
         || err.contains("Token")
+        // Trying again at once would only make it worse.
+        || err.contains("频繁")
 }
 
 /// The second line of a tile: names stay as they are, a number of songs is put into words.
@@ -1055,6 +1057,13 @@ mod tests {
         );
         assert_eq!(pick_top_hits("nobody", &artists, &songs, &albums, &[], 2)[0], TopHit::Artist(1));
         assert!(pick_top_hits("x", &[], &[], &[], &[], 6).is_empty());
+    }
+
+    #[test]
+    fn an_error_that_asks_for_patience_is_told_as_it_is() {
+        assert!(is_account_error("Spotify 请求过于频繁 (429 限流)，请等待 30 秒后重试"));
+        assert!(is_account_error("请先登录网易云音乐"));
+        assert!(!is_account_error("error sending request for url"));
     }
 
     #[test]
