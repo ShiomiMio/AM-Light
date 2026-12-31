@@ -1754,12 +1754,18 @@ impl AppUi {
         self.search_focused = in_search;
         self.token_box_focused =
             self.route == PageRoute::Settings && self.token_box_rect.contains(x, y);
+        // The library pages scroll their field below the top bar, and panels open above it.
         self.local_filter_focused = (self.route == PageRoute::LocalMusic
             || self.library_page().is_some())
-            && self.local_filter_rect.contains(x, y);
+            && self.local_filter_rect.contains(x, y)
+            && self.hit_regions.iter().rev().find(|h| h.rect.contains(x, y)).is_some_and(|h| {
+                matches!(h.action, UiAction::FocusLocalFilter | UiAction::ClearLocalFilter)
+            });
         self.detail_ui.filter_focused = matches!(self.route, PageRoute::ContainerDetail { .. })
-            && y >= TOP_BAR_GUARD_H
-            && self.detail_ui.filter_rect.contains(x, y);
+            && self.detail_ui.filter_rect.contains(x, y)
+            && self.hit_regions.iter().rev().find(|h| h.rect.contains(x, y)).is_some_and(|h| {
+                matches!(h.action, UiAction::FocusDetailFilter | UiAction::ClearDetailFilter)
+            });
         self.custom_source_ui.url_focused = self.custom_source_url_box_shown()
             && self.custom_source_ui.url_box_rect.w > 10.0
             && self.custom_source_ui.url_box_rect.contains(x, y);

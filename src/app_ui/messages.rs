@@ -3300,7 +3300,7 @@ impl AppUi {
                     self.ne_inbox.sending = false;
                     match res {
                         Ok(()) => {
-                            self.ne_inbox.composer_text.clear();
+                            self.ne_inbox.take_sent(peer_uid, &text);
                             if self.ne_inbox.active_thread.as_ref().is_some_and(|t| t.0 == peer_uid) {
                                 let now_ms = (current_unix_sec() as i64) * 1000;
                                 self.ne_inbox.thread_messages.push(netease_api::NePrivateMessageItem {

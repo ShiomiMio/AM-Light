@@ -249,6 +249,7 @@ impl AppUi {
     /// Whether the open page has a filter field that takes the keyboard now.
     pub(in crate::app_ui) fn filter_field_focused(&self) -> bool {
         self.local_filter_focused
+            && !self.show_lyrics_overlay
             && (self.route == PageRoute::LocalMusic
                 || (self.library_page().is_some() && self.local_filter_rect.w > 0.0))
     }
@@ -292,6 +293,10 @@ impl AppUi {
             return false;
         }
         self.context_menu = None;
+        if self.library_page().is_some() {
+            // The field scrolls with the page.
+            self.scroll_page_to_top();
+        }
         self.execute_action(UiAction::FocusLocalFilter);
         true
     }
