@@ -264,21 +264,21 @@ impl AppUi {
 
     fn draw_queue_header(&mut self, r: &mut D2DRenderer, pop: RectF, q: &[AgentTrackInput]) {
         let mut right = pop.right() - 16.0;
-        // "Clear" acts at once and can be taken back right where it was.
+        // Removing acts at once and can be taken back up here; after "Clear" right where that was.
         let undo = self.can_restore_queue(q);
-        let (label, action) = if undo {
-            ("撤销", UiAction::RestoreClearedQueue)
-        } else {
-            ("清除", UiAction::ClearUpcomingQueue)
-        };
-        if undo || (self.base_queue_editable() && q.len() > self.cached_queue_upcoming_at) {
+        let clear = self.base_queue_editable() && q.len() > self.cached_queue_upcoming_at;
+        let buttons = [
+            clear.then_some(("清除", "clear", UiAction::ClearUpcomingQueue)),
+            undo.then_some(("撤销", "undo", UiAction::RestoreClearedQueue)),
+        ];
+        for (label, key, action) in buttons.into_iter().flatten() {
             let w = r
                 .measure_single_line_text_width(&i18n::translate_ui_text(label), 12.6, 500)
                 .ceil()
                 .max(24.0);
             let btn = RectF::new(right - w - 8.0, pop.y + 10.0, w + 16.0, 30.0);
             let hov = btn.contains(self.mouse_pos.0, self.mouse_pos.1);
-            let hov_t = self.eval_hover_alpha(fnv1a_hover_key("queue_pop", "clear"), hov);
+            let hov_t = self.eval_hover_alpha(fnv1a_hover_key("queue_pop", key), hov);
             r.draw_text(
                 label,
                 RectF::new(right - w - 1.0, btn.y, w + 2.0, btn.h),

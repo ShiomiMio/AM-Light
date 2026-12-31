@@ -744,8 +744,8 @@ pub struct AppUi {
     paused_by_user: bool,
     /// Queue row picked up in the queue popover.
     queue_drag_track: Option<AgentTrackInput>,
-    /// What "Clear" took out of the queue, and the song that was playing.
-    cleared_queue: Option<(Vec<AgentTrackInput>, AgentTrackInput)>,
+    /// What was taken out of the queue since it was opened, the newest last.
+    queue_undo: Vec<queue_control::RemovedSongs>,
     queue_saver: queue_session::QueueSaver,
     /// First upcoming row of `cached_queue_tracks`.
     cached_queue_upcoming_at: usize,

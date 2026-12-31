@@ -214,7 +214,63 @@ fn queue_rows_can_be_removed_moved_and_cleared() {
     ui.execute_action(UiAction::RestoreClearedQueue);
     assert_eq!(all(&ui), "abqpd", "Undo brings the songs back in their order");
     ui.execute_action(UiAction::RestoreClearedQueue);
-    assert_eq!(all(&ui), "abqpd", "and only once");
+    assert_eq!(all(&ui), "abqcpd", "again: the song removed before that");
+    ui.execute_action(UiAction::RestoreClearedQueue);
+    assert_eq!(all(&ui), "abqcpd", "nothing more was removed");
+
+    // Once other songs stand where it was, a removed one has no place to go back to.
+    ui.remove_queue_row(5);
+    ui.remove_queue_row(4);
+    ui.play_next_queue.push_back(song("local:x"));
+    ui.play_next_changed();
+    ui.execute_action(UiAction::RestoreClearedQueue);
+    assert_eq!(all(&ui), "abqcx");
+}
+
+#[test]
+fn songs_removed_from_the_players_own_list_go_back_to_their_place() {
+    let be = PlaybackBackend::Local;
+    let mut ui = ui_playing(be, &[], "local:b");
+    ui.test_base_queue = None;
+    // One song is in the list twice.
+    let list = ["local:a", "local:b", "local:c", "local:a", "local:d"];
+    assert!(native_player::restore_queue(native_player::QueueState {
+        backend_tag: be.mode_tag().to_string(),
+        queue: songs(&list),
+        index: 1,
+        ..Default::default()
+    }));
+    let now = || native_player::get_queue_tracks();
+    ui.play_next_queue = songs(&["local:q"]).into();
+    ui.remove_queue_row(3);
+    ui.remove_queue_row(3);
+    assert_eq!(ids(&now()), ["local:a", "local:b", "local:d"]);
+    ui.execute_action(UiAction::ClearUpcomingQueue);
+    assert_eq!(ids(&now()), ["local:a", "local:b"]);
+    for _ in 0..3 {
+        ui.execute_action(UiAction::RestoreClearedQueue);
+    }
+    assert_eq!(ids(&now()), list);
+    assert_eq!(ui.play_next_queue.len(), 1);
+    assert_eq!(native_player::get_queue_index(), 1);
+    ui.execute_action(UiAction::ClearUpcomingQueue);
+    ui.execute_action(UiAction::RestoreClearedQueue);
+    assert_eq!(ids(&now()), list, "a song that is twice in the list comes back as well");
+    let _ = native_player::stop_and_clear_timed(std::time::Duration::from_millis(400));
+
+    // The mixed list, shuffled.
+    ui.hybrid_queue = songs(&["local:a", "local:b", "local:c", "local:d"]);
+    ui.hybrid_original_queue = songs(&["local:d", "local:c", "local:b", "local:a"]);
+    ui.hybrid_queue_index = 1;
+    ui.hybrid_queue_active = true;
+    ui.remove_queue_row(3);
+    ui.execute_action(UiAction::ClearUpcomingQueue);
+    assert_eq!((ui.hybrid_queue.len(), ui.play_next_queue.len()), (2, 0));
+    ui.execute_action(UiAction::RestoreClearedQueue);
+    ui.execute_action(UiAction::RestoreClearedQueue);
+    assert_eq!(ids(&ui.hybrid_queue), ["local:a", "local:b", "local:c", "local:d"]);
+    assert_eq!(ids(&ui.hybrid_original_queue), ["local:d", "local:c", "local:b", "local:a"]);
+    assert_eq!(ui.play_next_queue.len(), 1, "only this one is a \"play next\" song");
 }
 
 #[test]

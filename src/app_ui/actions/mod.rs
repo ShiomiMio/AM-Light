@@ -870,7 +870,7 @@ impl AppUi {
                         self.settings.reduce_motion,
                     );
                     self.queue_fx = QueueFx::default();
-                    self.cleared_queue = None;
+                    self.queue_undo.clear();
                 }
             }
             UiAction::ToggleMorePopover => {
@@ -961,7 +961,7 @@ impl AppUi {
                 self.remove_queue_row(idx);
             }
             UiAction::ClearUpcomingQueue => self.clear_upcoming_queue(),
-            UiAction::RestoreClearedQueue => self.restore_cleared_queue(),
+            UiAction::RestoreClearedQueue => self.restore_removed_songs(),
             UiAction::RefreshCurrentView => {
                 self.failed_art.clear();
                 let cur = self.route.clone();
