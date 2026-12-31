@@ -762,8 +762,11 @@ fn previous_and_the_ends_of_the_list_work_the_same_on_spotify() {
     assert_eq!(ui.smtc.title, song("sp:1").name);
     assert!(ui.smtc.position_sec < 1.0, "a song under way starts over");
     assert_eq!(banner(&ui), "");
+    ui.smtc.position_sec = 2.0;
+    ui.playhead_anchor_sec = 2.0;
     ui.control_player("prev", None);
-    assert_eq!(banner(&ui), "已是第一首");
+    assert!(ui.smtc.position_sec < 1.0, "the first song starts over at any point");
+    assert_eq!(banner(&ui), "");
 
     ui.banner_text = None;
     ui.control_player("next", None);

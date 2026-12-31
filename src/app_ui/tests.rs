@@ -1204,7 +1204,7 @@ fn lyrics_cover_clarity_policy_and_track_change_latching() {
         "true:{}:{}",
         d2d_renderer::MAX_UNCOMPRESSED_HERO_DECODE_DIM,
         am_api::artwork_canonical_stem_ref(&fetch_url)
-    ), None);
+    ), FailedArt::default());
     assert!(ui.lyrics_uncompressed_fallback_needed(am_url, &fetch_url, false));
     assert!(!ui.lyrics_uncompressed_fallback_needed(am_url, &fetch_url, true));
     assert!(!ui.lyrics_uncompressed_fallback_needed(ne_url, ne_url, false));
@@ -2370,10 +2370,9 @@ fn idle_next_prev_toggle_never_stick_playback_loading_and_show_idle_notice() {
     ui.banner_text = None;
     ui.execute_action(UiAction::PrevTrack);
     assert!(!ui.playback_loading);
-    assert_eq!(
-        ui.banner_text.as_ref().map(|(m, e, _)| (m.as_str(), *e)),
-        Some(("已是第一首", false))
-    );
+    assert_eq!(ui.smtc.title, "Track A");
+    assert_eq!(ui.smtc.position_sec, 0.0, "the first song starts over");
+    assert!(ui.banner_text.is_none());
 }
 
 #[test]

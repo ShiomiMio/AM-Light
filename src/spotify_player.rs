@@ -5588,8 +5588,8 @@ enum ManualSkip {
     To(usize),
 }
 
-/// Where Next / Previous go: Previous restarts a song that has played for a while, and without
-/// repeat both stop at the ends of the queue, like the built-in player.
+/// Where Next / Previous go: Previous restarts a song that has played for a while. Without repeat
+/// Next stops at the end of the queue and Previous restarts the first song, like the built-in player.
 fn manual_skip_target(
     is_next: bool,
     queue_len: usize,
@@ -5614,6 +5614,8 @@ fn manual_skip_target(
         ManualSkip::To(index - 1)
     } else if repeat.is_active() {
         ManualSkip::To(queue_len - 1)
+    } else if position_sec > 0.0 {
+        ManualSkip::Restart
     } else {
         ManualSkip::Stay
     }
@@ -7577,7 +7579,7 @@ https://audio-ak-spotify-com.akamaized.net/audio/0123456789abcdef?token=sig1
         assert_eq!(manual_skip_target(true, 3, 2, 90.0, all), To(0));
         assert_eq!(manual_skip_target(false, 3, 1, 1.0, off), To(0));
         assert_eq!(manual_skip_target(false, 3, 1, 9.0, off), Restart);
-        assert_eq!(manual_skip_target(false, 3, 0, 1.0, off), Stay);
+        assert_eq!(manual_skip_target(false, 3, 0, 1.0, off), Restart);
         assert_eq!(manual_skip_target(false, 3, 0, 1.0, all), To(2));
         assert_eq!(manual_skip_target(true, 0, 0, 0.0, all), Stay);
     }

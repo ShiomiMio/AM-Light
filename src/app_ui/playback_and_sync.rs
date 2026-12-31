@@ -760,18 +760,22 @@ impl AppUi {
         })
     }
 
-    /// What to say when there is no next (or previous) song in the list Spotify plays.
-    fn spotify_list_ends(&self, forward: bool) -> Option<&'static str> {
+    /// Whether there is no next (or previous) song in the list of a player with its own queue.
+    fn list_ends(&self, forward: bool) -> bool {
         let base = self.base_queue_tracks();
-        let at = self.current_base_index(&base)?;
+        let Some(at) = self.current_base_index(&base) else {
+            return false;
+        };
         // Which of two equal songs is playing is not known.
-        if base.iter().filter(|t| same_queue_song(t, &base[at])).count() > 1 {
-            return None;
-        }
-        if forward {
-            (at + 1 == base.len()).then_some("已是最后一首")
-        } else {
-            (at == 0).then_some("已是第一首")
+        let known = base.iter().filter(|t| same_queue_song(t, &base[at])).count() == 1;
+        known && at == if forward { base.len() - 1 } else { 0 }
+    }
+
+    /// Previous on the first song of a list plays it from the start, like Apple Music. One that is
+    /// still loading starts there anyway.
+    fn restart_first_song(&mut self) {
+        if !self.playback_loading {
+            self.control_player("seek", Some(0.0));
         }
     }
 
@@ -929,7 +933,7 @@ impl AppUi {
                             crate::native_player::set_bili_video_startup_hold(false);
                             self.bili_video_engine.set_startup_hold(false);
                         }
-                        self.set_banner("已是第一首".to_string(), false);
+                        self.restart_first_song();
                         return;
                     }
                 }
@@ -950,16 +954,19 @@ impl AppUi {
                 self.control_player("seek", Some(0.0));
                 return;
             }
-            if backend == PlaybackBackend::Spotify
+            if (backend == PlaybackBackend::Spotify || own_transport && is_prev)
                 && !settling
                 && !self.hybrid_queue_active
                 && !self.repeat_on
                 && !self.repeat_mode.is_active()
+                && self.list_ends(is_next)
             {
-                if let Some(edge) = self.spotify_list_ends(is_next) {
-                    self.set_banner(edge.to_string(), false);
-                    return;
+                if is_prev {
+                    self.restart_first_song();
+                } else {
+                    self.set_banner("已是最后一首".to_string(), false);
                 }
+                return;
             }
             if own_transport {
                 self.skipped_from =
@@ -1043,16 +1050,15 @@ impl AppUi {
                         crate::native_player::set_bili_video_startup_hold(false);
                         self.bili_video_engine.set_startup_hold(false);
                     }
+                    if is_prev {
+                        self.restart_first_song();
+                        return;
+                    }
                     self.playback_loading = false;
                     self.playback_loading_started = None;
                     self.playback_loading_track_id = None;
                     self.playback_loading_container_id = None;
-                    let msg = if is_next {
-                        "已是最后一首"
-                    } else {
-                        "已是第一首"
-                    };
-                    self.set_banner(msg.to_string(), false);
+                    self.set_banner("已是最后一首".to_string(), false);
                     return;
                 }
                 self.smtc.position_sec = 0.0;
