@@ -1427,8 +1427,9 @@ mod tests {
         assert_eq!(bar.activity_t, 1.0);
         assert!(!bar.is_animating(false), "nothing moves while it waits");
         let ms = bar.wake_ms().expect("asks for the frame that starts the fade");
-        bar.pass_time(ms as f32 / 1000.0 - 0.08);
-        bar.step(0.08, 390.0, 0.0, 4000.0, false, false, false);
+        std::thread::sleep(std::time::Duration::from_millis(ms.into()));
+        // The main loop counts a frame after a rest as an ordinary one.
+        bar.step(1.0 / 60.0, 390.0, 0.0, 4000.0, false, false, false);
         assert!(bar.is_animating(false) && bar.wake_ms().is_none());
         for _ in 0..120 {
             bar.step(1.0 / 60.0, 390.0, 0.0, 4000.0, false, false, false);

@@ -19,6 +19,8 @@ const NOT_FOR_MENUS: [std::ops::RangeInclusive<u16>; 4] =
 const AIM: std::time::Duration = std::time::Duration::from_millis(260);
 /// How long the pointer rests on a row before its submenu opens, so that passing over it does not.
 const REST: std::time::Duration = std::time::Duration::from_millis(110);
+/// A click on the row this soon after its submenu opened was meant to open it, not to close it.
+const CLICK: std::time::Duration = std::time::Duration::from_millis(500);
 /// Letters typed within this time of each other look for one word.
 const TYPING: std::time::Duration = std::time::Duration::from_millis(900);
 
@@ -49,6 +51,8 @@ pub(in crate::app_ui) struct MenuNav {
     look_at: Option<Instant>,
     /// Row with a submenu on which the pointer rests, 0 for none.
     rests_on: u8,
+    /// When the resting pointer opened a submenu.
+    opened_at: Option<Instant>,
 }
 
 impl MenuNav {
@@ -135,6 +139,10 @@ impl MenuNav {
             self.look_at = Some(Instant::now() + AIM);
         }
         !aims
+    }
+
+    pub fn just_opened(&self) -> bool {
+        self.opened_at.is_some_and(|t| t.elapsed() < CLICK)
     }
 
     /// Whether the pointer has stayed where it is for long enough. Called for every frame.
@@ -480,6 +488,7 @@ impl AppUi {
         } else if self.menu_nav.pointer_rested() {
             let (x, y) = self.mouse_pos;
             self.settle_submenu(x, y);
+            self.menu_nav.opened_at = Some(Instant::now());
         }
     }
 
@@ -533,10 +542,10 @@ impl AppUi {
     /// The same row again closes it.
     pub(in crate::app_ui) fn toggle_context_submenu(&mut self, kind: u8) {
         let open = self.context_menu.as_ref().map_or(0, ContextMenuState::floating_submenu);
-        if open == kind {
-            self.leave_context_submenu();
-        } else {
+        if open != kind {
             self.open_context_submenu(kind);
+        } else if !self.menu_nav.just_opened() {
+            self.leave_context_submenu();
         }
     }
 }
@@ -709,6 +718,14 @@ mod tests {
         std::thread::sleep(REST);
         go(&mut ui, 101.0, 41.0);
         ui.step_menu_aim();
+        assert_eq!(open(&ui), 4);
+        // The click that was under way while it opened leaves it open, a later one closes it.
+        ui.execute_action(UiAction::ToggleContextPlaylistSubmenu);
+        assert_eq!(open(&ui), 4);
+        ui.menu_nav.opened_at = None;
+        ui.execute_action(UiAction::ToggleContextPlaylistSubmenu);
+        assert_eq!(open(&ui), 0);
+        ui.execute_action(UiAction::ToggleContextPlaylistSubmenu);
         assert_eq!(open(&ui), 4);
         {
             let cm = ui.context_menu.as_mut().unwrap();

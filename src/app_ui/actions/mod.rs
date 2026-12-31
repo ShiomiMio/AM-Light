@@ -4989,7 +4989,7 @@ impl AppUi {
                 if self.more_popover_artist_submenu_open
                     && self.more_popover_submenu_devices == devices
                 {
-                    self.more_popover_artist_submenu_open = false;
+                    self.more_popover_artist_submenu_open = self.menu_nav.just_opened();
                 } else {
                     self.open_more_popover_submenu(devices);
                 }
