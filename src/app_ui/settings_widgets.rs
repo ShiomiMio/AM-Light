@@ -876,10 +876,9 @@ impl AppUi {
         } else {
             (bg.with_alpha(bg.a * 0.6), Theme::text_muted())
         };
-        // Fast borderless native pill inside Settings (zero scroll-key `glass_anim_states` thrash
-        // and zero spurious Light Mode dark outlines).
-        let pill_r = if self.settings_window_view { rect.h.min(34.0) * 0.5 } else { 8.5 };
-        r.fill_rounded_rect(rect, pill_r, bg);
+        // Fast borderless native pill (zero scroll-key `glass_anim_states` thrash and zero spurious
+        // Light Mode dark outlines), a capsule like the glass buttons of the pages.
+        r.fill_rounded_rect(rect, rect.h.min(34.0) * 0.5, bg);
         let label = i18n::ui_label(label);
         let size = Self::fitting_size(r, &label, 12.0, 600, rect.w - 10.0, 9.5);
         r.draw_text(

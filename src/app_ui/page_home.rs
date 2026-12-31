@@ -2629,11 +2629,9 @@ impl AppUi {
             line(r, detail, detail_h - 6.0, 13.5, 400, Theme::text_secondary());
         }
         if let Some((label, action)) = button {
-            let bw = r.measure_single_line_text_width(&i18n::ui_label(label), 12.0, 600) + 44.0;
-            let bw = bw.ceil().max(112.0);
-            let accent = Theme::accent();
+            let bw = Self::fitted_w(r, label, 13.0, 600, 34.0, 112.0);
             let rect = RectF::new(cx - bw * 0.5, cy + 20.0, bw, 34.0);
-            self.draw_ipad_pill_btn(r, rect, label, Some(accent), false, Some(action));
+            self.draw_empty_state_button(r, rect, label, Some(Theme::accent()), action);
             cy += button_h;
         }
         // The page adds room for the player bar below this. A message that fits must not scroll.
