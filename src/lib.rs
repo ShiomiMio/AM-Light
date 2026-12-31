@@ -885,7 +885,7 @@ mod win_app {
     mod touch;
     use crate::am_agent;
     use crate::app_ui::{
-        AppThemeMode, AppUi, CloseWindowAction, GlobalHotkeyBinding, GlobalHotkeySlot, PageRoute,
+        AppThemeMode, AppUi, CloseWindowAction, GlobalHotkeyBinding, GlobalHotkeySlot, KeyPress,
         UiAction, WM_APP_GLOBAL_HOTKEY_FALLBACK, WM_APP_SYNC_FULLSCREEN_WINDOW,
         WM_APP_SYNC_GLOBAL_HOTKEYS, WM_APP_SYNC_MINIMAL_WINDOW, WM_APP_SYNC_WINDOW_THEME,
         WM_APP_TRAY_FORCE_EXIT, WM_APP_TRAY_HIDE_WINDOW, WM_APP_TRAY_POPUP_ACTION,
@@ -923,8 +923,8 @@ mod win_app {
     };
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         GetKeyState, RegisterHotKey, ReleaseCapture, SetCapture, TrackMouseEvent, UnregisterHotKey,
-        HOT_KEY_MODIFIERS, TME_LEAVE, TME_NONCLIENT, TRACKMOUSEEVENT, VK_CONTROL, VK_ESCAPE, VK_F10, VK_F5,
-        VIRTUAL_KEY, VK_LCONTROL, VK_LMENU, VK_LWIN, VK_MENU, VK_OEM_COMMA, VK_RCONTROL,
+        HOT_KEY_MODIFIERS, TME_LEAVE, TME_NONCLIENT, TRACKMOUSEEVENT, VK_CONTROL, VK_ESCAPE, VK_F10,
+        VIRTUAL_KEY, VK_LCONTROL, VK_LMENU, VK_LWIN, VK_MENU, VK_RCONTROL,
         VK_RETURN, VK_RMENU, VK_RWIN, VK_SHIFT,
     };
     use crate::window_placement::{onto_a_monitor, WindowPlacement};
@@ -3439,77 +3439,11 @@ mod win_app {
                                         vk, raw_ctrl, raw_alt, shift, win_down,
                                     );
                                 }
-                            } else if vk == VK_ESCAPE.0 {
-                                handled = ctx.ui.handle_escape_key();
-                            } else if !ctrl && !alt && ctx.ui.on_menu_key_down(vk) {
-                                handled = true;
-                            } else if ctx.ui.local_playlist_dialog.is_some()
-                                && !(ctrl && vk == b'V' as u16)
-                            {
-                                // Text reaches the dialog through WM_CHAR; only editing keys
-                                // work here, app shortcuts stay off.
-                                (handled, clip_to_write) = ctx.ui.on_text_key_down(vk, ctrl, shift);
-                            } else if crate::is_f11_fullscreen_shortcut(vk, alt, ctrl, shift)
-                                || crate::is_alt_enter_fullscreen_shortcut(vk, alt, ctrl, shift)
-                            {
-                                suppress_default = true;
-                                if !is_repeat && ctx.ui.toggle_fullscreen_from_shortcut() {
-                                    handled = true;
-                                }
-                            } else if crate::is_alt_left_back_shortcut(vk, alt, ctrl, shift) {
-                                suppress_default = true;
-                                if ctx.ui.trigger_back_navigation() {
-                                    handled = true;
-                                }
-                            } else if ctrl && vk == b'M' as u16 {
-                                ctx.ui.execute_action(UiAction::ToggleMinimalMode);
-                                handled = true;
-                            } else if ctx.ui.on_bili_video_key_down(vk, ctrl, alt, shift, is_repeat) {
-                                suppress_default = true;
-                                handled = true;
-                            } else if ctx.ui.on_playback_shortcut(vk, ctrl, alt, shift, is_repeat)
-                                || ctx.ui.on_app_shortcut(vk, ctrl, alt, shift, is_repeat)
-                            {
-                                handled = true;
-                            } else if ctx.ui.on_local_music_key(vk, ctrl, alt, shift) {
-                                handled = true;
-                            } else if !ctx.ui.search_focused
-                                && !ctx.ui.key_focus_visible()
-                                && !ctx.ui.show_settings_overlay
-                                && !ctx.ui.show_lyrics_overlay
-                                && ((ctx.ui.route == PageRoute::LibAlbums
-                                    && ctx.ui.albums_cover_flow)
-                                    || (ctx.ui.route == PageRoute::LibPlaylists
-                                        && ctx.ui.playlists_cover_flow))
-                                && (vk == 0x25 || vk == 0x27 || vk == 0x0D)
-                            {
-                                // Left (0x25), Right (0x27), Enter (0x0D) navigation in Cover Flow Easter Egg!
-                                handled = ctx.ui.on_cover_flow_key(vk);
-                            } else if ctrl && !shift && vk == b'F' as u16 {
-                                ctx.ui.search_from_shortcut();
-                                handled = true;
-                            } else if ctrl && vk == VK_OEM_COMMA.0 {
-                                ctx.ui.settings_from_shortcut();
-                                handled = true;
-                            } else if ctrl && vk == b'V' as u16 {
-                                if let Some(txt) = read_clip_quick() {
-                                    if ctx.ui.on_paste_text(&txt) {
-                                        handled = true;
-                                    }
-                                }
-                            } else if vk == VK_F5.0 && !ctrl && !alt && !shift {
-                                if !is_repeat {
-                                    handled = ctx.ui.on_key_down(vk);
-                                }
                             } else {
-                                let (k_ok, clip_opt) = ctx.ui.on_text_key_down(vk, ctrl, shift);
-                                if k_ok {
-                                    handled = true;
-                                    clip_to_write = clip_opt;
-                                } else {
-                                    handled =
-                                        ctx.ui.on_focus_key(vk, ctrl, alt, shift, is_repeat);
-                                }
+                                let key = KeyPress { vk, ctrl, alt, shift, repeat: is_repeat };
+                                let done = ctx.ui.on_key_press(key, read_clip_quick);
+                                handled = done.used;
+                                clip_to_write = done.copied;
                             }
                             if handled {
                                 ctx.ui.note_user_interaction();
@@ -3525,6 +3459,10 @@ mod win_app {
                 sync_ime(hwnd);
 
                 if handled || suppress_default {
+                    // `TranslateMessage` has already posted the character of this key. Left in the
+                    // queue, one Esc would empty a search field and then leave it as well.
+                    let mut typed = MSG::default();
+                    let _ = PeekMessageW(&mut typed, Some(hwnd), WM_CHAR, WM_CHAR, PM_REMOVE);
                     LRESULT(0)
                 } else {
                     DefWindowProcW(hwnd, msg, wparam, lparam)

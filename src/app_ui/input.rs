@@ -713,7 +713,7 @@ impl AppUi {
             }
             return self.text_field_char(TextFieldId::Danmaku, ch);
         }
-        if !self.search_focused {
+        if !self.search_focused || self.has_blocking_modal() {
             // Global shortcuts when not typing in search box
             match ch {
                 // The key press already did it, in `on_bili_video_key_down`.
@@ -2399,7 +2399,10 @@ impl AppUi {
         if self.settings.global_hotkeys_enabled
             && GlobalHotkeySlot::ALL
                 .iter()
-                .any(|&slot| self.settings.global_hotkey_for(slot) == binding)
+                .any(|&slot| {
+                    self.settings.is_global_hotkey_slot_enabled(slot)
+                        && self.settings.global_hotkey_for(slot) == binding
+                })
         {
             return false;
         }

@@ -267,6 +267,7 @@ mod fetch;
 mod helpers;
 mod input;
 mod key_focus;
+mod key_route;
 mod lifecycle;
 mod live_tick;
 mod menu_nav;
@@ -321,6 +322,7 @@ mod types;
 
 pub use alpha_index::*;
 pub use comments_modal::{CommentsModalAction, CommentsModalState};
+pub use key_route::KeyPress;
 pub use text_edit::{is_composing, set_composing};
 pub use local_playlists::{LocalPlaylistAction, LocalPlaylistDialog};
 use local_playlists::NEW_LOCAL_PLAYLIST_ID;
