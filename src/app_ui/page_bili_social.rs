@@ -5,7 +5,7 @@
 use super::page_bili_home::{
     bili_border, bili_pill_bg, bili_pill_hover, bili_pink_text, bili_surface, bili_text_muted,
     bili_text_primary, bili_text_secondary, format_bili_count, format_bili_duration,
-    format_bili_pubdate, format_unread_badge, BiliGrid, BILI_PINK,
+    format_bili_pubdate, format_unread_badge, BiliGrid, BILI_PINK, BILI_PINK_TEXT_LIGHT,
 };
 use super::page_bili_ui::land;
 use super::*;
@@ -170,63 +170,20 @@ impl AppUi {
         title: &str,
         subtitle: &str,
     ) -> f32 {
-        let is_light = Theme::is_light();
-        let card_w = w.min(440.0);
-        let card_h = 226.0;
-        let card = RectF::new(x0 + (w - card_w) * 0.5, y + 36.0, card_w, card_h);
-        r.fill_rounded_rect(card, 14.0, bili_surface(is_light));
-        r.stroke_rounded_rect(card, 14.0, bili_border(is_light), 1.0);
-
-        let ic_cx = card.center_x();
-        let ic_cy = card.y + 52.0;
-        r.fill_circle(
-            ic_cx,
-            ic_cy,
-            26.0,
-            BILI_PINK.with_alpha(if is_light { 0.12 } else { 0.20 }),
-        );
-        r.draw_icon(icon, RectF::new(ic_cx - 12.0, ic_cy - 12.0, 24.0, 24.0), BILI_PINK);
-
-        r.draw_text(
-            title,
-            RectF::new(card.x + 20.0, card.y + 88.0, card.w - 40.0, 24.0),
-            16.5,
-            700,
-            bili_text_primary(is_light),
-            TextAlign::Center,
-            true,
-            false,
-        );
-        r.draw_text(
-            subtitle,
-            RectF::new(card.x + 24.0, card.y + 113.0, card.w - 48.0, 36.0),
-            12.8,
-            400,
-            bili_text_secondary(is_light),
-            TextAlign::Center,
-            true,
-            true,
-        );
-
-        let btn = RectF::new(card.center_x() - 66.0, card.y + 164.0, 132.0, 36.0);
-        let hov = self.bili_page_hover(btn);
-        let hov_t = self.eval_hover_alpha(fnv1a_hover_key("bili_soc", "login_cta"), hov);
-        r.fill_rounded_rect(btn, 18.0, BILI_PINK.lerp(Color::rgb(255, 134, 168), hov_t));
-        r.draw_text(
-            "前往登录",
-            btn,
-            13.2,
-            600,
-            Color::rgb(255, 255, 255),
-            TextAlign::Center,
-            true,
-            false,
-        );
-        self.hit_regions.push(HitRegion {
-            rect: btn,
-            action: UiAction::Navigate(PageRoute::Settings),
-        });
-        card.bottom() + 24.0
+        self.draw_empty_state(
+            r,
+            x0,
+            y,
+            w,
+            EmptyState {
+                icon,
+                title,
+                body: subtitle,
+                actions: vec![("前往登录", UiAction::Navigate(PageRoute::Settings))],
+                // The pale pink is too bright for a white label.
+                accent: BILI_PINK_TEXT_LIGHT,
+            },
+        )
     }
 
     /// Placeholder cards with an avatar and two lines, for messages and posts.
@@ -265,8 +222,9 @@ impl AppUi {
         y + rows as f32 * (card_h + gap)
     }
 
+    /// The view of a page or list without entries.
     pub(in crate::app_ui) fn draw_bili_empty_card(
-        &self,
+        &mut self,
         r: &mut D2DRenderer,
         x0: f32,
         y: f32,
@@ -274,26 +232,13 @@ impl AppUi {
         icon: SfIcon,
         label: &str,
     ) -> f32 {
-        let is_light = Theme::is_light();
-        let card = RectF::new(x0, y + 12.0, w, 148.0);
-        r.fill_rounded_rect(card, 12.0, bili_surface(is_light));
-        r.stroke_rounded_rect(card, 12.0, bili_border(is_light), 1.0);
-        r.draw_icon(
-            icon,
-            RectF::new(card.center_x() - 14.0, card.y + 44.0, 28.0, 28.0),
-            bili_text_muted(is_light).with_alpha(0.65),
-        );
-        r.draw_text(
-            label,
-            RectF::new(card.x + 20.0, card.y + 82.0, card.w - 40.0, 24.0),
-            13.8,
-            500,
-            bili_text_muted(is_light),
-            TextAlign::Center,
-            true,
-            false,
-        );
-        card.bottom() + 16.0
+        self.draw_empty_state(
+            r,
+            x0,
+            y,
+            w,
+            EmptyState { icon, title: label, body: "", actions: Vec::new(), accent: BILI_PINK_TEXT_LIGHT },
+        )
     }
 
     fn draw_bili_messages_list(
@@ -507,7 +452,7 @@ impl AppUi {
                 "登录后查看 B 站消息",
                 "支持回复我的、@我的、收到的赞与系统通知",
             );
-            return y + 110.0;
+            return y;
         }
 
         // 4-tab pill bar with per-tab unread badges.
@@ -619,7 +564,7 @@ impl AppUi {
             }
             self.bili_social.msg_items = owned;
         }
-        y + 110.0
+        y
     }
 
     fn draw_bili_dynamic_up_strip(
@@ -1174,7 +1119,7 @@ impl AppUi {
                 "登录后查看关注 UP 主动态",
                 "浏览关注 UP 主的视频更新与日常动态",
             );
-            return y + 110.0;
+            return y;
         }
 
         // Filter segmented pills (`BiliDynamicFilter::ALL`: 视频 / 全部动态).
@@ -1277,7 +1222,7 @@ impl AppUi {
                 );
             }
         }
-        y + 110.0
+        y
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1413,7 +1358,7 @@ impl AppUi {
                 "登录后查看与管理 B 站收藏夹",
                 "浏览你的 B 站收藏夹，一键播放视频或纯音频",
             );
-            return y + 110.0;
+            return y;
         }
 
         let ref_r = RectF::new(x0 + w - 82.0, y + 2.0, 82.0, 30.0);
@@ -1554,6 +1499,6 @@ impl AppUi {
                 UiAction::LoadMoreBiliFavorites,
             );
         }
-        y + 110.0
+        y
     }
 }

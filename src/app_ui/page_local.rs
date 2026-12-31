@@ -3830,7 +3830,11 @@ impl AppUi {
                 title,
                 body,
                 actions: vec![("扫码登录", Self::sources_help())],
-                accent: be.accent_color(),
+                accent: if be == PlaybackBackend::Bilibili {
+                    page_bili_home::BILI_PINK_TEXT_LIGHT
+                } else {
+                    be.accent_color()
+                },
             },
         )
     }
