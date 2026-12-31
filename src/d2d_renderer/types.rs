@@ -1548,6 +1548,13 @@ pub enum SfIcon {
     Info,
     /// One sheet in front of another (copy to the clipboard).
     Copy,
+    /// Like button of the tray menu.
+    Heart,
+    HeartFilled,
+    Lock,
+    LockOpen,
+    /// Quit.
+    Power,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

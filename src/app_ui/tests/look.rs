@@ -3,7 +3,7 @@
 
 use super::*;
 
-const ALL_ICONS: [SfIcon; 78] = {
+const ALL_ICONS: [SfIcon; 84] = {
     use SfIcon::*;
     [
         House, Grid, Radio, Visualizer, Clock, Mic, Albums, MusicNote, PersonSquare,
@@ -16,6 +16,7 @@ const ALL_ICONS: [SfIcon; 78] = {
         Comment, ThumbUp, ThumbUpFilled, ThumbDown, ThumbDownFilled, Coin, Sun, Moon,
         SparklesOutline, Monitor, Layers, SquareBox, Bell, Flame, BiliTv, PlaylistNote, Share,
         Phonetic, Ruby, Copy, Headphones, AlignLeft, AlignCenter, AlignRight, Mail, Info,
+        SpeakerBox, Heart, HeartFilled, Lock, LockOpen, Power,
     ]
 };
 
@@ -34,7 +35,7 @@ fn every_icon_draws_at_every_scale() {
     let (hwnd, com_init, mut r) =
         create_offscreen_test_renderer(windows::core::w!("AMLightIconSheetTest"));
     const CELL: f32 = 32.0;
-    const COLS: usize = 16;
+    const COLS: usize = 18;
     let (bg, ink) = (Color::rgb(16, 16, 19), Color::rgb(245, 245, 247));
     for dpi in [1.0f32, 1.25, 1.5, 2.0] {
         let size = (CELL * COLS as f32 * dpi) as u32;

@@ -55,7 +55,7 @@ impl AppUi {
 
         let mut perf_window = crate::perf_window::PerfWindowBridge::default();
         if settings.perf_monitor_overlay_enabled && wake_hwnd != 0 {
-            perf_window.set_visible(wake_hwnd, true, settings.language);
+            perf_window.set_visible(wake_hwnd, true, settings.language, settings.perf_monitor_window_pos);
         }
         crate::perf_monitor::set_enabled(settings.perf_monitor_overlay_enabled && wake_hwnd != 0);
         let mut lyrics_view = LyricsViewState::default();
@@ -902,6 +902,7 @@ impl AppUi {
             dialog_popped_up_at: None,
             close_prompt_remember: true,
             last_tray_tooltip_title: String::new(),
+            last_tray_tooltip_artist: String::new(),
             show_output_device_popover: false,
             output_device_popover_anchor: RectF::default(),
             output_device_popover_rect: RectF::default(),
@@ -5657,8 +5658,9 @@ impl AppUi {
     pub fn sync_perf_monitor_window(&mut self) {
         let on = self.settings.perf_monitor_overlay_enabled;
         crate::perf_monitor::set_enabled(on && self.wake_hwnd != 0);
+        let pos = self.settings.perf_monitor_window_pos;
         self.perf_window
-            .set_visible(self.wake_hwnd, on, self.settings.language);
+            .set_visible(self.wake_hwnd, on, self.settings.language, pos);
     }
 
     pub fn effective_frame_pacing(&self) -> (u32, u32, Option<u64>) {

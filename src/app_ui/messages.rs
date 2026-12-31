@@ -5871,8 +5871,9 @@ impl AppUi {
                 crate::plugins::bridge::emit_queue_changed_if_enabled(q.len(), cur_idx);
             }
         }
-        if self.smtc.title != self.last_tray_tooltip_title {
+        if self.smtc.title != self.last_tray_tooltip_title || self.smtc.artist != self.last_tray_tooltip_artist {
             self.last_tray_tooltip_title = self.smtc.title.clone();
+            self.last_tray_tooltip_artist = self.smtc.artist.clone();
             Self::post_win_msg(self.wake_hwnd, WM_APP_TRAY_UPDATE_TOOLTIP);
         }
         self.update_viz_subscription();

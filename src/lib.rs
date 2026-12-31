@@ -431,14 +431,32 @@ impl VsyncPacer {
     }
 }
 
-/// Formats the Windows notification-area tooltip for the current playing track.
+/// Tooltip of the tray icon: the app, and below it "Title - Artist" while a song is loaded. Long
+/// names end in "…"; both fit the 127 UTF-16 units Windows keeps.
 #[cfg(feature = "full-app")]
-pub fn format_tray_tooltip(track_title: &str) -> String {
-    let trimmed = track_title.trim();
-    if trimmed.is_empty() {
-        "AM Light".to_string()
-    } else {
-        format!("AM Light - {trimmed}")
+pub fn format_tray_tooltip(title: &str, artist: &str) -> String {
+    const TITLE_UNITS: usize = 72;
+    const ARTIST_UNITS: usize = 40;
+    fn fit(text: &str, max_units: usize) -> std::borrow::Cow<'_, str> {
+        if text.encode_utf16().count() <= max_units {
+            return text.into();
+        }
+        let mut left = max_units - 1;
+        let end = text
+            .char_indices()
+            .find(|(_, c)| {
+                let fits = c.len_utf16() <= left;
+                left = left.saturating_sub(c.len_utf16());
+                !fits
+            })
+            .map_or(text.len(), |(i, _)| i);
+        format!("{}…", text[..end].trim_end()).into()
+    }
+    let (title, artist) = (fit(title.trim(), TITLE_UNITS), fit(artist.trim(), ARTIST_UNITS));
+    match (title.is_empty(), artist.is_empty()) {
+        (true, _) => "AM Light".to_string(),
+        (false, true) => format!("AM Light\n{title}"),
+        (false, false) => format!("AM Light\n{title} - {artist}"),
     }
 }
 
@@ -895,7 +913,7 @@ mod win_app {
     use crate::theme::Theme;
     use crate::audio_viz::{self, WM_APP_AUDIO_WAKE};
     use crate::binaural_dsp;
-    use crate::d2d_renderer::D2DRenderer;
+    use crate::d2d_renderer::{D2DRenderer, UiSurfaceStyle};
     use crate::desktop_lyrics::{DesktopLyricsCommand, WM_APP_DESKTOP_LYRICS_CMD};
     use crate::watchdog::{self, UiStage};
     use crate::win_compat::{
@@ -1591,7 +1609,7 @@ mod win_app {
                         action = Action::None { cancel_timer };
                         return;
                     }
-                    let next_tip = crate::format_tray_tooltip(&ctx.ui.smtc.title);
+                    let next_tip = crate::format_tray_tooltip(&ctx.ui.smtc.title, &ctx.ui.smtc.artist);
                     match ctx.tray_tooltip_gate.evaluate(&next_tip, now) {
                         crate::TrayTooltipDecision::SkipIdentical => {
                             let cancel_timer = ctx.tray_tooltip_timer_armed;
@@ -1799,7 +1817,7 @@ mod win_app {
                     ctx.renderer.clear_window_transition_dcomp();
                     ctx.ui.close_prompt_open = false;
                     ctx.ui.close_prompt_open_spring.snap(0.0);
-                    let tip = crate::format_tray_tooltip(&ctx.ui.smtc.title);
+                    let tip = crate::format_tray_tooltip(&ctx.ui.smtc.title, &ctx.ui.smtc.artist);
                     let cancel_timer = ctx.tray_tooltip_timer_armed;
                     ctx.tray_tooltip_timer_armed = false;
                     snapshot = Some((
@@ -1938,11 +1956,21 @@ mod win_app {
         let _ = InvalidateRect(Some(hwnd), None, false);
     }
 
-    fn build_tray_menu_state(ctx: &WindowContext) -> crate::tray_menu::TrayMenuState {
+    fn build_tray_menu_state(ctx: &mut WindowContext) -> crate::tray_menu::TrayMenuState {
+        let artwork_key = ctx.ui.smtc.artwork_url.clone();
+        let has_cover = artwork_key.as_deref().is_some_and(|k| {
+            let loaded = ctx.renderer.has_artwork(k, false) || ctx.renderer.has_artwork(k, true);
+            if !loaded {
+                // Nothing else asks for covers while the main window is hidden.
+                ctx.ui.request_artwork_sized(&ctx.renderer, k, false, 128);
+            }
+            loaded
+        });
         crate::tray_menu::TrayMenuState {
             title: ctx.ui.smtc.title.clone(),
             artist: ctx.ui.smtc.artist.clone(),
-            artwork_key: ctx.ui.smtc.artwork_url.clone(),
+            artwork_key,
+            has_cover,
             is_playing: ctx.ui.smtc.status == "Playing",
             is_liked: ctx.ui.is_current_track_liked(),
             can_like: ctx.ui.can_like_current_track(),
@@ -1950,34 +1978,33 @@ mod win_app {
             desktop_lyrics_locked: ctx.ui.settings.desktop_lyrics_locked,
             minimal_mode: ctx.ui.minimal_mode,
             is_light: crate::theme::Theme::is_light(),
+            solid: ctx.ui.settings.effective_surface_style() == UiSurfaceStyle::Solid,
             accent: crate::theme::Theme::accent(),
         }
     }
 
-    unsafe fn refresh_tray_menu_if_open(ctx: &mut WindowContext) {
-        let state = build_tray_menu_state(ctx);
-        let needs_refresh = ctx
-            .tray_menu
-            .as_ref()
-            .is_some_and(|tm| tm.is_visible() && *tm.last_state() != state);
-        if !needs_refresh {
+    /// Redraws the open tray menu when what it shows has changed, or always with `force`.
+    unsafe fn refresh_tray_menu_if_open(ctx: &mut WindowContext, force: bool) {
+        if !ctx.tray_menu.as_ref().is_some_and(|tm| tm.is_visible()) {
             return;
         }
-        let cover_bmp = state
-            .artwork_key
-            .as_deref()
-            .and_then(|k| ctx.renderer.get_cached_artwork_bitmap(k));
+        let state = build_tray_menu_state(ctx);
         if let Some(ref mut tm) = ctx.tray_menu {
-            let _ = tm.refresh(&ctx.renderer.dwrite, state, cover_bmp.as_ref());
+            if force || *tm.last_state() != state {
+                let _ = tm.refresh(&mut ctx.renderer, state);
+            }
         }
     }
 
     /// Shows the custom frosted Direct2D/DirectComposition tray popup menu, falling back to
     /// native Win32 `TrackPopupMenu` only when DirectComposition is unavailable (Win7) or fails.
     /// Returns `true` if a synchronous native fallback menu already ran and closed.
-    unsafe fn show_tray_context_menu(hwnd: HWND) -> bool {
-        let mut pt = POINT::default();
-        let _ = GetCursorPos(&mut pt);
+    unsafe fn show_tray_context_menu(hwnd: HWND, anchor: Option<(i32, i32)>) -> bool {
+        let anchor = anchor.unwrap_or_else(|| {
+            let mut pt = POINT::default();
+            let _ = GetCursorPos(&mut pt);
+            (pt.x, pt.y)
+        });
 
         let opened_custom = WIN_CTX.with(|cell| {
             let Ok(mut borrow) = cell.try_borrow_mut() else {
@@ -2012,12 +2039,8 @@ mod win_app {
                 }
             }
             let state = build_tray_menu_state(ctx);
-            let cover_bmp = state
-                .artwork_key
-                .as_deref()
-                .and_then(|k| ctx.renderer.get_cached_artwork_bitmap(k));
             if let Some(ref mut tm) = ctx.tray_menu {
-                match tm.show_at_cursor((pt.x, pt.y), &ctx.renderer.dwrite, state, cover_bmp.as_ref()) {
+                match tm.show_at(anchor, &mut ctx.renderer, state) {
                     Ok(()) => return true,
                     Err(err) => {
                         crate::logger::warn(
@@ -2699,7 +2722,7 @@ mod win_app {
                             if let Some(ctx) = borrow.as_mut() {
                                 ctx.tray_retry.mark_timer_fired();
                                 if !ctx.tray_added {
-                                    let tip = crate::format_tray_tooltip(&ctx.ui.smtc.title);
+                                    let tip = crate::format_tray_tooltip(&ctx.ui.smtc.title, &ctx.ui.smtc.artist);
                                     retry_info = Some((ctx.tray_icon, ctx.tray_profile, tip));
                                 }
                             }
@@ -3849,20 +3872,29 @@ mod win_app {
                 LRESULT(0)
             }
             crate::app_ui::WM_APP_PERF_MONITOR_CMD => {
-                if let Some(crate::perf_window::PerfWindowCmd::Close) =
-                    crate::perf_window::PerfWindowCmd::from_wparam(wparam.0)
-                {
+                use crate::perf_window::{unpack_pos, PerfWindowCmd};
+                if let Some(cmd) = PerfWindowCmd::from_wparam(wparam.0) {
                     WIN_CTX.with(|cell| {
                         if let Ok(mut borrow) = cell.try_borrow_mut() {
                             if let Some(ctx) = borrow.as_mut() {
-                                ctx.ui.settings.perf_monitor_overlay_enabled = false;
-                                ctx.ui.sync_perf_monitor_window();
+                                match cmd {
+                                    PerfWindowCmd::Close => {
+                                        ctx.ui.settings.perf_monitor_overlay_enabled = false;
+                                        ctx.ui.sync_perf_monitor_window();
+                                        ctx.dirty = true;
+                                    }
+                                    PerfWindowCmd::Moved => {
+                                        let pos = unpack_pos(lparam.0 as i64);
+                                        ctx.ui.settings.perf_monitor_window_pos = Some(pos);
+                                    }
+                                }
                                 ctx.ui.save_settings();
-                                ctx.dirty = true;
                             }
                         }
                     });
-                    settings::refresh();
+                    if cmd == PerfWindowCmd::Close {
+                        settings::refresh();
+                    }
                 }
                 LRESULT(0)
             }
@@ -4031,18 +4063,21 @@ mod win_app {
                                 .unwrap_or(true)
                         });
                         if should_open {
-                            let closed_sync = show_tray_context_menu(hwnd);
-                            if closed_sync {
-                                let closed_at = Instant::now();
-                                WIN_CTX.with(|cell| {
-                                    if let Ok(mut borrow) = cell.try_borrow_mut() {
-                                        if let Some(ctx) = borrow.as_mut() {
-                                            ctx.tray_menu_guard
-                                                .record_menu_closed(from_rbutton_up, closed_at);
+                            let anchor = win_compat::tray_callback_anchor(wparam.0, protocol);
+                            let closed_sync = show_tray_context_menu(hwnd, anchor);
+                            let shown_at = Instant::now();
+                            WIN_CTX.with(|cell| {
+                                if let Ok(mut borrow) = cell.try_borrow_mut() {
+                                    if let Some(ctx) = borrow.as_mut() {
+                                        let guard = &mut ctx.tray_menu_guard;
+                                        if closed_sync {
+                                            guard.record_menu_closed(from_rbutton_up, shown_at);
+                                        } else {
+                                            guard.record_menu_opened(from_rbutton_up, shown_at);
                                         }
                                     }
-                                });
-                            }
+                                }
+                            });
                         }
                     }
                     TrayCallbackEvent::Ignore => {}
@@ -4087,18 +4122,11 @@ mod win_app {
 
             WM_APP_TRAY_POPUP_ACTION => {
                 if lparam.0 == 1 {
-                    // Hover repaint only.
+                    // The highlighted row changed.
                     WIN_CTX.with(|cell| {
                         if let Ok(mut borrow) = cell.try_borrow_mut() {
                             if let Some(ctx) = borrow.as_mut() {
-                                let state = build_tray_menu_state(ctx);
-                                let cover_bmp = state
-                                    .artwork_key
-                                    .as_deref()
-                                    .and_then(|k| ctx.renderer.get_cached_artwork_bitmap(k));
-                                if let Some(ref mut tm) = ctx.tray_menu {
-                                    let _ = tm.refresh(&ctx.renderer.dwrite, state, cover_bmp.as_ref());
-                                }
+                                refresh_tray_menu_if_open(ctx, true);
                             }
                         }
                     });
@@ -4121,6 +4149,19 @@ mod win_app {
                 }
                 match item {
                     crate::tray_menu::TrayMenuItemId::OpenApp => restore_and_focus_window(hwnd),
+                    crate::tray_menu::TrayMenuItemId::NowPlaying => {
+                        restore_and_focus_window(hwnd);
+                        WIN_CTX.with(|cell| {
+                            if let Ok(mut borrow) = cell.try_borrow_mut() {
+                                if let Some(ctx) = borrow.as_mut() {
+                                    if !ctx.ui.show_lyrics_overlay {
+                                        ctx.ui.execute_action(UiAction::ToggleLyricsOverlay);
+                                    }
+                                    ctx.dirty = true;
+                                }
+                            }
+                        });
+                    }
                     crate::tray_menu::TrayMenuItemId::OpenSettings => {
                         restore_and_focus_window(hwnd);
                         settings::open(hwnd);
@@ -4184,7 +4225,7 @@ mod win_app {
                                     }
                                     ctx.dirty = true;
                                     if item.keeps_popup_open() {
-                                        refresh_tray_menu_if_open(ctx);
+                                        refresh_tray_menu_if_open(ctx, false);
                                     }
                                 }
                             }
@@ -4374,7 +4415,7 @@ mod win_app {
                                 ctx.tray_tooltip_timer_armed = false;
                                 ctx.tray_tooltip_gate.reset();
                                 ctx.tray_retry.reset();
-                                let tip = crate::format_tray_tooltip(&ctx.ui.smtc.title);
+                                let tip = crate::format_tray_tooltip(&ctx.ui.smtc.title, &ctx.ui.smtc.artist);
                                 readd_info =
                                     Some((ctx.tray_icon, ctx.tray_profile, tip, cancel_timer));
                             }
@@ -4733,7 +4774,7 @@ mod win_app {
             // Allow single-instance activation and Explorer tray callbacks across UIPI/UAC boundaries.
             let _ = win_compat::allow_window_message_uipi(hwnd, WM_APP_TRAY_RESTORE_WINDOW);
             let _ = win_compat::allow_window_message_uipi(hwnd, WM_TRAYICON);
-            let init_tray_tip = crate::format_tray_tooltip("");
+            let init_tray_tip = crate::format_tray_tooltip("", "");
             let init_tray_profile = if win_compat::is_shell_tray_window_present() {
                 add_tray_icon(hwnd, tray_icon, &init_tray_tip)
             } else {
@@ -4875,6 +4916,8 @@ mod win_app {
                                 settings::refresh();
                                 ctx.dirty = true;
                             }
+                            // Also while the main window is hidden, where nothing is drawn.
+                            refresh_tray_menu_if_open(ctx, false);
                             animating = !is_minimized && ctx.ui.needs_continuous_animation();
                             let smtc = &ctx.ui.smtc;
                             playback = Some((smtc.status == "Playing", !smtc.title.is_empty()));
@@ -4930,7 +4973,6 @@ mod win_app {
                                         settings::refresh();
                                         ctx.dirty = true;
                                     }
-                                    refresh_tray_menu_if_open(ctx);
                                 }
                                 {
                                     let _busy = watchdog::begin_ui_busy(UiStage::Render, 0);
@@ -5226,9 +5268,14 @@ mod tray_tests {
 
     #[test]
     fn tray_tooltip_formatting_and_utf16_truncation_safety() {
-        assert_eq!(format_tray_tooltip(""), "AM Light");
-        assert_eq!(format_tray_tooltip("   "), "AM Light");
-        assert_eq!(format_tray_tooltip("晴天"), "AM Light - 晴天");
+        assert_eq!(format_tray_tooltip("", ""), "AM Light");
+        assert_eq!(format_tray_tooltip("   ", "周杰伦"), "AM Light");
+        assert_eq!(format_tray_tooltip("晴天", " "), "AM Light\n晴天");
+        assert_eq!(format_tray_tooltip("晴天", "周杰伦"), "AM Light\n晴天 - 周杰伦");
+        // Long names are cut visibly, and the artist still shows.
+        let long = format_tray_tooltip(&"🎵".repeat(80), &"b".repeat(80));
+        assert!(long.contains("… - b") && long.ends_with('…'));
+        assert!(long.encode_utf16().count() <= 127);
 
         // 126 ASCII chars + 1 supplementary emoji (2 UTF-16 units) must stop at 126, never splitting the surrogate!
         let boundary = format!("{}🎵", "a".repeat(126));
@@ -5240,9 +5287,8 @@ mod tray_tests {
             "a".repeat(126)
         );
 
-        // Long CJK title truncates cleanly at 127 UTF-16 code units + NUL
-        let long_cjk = format_tray_tooltip(&"星".repeat(200));
-        let encoded_cjk = encode_tray_tip_utf16(&long_cjk);
+        // Long CJK text truncates cleanly at 127 UTF-16 code units + NUL
+        let encoded_cjk = encode_tray_tip_utf16(&"星".repeat(200));
         let nul_cjk = encoded_cjk.iter().position(|&u| u == 0).expect("NUL terminator");
         assert_eq!(nul_cjk, 127);
         assert!(String::from_utf16(&encoded_cjk[..nul_cjk]).is_ok());
@@ -5535,7 +5581,7 @@ mod tray_tests {
 
         let t0 = Instant::now();
         // Initial unthrottled startup state deduplicates default tooltip but applies first track immediately.
-        let mut gate = TrayTooltipGate::with_applied_unthrottled(format_tray_tooltip(""));
+        let mut gate = TrayTooltipGate::with_applied_unthrottled(format_tray_tooltip("", ""));
         assert_eq!(gate.evaluate("AM Light", t0), TrayTooltipDecision::SkipIdentical);
         assert_eq!(gate.evaluate("AM Light - Track A", t0), TrayTooltipDecision::ApplyNow);
 
