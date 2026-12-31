@@ -9004,7 +9004,7 @@ fn settings_card_dividers_stop_at_the_edge_and_separate_proxy_from_update_rows()
         ui.execute_action(page);
         ui.banner_text = None;
         ui.banner_toast_spring.snap(0.0);
-        for _ in 0..4 {
+        for _ in 0..20 {
             ui.step_and_render_ex(&mut renderer, 0.016, false);
         }
         renderer.readback_backbuffer_bgra().expect("readback settings page")
@@ -10068,6 +10068,8 @@ fn unit2_transitions_light_glass_idle_note_and_local_copy_proof() {
         card_rect: RectF::new(320.0, 260.0, 180.0, 180.0),
         card_radius: 90.0,
     });
+    // Without the pages fading into each other.
+    ui.page_fade_pending = false;
     ui.album_bg_expand_spring.snap(1.0);
     ui.step_and_render_ex(&mut renderer, 0.016, false);
     let settled_red_pal = ui
@@ -10092,6 +10094,7 @@ fn unit2_transitions_light_glass_idle_note_and_local_copy_proof() {
         card_rect: RectF::new(560.0, 440.0, 180.0, 180.0),
         card_radius: 14.0,
     });
+    ui.page_fade_pending = false;
     {
         let ab = ui
             .album_bg_expand
@@ -10160,6 +10163,7 @@ fn unit2_transitions_light_glass_idle_note_and_local_copy_proof() {
         id: "pl-emerald".to_string(),
         title_hint: "Emerald Mix".to_string(),
     }));
+    ui.page_fade_pending = false;
     assert!(
         ui.album_bg_expand_spring.value >= 0.999,
         "Sidebar switch on ContainerDetail must keep expand_t == 1.0 (no card-expand replay), got {}",
@@ -10204,6 +10208,7 @@ fn unit2_transitions_light_glass_idle_note_and_local_copy_proof() {
 
     // 4. Item 4: Light Mode Liquid Glass shadow reduction/removal check
     ui.execute_action(UiAction::Navigate(PageRoute::Home));
+    ui.page_fade_pending = false;
     ui.album_bg_expand = None;
     ui.album_bg_expand_spring.snap(0.0);
     ui.settings.theme_mode = AppThemeMode::Light;
@@ -16396,6 +16401,8 @@ fn album_open_and_close_backdrop_zorder_and_proof_shots() {
         card_rect: origin_card,
         card_radius: 14.0,
     });
+    // Without the pages fading into each other.
+    ui.page_fade_pending = false;
     ui.detail_loading = false;
     let make_track = |idx: u32, name: &str| AgentTrackInput {
         id: format!("tr-{idx}"),

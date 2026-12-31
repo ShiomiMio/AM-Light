@@ -182,9 +182,11 @@ fn the_offset_row_keeps_its_label_clear_of_the_buttons() {
             ContextMenuTarget::NowPlaying,
             true,
         ));
+        frames(&mut ui, &mut r, 3);
+        ui.open_context_submenu(5);
         frames(&mut ui, &mut r, 60);
         proof(&r, &format!("offset-row-{lang:?}"));
-        let menu = ui.context_menu.as_ref().unwrap().menu_rect;
+        let menu = ui.context_menu.as_ref().unwrap().submenu_rect;
         let minus = ui
             .hit_regions
             .iter()
