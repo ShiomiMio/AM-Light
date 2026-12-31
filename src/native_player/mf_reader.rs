@@ -128,10 +128,10 @@ impl CutState {
     }
 
     /// Whether `before` is silence of the encoder's, `lead` samples in full, and not the start of
-    /// `song`. A loud start is heard faintly in the last part of it, which is not looked at.
+    /// `song`. A loud start is heard before it, faintly but for the very end.
     fn is_silence(before: &[f32], song: &[f32], lead: usize) -> bool {
         let peak = |part: &[f32]| part.iter().fold(0.0f32, |p, s| p.max(s.abs()));
-        let loudest = peak(&before[..before.len().saturating_sub(lead - lead / 2)]);
+        let loudest = peak(&before[..before.len().saturating_sub(lead / 8)]);
         loudest < SILENCE || loudest < peak(song) / 2.0
     }
 }
@@ -455,6 +455,8 @@ mod tests {
         // A loud start is heard faintly before it.
         let faint = [vec![0.2; 100], whole[100..].to_vec()].concat();
         assert_eq!(cut(&mut state(), 8_000.0, 0, &faint), (0.0, vec![1.0; 1_000]));
+        // A decoder that leaves out a part of the silence itself.
+        assert_eq!(cut(&mut state(), 8_000.0, 0, &whole[60..]).1.len(), 90 + 1_000 + 330);
         // Much more follows than the header knows of.
         let joined = file(150, 5_000, 0);
         assert_eq!(cut(&mut state(), 8_000.0, 0, &joined), (0.0, vec![1.0; 5_000]));
