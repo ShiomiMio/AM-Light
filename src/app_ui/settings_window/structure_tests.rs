@@ -393,6 +393,16 @@ fn search_results_are_ranked_and_name_their_place() {
     assert!(item.unavailable(&b.ui).is_none());
     s.draw(&mut b.ui, &mut b.r);
     assert_eq!(targets(&s), 1);
+    // For a screen reader a button stays the same one when a search puts others before it.
+    let close = |s: &SettingsSurface, ui: &AppUi| {
+        let spots = s.spots(ui);
+        let close = |p: &&SettingsSpot| matches!(p.spot, Spot::Window(SettingsWindowCmd::Close));
+        spots.iter().find(close).map(|p| p.key)
+    };
+    let searching = close(&s, &b.ui);
+    s.query.clear();
+    s.draw(&mut b.ui, &mut b.r);
+    assert!(searching.is_some() && searching == close(&s, &b.ui));
     b.close();
 }
 
