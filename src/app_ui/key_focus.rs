@@ -448,7 +448,7 @@ impl AppUi {
             Zone::Content
         } else if i < self.key_focus.chrome_start {
             Zone::Sidebar
-        } else if cy < TOP_BAR_GUARD_H {
+        } else if cy < TOP_BAR_GUARD_H || self.search_box_rect.contains(cx, cy) {
             Zone::TopBar
         } else {
             Zone::Player
@@ -1134,6 +1134,9 @@ impl AppUi {
             || self.settings_own_the_keyboard()
         {
             return false;
+        }
+        if self.on_suggestion_key(vk) {
+            return true;
         }
         if self.text_field_owns_the_keyboard() {
             if (vk == VK_APPS || (vk == VK_F10 && shift))

@@ -311,6 +311,7 @@ impl AppUi {
             search_req_seq: 0,
             search_completed_query: String::new(),
             search_recent_queries: init_recent_searches,
+            search_suggest: Default::default(),
             search_cache: HashMap::with_capacity(32),
             search_debounce_gen: 0,
             search_debounce_abort: None,
@@ -3416,6 +3417,7 @@ impl AppUi {
                 self.search_completed_query.hash(&mut rh);
                 self.search_filter.hash(&mut rh);
                 self.last_search_typed.is_some().hash(&mut rh);
+                self.hash_search_suggestions(&mut rh);
             }
             PageRoute::LocalMusic => {
                 self.local_music_subtab.hash(&mut rh);
@@ -4508,6 +4510,7 @@ impl AppUi {
     pub(in crate::app_ui) fn has_any_visible_overlay_or_closing(&self) -> bool {
         self.show_settings_overlay
             || self.settings_overlay_open_t > 0.012
+            || self.search_suggestions_open()
             || self.show_queue_popover
             || self.queue_popover_open_spring.value > 0.012
             || self.queue_popover_anim_t > 0.008

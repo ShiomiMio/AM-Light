@@ -306,6 +306,7 @@ mod queue_session;
 mod render_loop;
 mod runtime_ctx;
 mod scrollbar;
+mod search_field;
 mod settings_home;
 mod settings_model;
 pub mod settings_nav;
@@ -460,6 +461,7 @@ pub struct AppUi {
     pub search_req_seq: u64,
     pub search_completed_query: String,
     pub search_recent_queries: Vec<String>,
+    search_suggest: search_field::Suggestions,
     pub search_cache: HashMap<String, CachedSearchEntry>,
     search_debounce_gen: u64,
     search_debounce_abort: Option<tokio::task::AbortHandle>,

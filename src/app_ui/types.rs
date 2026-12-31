@@ -728,6 +728,11 @@ pub enum AsyncMsg {
     SearchDebounceDue {
         gen: u64,
     },
+    /// Completions for the text whose search has the cache key `key`.
+    SearchSuggestions {
+        key: String,
+        terms: Vec<String>,
+    },
     SearchCompleted {
         seq: u64,
         backend: PlaybackBackend,
@@ -2711,9 +2716,12 @@ pub struct LocalUiAnimState {
     pub search_w: f32,
     pub search_w_target: f32,
     pub search_w_init: bool,
-    /// Search page results fading in (`0.0..=1.0`), and the query they were last shown for
+    /// Search page results: `1.0` in full, `0.0` dimmed while an answer is slow to come
     pub results_reveal_t: f32,
     pub results_shown_for: String,
+    /// Whether the last frame had results, and for how long the next answer has been awaited
+    pub results_shown: bool,
+    pub search_wait_sec: f32,
     pub(in crate::app_ui) speeds: pace::Speeds<&'static str>,
 }
 
@@ -2737,6 +2745,8 @@ impl Default for LocalUiAnimState {
             search_w_init: false,
             results_reveal_t: 1.0,
             results_shown_for: String::new(),
+            results_shown: false,
+            search_wait_sec: 0.0,
             speeds: Default::default(),
         }
     }

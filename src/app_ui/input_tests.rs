@@ -861,25 +861,25 @@ fn escape_closes_the_sidebar_drawer_and_edit_mode() {
 }
 
 #[test]
-fn search_shortcut_always_shows_the_box_it_types_into() {
+fn search_shortcut_types_into_the_field_of_the_search_page() {
     let _sandbox = crate::paths::ScopedTestDataDir::temp_unique("search_key");
     let mut ui = local_ui();
-    // A window too narrow for the sidebar: the drawer opens and stays while typing.
+    // A window too narrow for the sidebar: the drawer would only cover the field.
     ui.last_win_w = 700.0;
-    ui.search_from_shortcut();
-    assert!(ui.search_focused && ui.narrow_sidebar_overlay_open);
-    assert_eq!(ui.route, PageRoute::Search);
+    for drawer in [false, true] {
+        ui.narrow_sidebar_overlay_open = drawer;
+        ui.search_from_shortcut();
+        assert!(ui.search_focused && !ui.narrow_sidebar_overlay_open);
+        assert_eq!(ui.route, PageRoute::Search);
+    }
     ui.on_char_input('a');
-    assert!(ui.narrow_sidebar_overlay_open);
-    ui.on_char_input('\r');
-    assert!(!ui.narrow_sidebar_overlay_open, "Enter uncovers the results");
-    assert!(!ui.search_focused);
-    // A wide window whose sidebar is hidden, with the lyrics in front.
+    assert_eq!(ui.search_query, "a");
+    // A wide window whose sidebar is hidden, with the lyrics in front: the sidebar stays hidden.
     ui.last_win_w = 1200.0;
     ui.settings.sidebar_collapsed = true;
     ui.show_lyrics_overlay = true;
     ui.search_from_shortcut();
-    assert!(!ui.settings.sidebar_collapsed && !ui.show_lyrics_overlay && ui.search_focused);
+    assert!(ui.settings.sidebar_collapsed && !ui.show_lyrics_overlay && ui.search_focused);
     assert_eq!(ui.search_selected_text().as_deref(), Some("a"));
 }
 

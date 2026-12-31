@@ -578,6 +578,7 @@ impl AppUi {
                         }
                     }
                 }
+                AsyncMsg::SearchSuggestions { key, terms } => self.on_search_suggestions(key, terms),
                 AsyncMsg::SearchCompleted {
                     seq,
                     backend,
@@ -600,7 +601,7 @@ impl AppUi {
                             self.search_num_pages = payload.num_pages.max(self.search_page);
                             self.search_total_results = payload.total_results;
                             self.search_has_more = payload.has_more;
-                            self.search_results_rev = self.search_results_rev.wrapping_add(1);
+                            self.search_results_changed();
                         }
                     }
                     Err(e) => {

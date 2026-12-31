@@ -3015,7 +3015,7 @@ pub(crate) fn kind_label(kind: &'static str) -> Cow<'static, str> {
     kind_label_for(kind, active_resolved_language())
 }
 
-fn kind_label_for(kind: &'static str, lang: ResolvedLang) -> Cow<'static, str> {
+pub(crate) fn kind_label_for(kind: &'static str, lang: ResolvedLang) -> Cow<'static, str> {
     let one = match (lang, kind) {
         (ResolvedLang::En, "歌曲") => "Song",
         (ResolvedLang::En, "专辑") => "Album",

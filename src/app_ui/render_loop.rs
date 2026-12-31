@@ -2249,7 +2249,9 @@ impl AppUi {
         let mask_player_bar_hover = !mask_bg_hover
             && !matches!(self.active_drag, Some(ActiveDrag::PageScrollbar { .. }))
             && bottom_chrome_hover_rect
-                .is_some_and(|rc| rc.contains(bg_real_mouse.0.0, bg_real_mouse.0.1));
+                .into_iter()
+                .chain(self.search_suggestions_open().then_some(self.search_suggest.rect))
+                .any(|rc| rc.contains(bg_real_mouse.0.0, bg_real_mouse.0.1));
         if mask_bg_hover {
             self.mouse_pos = (-9999.0, -9999.0);
             self.mouse_down = false;
@@ -2671,7 +2673,7 @@ impl AppUi {
                         let pill_w =
                             (content_area.w - 48.0).clamp(380.0, Theme::MINI_PLAYER_MAX_WIDTH);
                         let pill_x = content_area.center_x() - pill_w * 0.5;
-                        let spans = [
+                        let mut spans = [
                             (
                                 content_area.x + (tb_inset - 4.0).max(0.0),
                                 content_area.x + tb_inset + tb_btn_h * 2.0 + 18.0,
@@ -2681,12 +2683,16 @@ impl AppUi {
                                 content_area.right() - (tb_inset - 4.0).max(0.0),
                             ),
                         ];
+                        if self.route == PageRoute::Search {
+                            // The field may lie anywhere between the buttons.
+                            spans[0].1 = spans[1].0.max(spans[0].1);
+                        }
                         (spans, 2u8, Some((pill_x - 4.0, pill_x + pill_w + 4.0)))
                     };
                     r.set_glass_snapshot_x_rois(top_spans, top_span_count, bottom_roi);
                 }
-                let top_strip_dip = if compact && self.route == PageRoute::Search {
-                    104.0
+                let top_strip_dip = if self.route == PageRoute::Search {
+                    if compact { 104.0 } else { MAIN_CONTENT_TOP_Y + search_field::FIELD_SPACE }
                 } else {
                     (tb_top_y + tb_btn_h + 10.0).max(54.0)
                 };
@@ -2709,6 +2715,9 @@ impl AppUi {
             self.key_focus.chrome_start = hit_len_before_chrome;
             self.draw_top_floating_nav(r, content_area, nav_sb_t);
             self.draw_collapsed_detail_title(r, content_area, hit_len_before_chrome);
+            if !compact {
+                self.draw_page_search_field(r, content_area, hit_len_before_chrome);
+            }
             if compact && !viz_fullscreen {
                 self.draw_compact_dock(r, win_rect);
             } else {
@@ -2731,6 +2740,7 @@ impl AppUi {
         if mask_bg_hover {
             (self.mouse_pos, self.mouse_down) = bg_real_mouse;
         }
+        self.draw_search_suggestions(r, content_area);
         // Narrow-window floating sidebar drawer + click-to-dismiss scrim
         if is_narrow && !viz_fullscreen && sb_open_t > 0.003 {
             // Narrowing the window only slides the docked sidebar away; it never dims the page.
