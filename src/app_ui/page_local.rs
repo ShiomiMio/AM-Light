@@ -1162,6 +1162,7 @@ impl AppUi {
             || self.show_lyrics_overlay
             || self.show_settings_overlay
             || self.context_menu.is_some()
+            || self.show_queue_popover
             || self.local_more_menu_open
             || self.local_batch.playlist_menu_open
             || self.text_input_active()
