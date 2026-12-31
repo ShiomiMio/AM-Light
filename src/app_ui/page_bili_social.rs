@@ -1336,11 +1336,14 @@ impl AppUi {
     ) -> f32 {
         let is_light = Theme::is_light();
         // Two buttons stand beside the title once signed in.
-        let title_w = if self.bili_is_logged_in() { (w - 200.0).max(120.0) } else { w };
+        let tv_w = (r.measure_single_line_text_width(&ui_label("稍后再看"), 12.2, 500) + 40.0).max(94.0);
+        let title_w =
+            if self.bili_is_logged_in() { (w - 102.0 - tv_w).max(120.0) } else { w };
+        let title_size = Self::fitting_size(r, &ui_label("我的收藏"), 28.0, 700, title_w, 20.0);
         r.draw_text(
             "我的收藏",
             RectF::new(x0, y - 2.0, title_w, 38.0),
-            28.0,
+            title_size,
             700,
             bili_text_primary(is_light),
             TextAlign::Left,
@@ -1362,7 +1365,6 @@ impl AppUi {
         }
 
         let ref_r = RectF::new(x0 + w - 82.0, y + 2.0, 82.0, 30.0);
-        let tv_w = (r.measure_single_line_text_width(&ui_label("稍后再看"), 12.2, 500) + 40.0).max(94.0);
         let tv_r = RectF::new(ref_r.x - 8.0 - tv_w, y + 2.0, tv_w, 30.0);
         self.draw_bili_pill_button(
             r,

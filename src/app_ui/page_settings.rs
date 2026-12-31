@@ -138,7 +138,7 @@ impl AppUi {
                 false,
             );
         }
-        y += 42.0;
+        y += 50.0;
         y = self.draw_settings_home_backend_card(r, cx, y, cw, view_h);
         y = self.draw_settings_home_category_grid(r, cx, y, cw, view_h);
         y + 12.0
@@ -511,7 +511,8 @@ impl AppUi {
                     r.draw_text_raw(&name, bot_r, size, 500, sub_fg, TextAlign::Center, true, false);
                 } else {
                     let weight = if bound.is_some() { 600 } else { 500 };
-                    r.draw_text(key.label, kr, 11.2, weight, fg, TextAlign::Center, true, false);
+                    let size = Self::fitting_size(r, key.label, 11.2, weight, kr.w - 4.0, 8.5);
+                    r.draw_text(key.label, kr, size, weight, fg, TextAlign::Center, true, false);
                 }
 
                 if key.vk != 0 {
