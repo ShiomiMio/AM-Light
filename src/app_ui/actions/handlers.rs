@@ -1740,7 +1740,8 @@ impl AppUi {
     }
 
     pub(in crate::app_ui) fn handle_action_go_to_album_by_name(&mut self, album_name: String, artist_name: String) {
-        let is_local_ctx = self.is_current_nav_context_local();
+        let is_local_ctx =
+            self.is_current_nav_context_local() && !self.is_album_of_online_song(&album_name, &artist_name);
         self.context_menu = None;
         self.show_more_popover = false;
         let clean_alb = album_name.trim().to_string();

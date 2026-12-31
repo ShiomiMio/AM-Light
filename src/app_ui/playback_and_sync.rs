@@ -1,5 +1,9 @@
 use super::*;
 
+fn is_local_id(id: &str) -> bool {
+    id.starts_with("local:") || id.starts_with("webdav:") || id.starts_with("subsonic:")
+}
+
 impl AppUi {
     /// Checks NetEase copyright / VIP access before playback. Returns `false` if playback should abort.
     pub(in crate::app_ui) fn check_netease_track_play_access(
@@ -88,9 +92,6 @@ impl AppUi {
     }
 
     pub(in crate::app_ui) fn is_current_nav_context_local(&self) -> bool {
-        let is_local_id = |id: &str| {
-            id.starts_with("local:") || id.starts_with("webdav:") || id.starts_with("subsonic:")
-        };
         let is_local_kind = |kind: &str| {
             kind.starts_with("local-")
                 || kind.starts_with("webdav-")
@@ -121,6 +122,15 @@ impl AppUi {
             return true;
         }
         false
+    }
+
+    /// The link in the player bar means the album of the current song, also above a page of the
+    /// local library.
+    pub(in crate::app_ui) fn is_album_of_online_song(&self, album: &str, artist: &str) -> bool {
+        self.context_menu.is_none()
+            && self.smtc.album.trim() == album.trim()
+            && self.smtc.artist.trim() == artist.trim()
+            && !self.smtc.adam_id.as_deref().is_none_or(is_local_id)
     }
 
     pub(in crate::app_ui) fn navigate_to_artist_exact(&mut self, artist_name: String) {

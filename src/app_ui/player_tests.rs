@@ -807,6 +807,19 @@ fn player_bar_masks_hover_on_underlying_cards_behind_it() {
 }
 
 #[test]
+fn the_album_in_the_player_bar_is_looked_up_where_the_song_comes_from() {
+    let mut ui = AppUi::new(0);
+    ui.route = PageRoute::LocalMusic;
+    ui.smtc.album = "Late Night Study".to_string();
+    ui.smtc.artist = "Mina Lin".to_string();
+    ui.smtc.adam_id = Some("1440857781".to_string());
+    assert!(ui.is_album_of_online_song("Late Night Study", "Mina Lin"));
+    assert!(!ui.is_album_of_online_song("Late Night Study", "Echo Park"), "a row of the page");
+    ui.smtc.adam_id = Some("local:a".to_string());
+    assert!(!ui.is_album_of_online_song("Late Night Study", "Mina Lin"));
+}
+
+#[test]
 fn a_screen_is_known_by_the_sound_driver_of_its_graphics_card() {
     use super::context_menu::output_device_icon;
     for (name, icon) in [
