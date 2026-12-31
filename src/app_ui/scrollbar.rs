@@ -87,7 +87,9 @@ impl PageScrollbarState {
         let act_moving = self.activity_t < 0.995
             && (self.activity_t > 0.005 || self.hold_remaining_sec > 0.0);
         let hov_moving = self.hover_t > 0.005 && self.hover_t < 0.995;
-        act_moving || hov_moving
+        // Without animations the highlight ends with the next frame.
+        let act_over = self.activity_t >= 0.995 && self.hold_remaining_sec <= 0.0 && self.hover_t == 0.0;
+        act_moving || hov_moving || act_over
     }
 
     /// Milliseconds until the highlighted thumb starts to fade.
