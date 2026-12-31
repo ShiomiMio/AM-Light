@@ -1206,7 +1206,7 @@ async fn get_json(url: &str, referer: Option<&str>) -> Result<Value, String> {
     if let Some(r) = referer {
         req = req.header("Referer", r);
     }
-    let resp = req.send().await.map_err(|e| format!("网络请求失败: {e}"))?;
+    let resp = req.send().await.map_err(|e| format!("网络请求失败: {}", e.without_url()))?;
     if !resp.status().is_success() {
         return Err(format!("接口 HTTP {}", resp.status().as_u16()));
     }
@@ -1223,7 +1223,7 @@ async fn qq_musicu(body: Value) -> Result<Value, String> {
         .json(&body)
         .send()
         .await
-        .map_err(|e| format!("网络请求失败: {e}"))?;
+        .map_err(|e| format!("网络请求失败: {}", e.without_url()))?;
     if !resp.status().is_success() {
         return Err(format!("接口 HTTP {}", resp.status().as_u16()));
     }
