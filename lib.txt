@@ -1,0 +1,145 @@
+===== native_player
+    Finished `test` profile [unoptimized] target(s) in 0.25s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 108 tests
+test app_ui::queue_tests::every_native_queue_tag_counts_as_the_native_player ... ok
+test i18n::tests::native_player_device_and_ogg_errors_translate_in_all_five_locales ... ok
+test native_player::bitperfect::tests::decoder_goes_on_from_the_same_sample_after_the_stream_broke_off ... ok
+test native_player::bitperfect::tests::decoder_thread_feeds_the_queue_and_seeks_after_a_late_start ... ok
+test native_player::bitperfect::tests::every_candidate_holds_the_source_bits ... ok
+test native_player::bitperfect::tests::full_volume_keeps_samples_and_lower_volume_scales_them ... ok
+test native_player::bitperfect::tests::late_decoder_silence_counts_only_once_played ... ok
+test native_player::bitperfect::tests::lossy_and_float_sources_keep_the_regular_path ... ok
+test native_player::bitperfect::tests::neighbouring_clips_join_bit_perfectly ... ok
+test native_player::bitperfect::tests::non_transient_reopen_errors_do_not_retry ... ok
+test native_player::bitperfect::tests::overlapping_viz_leases_keep_synthetic_mode_active_across_track_handoff ... ok
+test native_player::bitperfect::tests::pack_and_unpack_are_exact_for_every_container ... ok
+test native_player::bitperfect::tests::packed_bytes_match_the_wave_layout ... ok
+test native_player::bitperfect::tests::real_lossless_files_match_an_independent_decoder ... ok
+test native_player::bitperfect::tests::settings_line_appears_only_when_something_needs_attention ... ok
+test native_player::bitperfect::tests::summary_reports_skipped_packets ... ok
+test native_player::bitperfect::tests::unparsable_streams_are_unreadable_only_when_named_lossless ... ok
+test native_player::bitperfect::tests::wait_released_switches_off_without_epoch_race_and_clamps_paused_seek ... ok
+test native_player::bitperfect::tests::wav_decodes_bit_exact_and_seeks_to_the_exact_sample ... ok
+test native_player::bitperfect::tests::wave_format_fields_are_consistent ... ok
+test native_player::declick::tests::a_song_starts_at_full_level_and_a_seek_rises_from_silence ... ok
+test native_player::declick::tests::frames_land_on_the_front_pair_of_any_layout ... ok
+test native_player::declick::tests::volume_changes_glide_and_land_exactly ... ok
+test native_player::decode_ahead::tests::a_decoder_that_panics_ends_the_wait ... ok
+test native_player::decode_ahead::tests::a_seek_or_the_end_of_the_song_does_not_wait_for_a_source_to_come_back ... ok
+test native_player::decode_ahead::tests::a_seek_that_fails_loses_nothing ... ok
+test native_player::decode_ahead::tests::a_source_that_fails_again_and_again_is_not_heard ... ok
+test native_player::decode_ahead::tests::a_source_that_would_leave_a_gap_or_changed_its_format_is_not_joined ... ok
+test native_player::decode_ahead::tests::an_output_that_runs_dry_gets_the_error_once_and_at_the_right_place ... ok
+test native_player::decode_ahead::tests::decodes_ahead_only_so_far_and_waits_only_while_wanted ... ok
+test native_player::decode_ahead::tests::everything_arrives_in_order_and_seeks_are_exact ... ok
+test native_player::decode_ahead::tests::real_songs_join_to_the_sample ... ok
+test native_player::encoder_gaps::tests::damaged_headers_are_no_reason_to_fail ... ok
+test native_player::encoder_gaps::tests::reads_what_encoders_say_about_their_padding ... ok
+test native_player::give_way::tests::a_paused_download_ends_with_the_song ... ok
+test native_player::give_way::tests::fetching_ahead_pauses_only_for_other_blocks ... ok
+test native_player::handover::tests::next_index_follows_the_way_the_queue_ends ... ok
+test native_player::handover::tests::the_next_song_starts_with_the_last_period_of_the_one_before ... ok
+test native_player::mf_reader::tests::media_foundation_decodes_and_seeks_on_the_decoders_thread ... ok
+test native_player::mf_reader::tests::mp3_and_aac_songs_begin_and_end_where_the_recording_did ... ok
+test native_player::mf_reader::tests::only_silence_and_only_a_little_is_cut_off ... ok
+test native_player::tests::a_damaged_copy_goes_once_the_decoder_has_closed_it ... ok
+test native_player::tests::a_late_handover_does_not_clear_the_song_started_since ... ok
+test native_player::tests::append_queue_tracks_deduplicates_preserves_index_and_bumps_seq ... ok
+test native_player::tests::bili_audio_preload_cache_lru_ttl_and_clear ... ok
+test native_player::tests::bili_video_startup_hold_arms_on_transitions_and_clears_on_play_stop_close ... ok
+test native_player::tests::control_next_and_prev_on_empty_queue_never_deadlock_and_return_idle ... ok
+test native_player::tests::control_play_while_switching_track_does_not_clear_bili_video_hold ... ok
+test native_player::tests::control_prev_restart_branch_bumps_state_seq_and_resets_position_to_zero ... ok
+test native_player::tests::control_rejects_non_finite_volume_and_seek_and_gates_inactive_queue ... ok
+test native_player::tests::dead_worker_detection_resuming_clock_gate_and_mf_flags ... ok
+test native_player::tests::end_of_track_leaves_the_next_song_to_the_ui_while_songs_are_queued_there ... ok
+test native_player::tests::end_of_track_waits_for_the_device_buffer_and_gives_way_to_transport ... ok
+test native_player::tests::failed_start_can_be_retried_and_next_uses_the_new_list ... ok
+test native_player::tests::format_stream_transport_error_hides_signed_url_and_keeps_host ... ok
+test native_player::tests::generation_scoped_download_cancel_isolates_newer_sessions ... ok
+test native_player::tests::going_back_in_the_queue_does_not_turn_its_songs_into_play_next_ones ... ok
+test native_player::tests::going_down_from_a_high_rate_keeps_the_treble_and_folds_nothing_back ... ok
+test native_player::tests::handover_has_next_excludes_bilibili_when_video_stage_is_open ... ok
+test native_player::tests::handover_pause_aborts_user_took_over_and_is_over ... ok
+test native_player::tests::inspect_audio_specs_wav_mp4_atoms_ogg_opus_wma_and_http_skip ... ok
+test native_player::tests::live_audio_clock_preroll_ready_and_atomic_startup_release ... ok
+test native_player::tests::losing_the_chosen_device_pauses_once_and_reports_once ... ok
+test native_player::tests::mono_and_stereo_frames_are_bit_identical ... ok
+test native_player::tests::multichannel_downmix_keeps_every_channel_but_lfe_and_never_clips ... ok
+test native_player::tests::next_and_prev_stop_at_queue_ends_when_repeat_is_off ... ok
+test native_player::tests::pause_before_local_track_starts_settles_paused_and_resumes_cleanly ... ok
+test native_player::tests::pause_for_a_lost_device_keeps_the_exact_position_and_is_not_an_end ... ok
+test native_player::tests::pause_for_video_sync_if_playing_keeps_native_paused_consistent_without_arming_transition_gen ... ok
+test native_player::tests::play_after_a_failure_fetches_the_song_again_unless_it_is_the_users_own_file ... ok
+test native_player::tests::play_next_songs_are_counted_through_queue_edits ... ok
+test native_player::tests::play_next_songs_keep_their_place_when_shuffle_changes ... ok
+test native_player::tests::playback_rate_clamps_and_tempo_ola_accelerates_at_2x ... ok
+test native_player::tests::player_wake_event_compare_and_clear_and_gen_guard_prevent_handle_clobber ... ok
+test native_player::tests::polyphase_sinc_soa_exact_ratio_and_table_cache_reuse ... ok
+test native_player::tests::probe_progressive_stream_fails_over_from_unreachable_primary_to_fallback ... ok
+test native_player::tests::queue_edits_never_touch_the_current_song ... ok
+test native_player::tests::range_proxy_closes_keep_alive_on_session_gen_mismatch_and_progressive_eligibility ... ok
+test native_player::tests::range_proxy_emulates_range_when_upstream_ignores_range ... ok
+test native_player::tests::range_proxy_finishes_a_download_that_broke_off_on_a_server_without_ranges ... ok
+test native_player::tests::range_proxy_goes_on_with_a_new_address_when_the_old_one_is_refused ... ok
+test native_player::tests::range_proxy_keep_alive_serves_multiple_ranges_on_single_tcp_socket ... ok
+test native_player::tests::range_proxy_keeps_downloading_while_the_player_stays_at_the_start ... ok
+test native_player::tests::range_proxy_never_mixes_in_a_fallback_of_another_length ... ok
+test native_player::tests::range_proxy_non_range_200_ok_spools_once_for_ten_range_reads ... ok
+test native_player::tests::range_proxy_read_ahead_cache_coalesces_reads_and_promotes_write_through ... ok
+test native_player::tests::range_proxy_resumes_a_block_whose_connection_broke_off ... ok
+test native_player::tests::range_proxy_serves_head_get_range_headers_and_failover ... ok
+test native_player::tests::range_proxy_write_survives_paused_backpressure_and_cancels_on_shutdown ... ok
+test native_player::tests::reader_recovery_allows_two_in_a_row_and_recovers_after_a_healthy_stretch ... ok
+test native_player::tests::rebind_padding_subtraction_prevents_forward_clock_leap ... ok
+test native_player::tests::release_bili_startup_hold_without_rewind_bumps_epoch_and_holds_uncalibrated_until_drain ... ok
+test native_player::tests::repeat_mode_one_all_off_and_hot_shuffle_on_live_queue ... ok
+test native_player::tests::restored_queue_is_paused_and_play_starts_at_the_saved_position ... ok
+test native_player::tests::shuffle_off_after_fm_refill_keeps_current_song_and_refilled_tracks ... ok
+test native_player::tests::shuffle_toggle_during_in_flight_jump_and_jump_to_queue_index_preserve_order_and_index ... ok
+test native_player::tests::skipping_failed_songs_stops_at_the_end_and_on_repeat_one ... ok
+test native_player::tests::snapshot_sampled_at_avoids_double_count_and_clears_on_resume_or_switch ... ok
+test native_player::tests::start_playback_for_gen_rejects_superseded_and_surfaces_last_error_and_pause_monotonicity ... ok
+test native_player::tests::stop_after_current_suppresses_auto_advance_and_repeat_on_eof ... ok
+test native_player::tests::stop_and_clear_clears_queue_so_next_does_not_restart_playback ... ok
+test native_player::tests::stream_cache_eviction_is_lru_and_spares_the_file_in_use ... ok
+test native_player::tests::test_plan_seek_sample_alignment_trims_preroll_and_anchors_exact_timestamps ... ok
+test native_player::tests::test_polyphase_sinc_resampler_suppresses_ultrasonic_images_and_bypasses_1to1 ... ok
+test native_player::tests::ui_reads_and_track_transition_never_block_while_player_lock_is_held ... ok
+test native_player::tests::utf8_paths_http_check_and_range_headers_never_panic_on_multibyte_boundaries ... ok
+test native_player::tests::wasapi_onset_fallback_refill_target_and_pause_settle_prevent_zero_freeze_and_rewind ... ok
+test native_player::tests::wasapi_startup_ring_fill_holds_zero_until_audible_onset_prevents_snapback ... ok
+
+test result: ok. 108 passed; 0 failed; 0 ignored; 0 measured; 1592 filtered out; finished in 18.22s
+
+===== ogg_decoder
+    Finished `test` profile [unoptimized] target(s) in 0.24s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 9 tests
+test ogg_decoder::tests::a_stream_that_stops_early_is_an_error_and_not_the_end ... ok
+test ogg_decoder::tests::built_in_ogg_reader_decodes_seeks_and_reaches_eof_on_real_ogg_opus_file ... ok
+test ogg_decoder::tests::flac_without_seektable_and_id3_seeks_accurately_never_resets_to_zero ... ok
+test ogg_decoder::tests::loopback_http_range_source_streams_and_seeks_ogg_container ... ok
+test ogg_decoder::tests::multibyte_cjk_and_hash_windows_paths_never_panic_on_open_or_ext_check ... ok
+test ogg_decoder::tests::neighbouring_clips_join_without_losing_or_repeating_a_sample ... ok
+test ogg_decoder::tests::ogg_extension_and_magic_detection_covers_ogg_oga_opus_and_urls ... ok
+test ogg_decoder::tests::opus_songs_have_neither_the_encoders_lead_in_nor_its_padding ... ok
+test ogg_decoder::tests::symphonia_memory_cursor_smoke_handles_invalid_ogg_cleanly ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 1691 filtered out; finished in 0.16s
+
+===== wav_decoder
+    Finished `test` profile [unoptimized] target(s) in 0.23s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 4 tests
+test wav_decoder::tests::a_read_that_breaks_off_inside_a_frame_is_repeated_from_a_whole_one ... ok
+test wav_decoder::tests::decodes_pcm_24bit_float32_float64_and_extensible_with_large_leading_junk ... ok
+test wav_decoder::tests::honors_cue_clip_bounds_on_wav ... ok
+test wav_decoder::tests::streams_and_seeks_700mb_and_4_5gb_rf64_wav_with_constant_memory ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 1696 filtered out; finished in 0.01s
+
