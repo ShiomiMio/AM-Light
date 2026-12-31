@@ -1211,7 +1211,7 @@ impl AppUi {
                 PlaybackBackend::QQMusic,
                 PlaybackBackend::KuGou,
             ];
-            let row1_items: [(&str, bool, UiAction); 5] = std::array::from_fn(|i| {
+            let mut row1_items: [(&str, bool, UiAction); 5] = std::array::from_fn(|i| {
                 let be = be_row1[i];
                 (
                     be.short_label(),
@@ -1236,11 +1236,19 @@ impl AppUi {
                     UiAction::SetPlaybackBackend(be),
                 )
             });
-            // Both lines in the size that suits the longest name.
+            // Both lines in the size that suits the longest name. Where that gets too small to read,
+            // "Apple Music" beside "Apple Music Web" says which one it is as well.
             let room = (cw - 32.0 - 6.0) / 5.0 - 6.0;
-            let size = be_row1.iter().chain(&be_row2).fold(11.8, |size, be| {
-                Self::fitting_size(r, &i18n::ui_label(be.short_label()), size, 600, room, 8.8)
-            });
+            let mut size_for = |items: &[&[(&str, bool, UiAction); 5]; 2]| {
+                items.iter().flat_map(|row| row.iter()).fold(11.8, |size, (name, ..)| {
+                    Self::fitting_size(r, &i18n::ui_label(name), size, 600, room, 8.8)
+                })
+            };
+            let mut size = size_for(&[&row1_items, &row2_items]);
+            if size < 10.0 {
+                row1_items[0].0 = "Apple Music";
+                size = size_for(&[&row1_items, &row2_items]);
+            }
             for (dy, items) in [(10.0, row1_items), (52.0, row2_items)] {
                 let rect = RectF::new(cx + 16.0, cy + dy, cw - 32.0, 36.0);
                 self.draw_ipad_segmented(r, rect, items, size, false);
@@ -1344,10 +1352,11 @@ impl AppUi {
                 );
                 (cta_r.x - 10.0 - detail_x).max(80.0)
             };
+            let wrap = Self::fits_two_lines(r, &detail, detail_w, 12.4);
             r.draw_text(
                 &detail,
                 RectF::new(detail_x, row_y, detail_w, row_h),
-                12.4,
+                if wrap { 12.0 } else { 12.4 },
                 400,
                 if is_light {
                     Theme::text_secondary()
@@ -1356,7 +1365,7 @@ impl AppUi {
                 },
                 TextAlign::Left,
                 true,
-                false,
+                wrap,
             );
         }
         y + sec_h
@@ -1838,9 +1847,10 @@ impl AppUi {
                 active_step.step_num,
                 i18n::ui_label(active_step.title)
             );
+            let wrap = Self::fits_two_lines(r, &active_step.detail, tw, 11.6);
             r.draw_text(
                 &step_heading,
-                RectF::new(tx, box_r.y + 7.0, tw, 18.0),
+                RectF::new(tx, box_r.y + if wrap { 2.0 } else { 7.0 }, tw, 18.0),
                 12.6,
                 600,
                 Theme::text_primary(),
@@ -1850,16 +1860,26 @@ impl AppUi {
             );
             r.draw_text(
                 &active_step.detail,
-                RectF::new(tx, box_r.y + 26.0, tw, 24.0),
-                11.6,
+                if wrap {
+                    RectF::new(tx, box_r.y + 19.0, tw, 33.0)
+                } else {
+                    RectF::new(tx, box_r.y + 26.0, tw, 24.0)
+                },
+                if wrap { 11.2 } else { 11.6 },
                 400,
                 Theme::text_secondary(),
                 TextAlign::Left,
                 true,
-                false,
+                wrap,
             );
         }
         y + sec_h
+    }
+
+    /// Whether `text` is too long for one line of `w` but not for two.
+    fn fits_two_lines(r: &mut D2DRenderer, text: &str, w: f32, size: f32) -> bool {
+        r.measure_single_line_text_width(&i18n::translate_ui_text(text), size, 400) > w
+            && r.measure_wrapped_text_height(text, w, size, 400) <= size * 1.5 * 2.0
     }
 
     /// Answers for a source that is not set up yet.
