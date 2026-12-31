@@ -1,0 +1,229 @@
+    Finished `test` profile [unoptimized] target(s) in 0.21s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 1 test
+test app_ui::tests::ui_gallery::ui_gallery ... [gallery] home
+[gallery] home_scrolled
+[gallery] home_editorial
+[gallery] home_card_hover
+[gallery] home_loading
+[gallery] home_placeholders  drawn in full on every tick: something else moves
+[gallery] discover_placeholders  drawn in full on every tick: something else moves
+[gallery] radio_placeholders  drawn in full on every tick: something else moves
+[gallery] home_charts
+[gallery] discover
+[gallery] radio
+[gallery] recent
+[gallery] recent_empty
+[gallery] search_empty
+[gallery] search_results
+[gallery] search_songs
+[gallery] search_none
+[gallery] lib_songs
+[gallery] lib_songs_scrolled  drawn in full on every tick: a moving part is covered or cut off
+[gallery] lib_songs_hover
+[gallery] lib_songs_sort_menu  drawn in full on every tick: something lies above it
+[gallery] lib_songs_filter
+[gallery] lib_songs_no_match
+[gallery] lib_songs_by_length
+[gallery] lib_albums
+[gallery] lib_albums_filter
+[gallery] lib_artists
+[gallery] lib_playlists
+[gallery] lib_empty
+[gallery] lib_albums_empty
+[gallery] cover_flow
+[gallery] album
+[gallery] album_scrolled
+[gallery] album_loading  drawn in full on every tick: something else moves
+[gallery] album_error
+[gallery] playlist
+[gallery] playlist_scrolled
+[gallery] artist
+[gallery] artist_scrolled
+[gallery] local
+[gallery] local_albums
+[gallery] local_artists
+[gallery] local_folders
+[gallery] local_batch
+[gallery] local_empty
+[gallery] downloads
+[gallery] downloads_empty
+[gallery] sidebar_collapsed
+[gallery] sidebar_edit
+[gallery] sidebar_drag
+[gallery] sidebar_wide
+[gallery] back_history  drawn in full on every tick: something lies above it
+[gallery] sidebar_footer  drawn in full on every tick: something lies above it
+[gallery] sidebar_sections_closed
+[gallery] minimal  drawn in full on every tick: the page has moving parts of its own
+[gallery] minimal_list  drawn in full on every tick: the page has moving parts of its own
+[gallery] player_idle  drawn in full on every tick: the page has moving parts of its own
+[gallery] player_long_title
+[gallery] player_loading  drawn in full on every tick: something else moves
+[gallery] queue  drawn in full on every tick: a moving part is covered or cut off
+[gallery] queue_menu  drawn in full on every tick: something lies above it
+[gallery] queue_empty  drawn in full on every tick: a moving part is covered or cut off
+[gallery] volume  drawn in full on every tick: the page has moving parts of its own
+[gallery] output_devices  drawn in full on every tick: something lies above it
+[gallery] more  drawn in full on every tick: something lies above it
+[gallery] context_menu  drawn in full on every tick: something lies above it
+[gallery] context_menu_playlists  drawn in full on every tick: something lies above it
+[gallery] context_menu_detail_sort  drawn in full on every tick: something lies above it
+[gallery] context_menu_album  drawn in full on every tick: something lies above it
+[gallery] lyrics_menu  drawn in full on every tick: something else moves
+[gallery] lyrics_menu_bright  drawn in full on every tick: something else moves
+[gallery] lyrics_menu_display  drawn in full on every tick: something else moves
+[gallery] lyrics_menu_translate  drawn in full on every tick: something else moves
+[gallery] toast  drawn in full on every tick: something lies above it
+[gallery] toast_error  drawn in full on every tick: something lies above it
+[gallery] modal_close  drawn in full on every tick: something lies above it
+[gallery] modal_confirm  drawn in full on every tick: something lies above it
+[gallery] modal_playlist_name  drawn in full on every tick: something lies above it
+[gallery] modal_transfer  drawn in full on every tick: something lies above it
+[gallery] modal_transfer_done  drawn in full on every tick: something lies above it
+[gallery] modal_update  drawn in full on every tick: something lies above it
+[gallery] modal_whats_new  drawn in full on every tick: something lies above it
+[gallery] modal_artists  drawn in full on every tick: something lies above it
+[gallery] modal_listen_together  drawn in full on every tick: something lies above it
+[gallery] comments  drawn in full on every tick: something lies above it
+[gallery] lyrics  drawn in full on every tick: something else moves
+[gallery] lyrics_plain  drawn in full on every tick: something else moves
+[gallery] lyrics_none  drawn in full on every tick: something else moves
+[gallery] lyrics_loading  drawn in full on every tick: something else moves
+[gallery] lyrics_immersive  drawn in full on every tick: something else moves
+[gallery] lyrics_hover  drawn in full on every tick: something else moves
+[gallery] lyrics_queue  drawn in full on every tick: something else moves
+[gallery] lyrics_line_menu  drawn in full on every tick: something else moves
+[gallery] lyrics_untimed  drawn in full on every tick: something else moves
+[gallery] lyrics_scrolled  drawn in full on every tick: something else moves
+[gallery] lyrics_line_hover  drawn in full on every tick: something else moves
+[gallery] lyrics_interlude  drawn in full on every tick: something else moves
+[gallery] lyrics_end  drawn in full on every tick: something else moves
+[gallery] lyrics_furigana  drawn in full on every tick: something else moves
+[gallery] lyrics_all_rows  drawn in full on every tick: something else moves
+[gallery] lyrics_duet  drawn in full on every tick: something else moves
+[gallery] lyrics_rtl  drawn in full on every tick: something else moves
+[gallery] lyrics_korean  drawn in full on every tick: something else moves
+[gallery] lyrics_long  drawn in full on every tick: something else moves
+[gallery] lyrics_bright  drawn in full on every tick: something else moves
+[gallery] lyrics_no_cover  drawn in full on every tick: something else moves
+[gallery] lyrics_silk  drawn in full on every tick: something else moves
+[gallery] lyrics_silk_bright  drawn in full on every tick: something else moves
+[gallery] lyrics_latent  drawn in full on every tick: something else moves
+[gallery] lyrics_latent_bright  drawn in full on every tick: something else moves
+[gallery] lyrics_long_title  drawn in full on every tick: something else moves
+[gallery] lyrics_buffering  drawn in full on every tick: something else moves
+[gallery] comments_empty  drawn in full on every tick: something lies above it
+[gallery] comments_error  drawn in full on every tick: something lies above it
+[gallery] comments_loading  drawn in full on every tick: something else moves
+[gallery] comments_lyrics  drawn in full on every tick: something else moves
+[gallery] visualizer  drawn in full on every tick: something else moves
+[gallery] settings
+[gallery] settings_general  drawn in full on every tick: something lies above it
+[gallery] settings_sources  drawn in full on every tick: something lies above it
+[gallery] settings_audio  drawn in full on every tick: something lies above it
+[gallery] settings_library  drawn in full on every tick: something lies above it
+[gallery] settings_appearance  drawn in full on every tick: something lies above it
+[gallery] settings_lyrics  drawn in full on every tick: something lies above it
+[gallery] settings_advanced  drawn in full on every tick: something lies above it
+[gallery] settings_about  drawn in full on every tick: something lies above it
+[gallery] settings_hotkeys  drawn in full on every tick: something lies above it
+[gallery] settings_colors  drawn in full on every tick: something lies above it
+[gallery] settings_background  drawn in full on every tick: something lies above it
+[gallery] settings_background_media  drawn in full on every tick: something lies above it
+[gallery] settings_material  drawn in full on every tick: something lies above it
+[gallery] settings_typography  drawn in full on every tick: something lies above it
+[gallery] settings_motion  drawn in full on every tick: something lies above it
+[gallery] settings_desktop_lyrics  drawn in full on every tick: something lies above it
+[gallery] settings_cache  drawn in full on every tick: something lies above it
+[gallery] settings_custom_sources  drawn in full on every tick: something lies above it
+[gallery] settings_plugins  drawn in full on every tick: something lies above it
+[gallery] plugins_none  drawn in full on every tick: something lies above it
+[gallery] plugins_list  drawn in full on every tick: something lies above it
+[gallery] plugins_open  drawn in full on every tick: something lies above it
+[gallery] plugins_open_native  drawn in full on every tick: something lies above it
+[gallery] plugins_loading  drawn in full on every tick: something lies above it
+[gallery] plugins_failed  drawn in full on every tick: something lies above it
+[gallery] plugins_safe_mode  drawn in full on every tick: something lies above it
+[gallery] plugins_remove  drawn in full on every tick: something lies above it
+[gallery] plugins_trust  drawn in full on every tick: something lies above it
+[gallery] sources_none  drawn in full on every tick: something lies above it
+[gallery] sources_list  drawn in full on every tick: something lies above it
+[gallery] sources_failed  drawn in full on every tick: something lies above it
+[gallery] sources_home
+[gallery] settings_bili  drawn in full on every tick: something lies above it
+[gallery] settings_proxy  drawn in full on every tick: something lies above it
+[gallery] settings_diagnostics  drawn in full on every tick: something lies above it
+[gallery] settings_spatial  drawn in full on every tick: something lies above it
+[gallery] settings_quality_badge  drawn in full on every tick: something lies above it
+[gallery] settings_refresh_rates  drawn in full on every tick: something lies above it
+[gallery] settings_supporters  drawn in full on every tick: something lies above it
+[gallery] settings_background_gradient  drawn in full on every tick: something lies above it
+[gallery] settings_netease  drawn in full on every tick: something lies above it
+[gallery] settings_search  drawn in full on every tick: something lies above it
+[gallery] settings_search_none  drawn in full on every tick: something lies above it
+[gallery] settings_window  drawn in full on every tick: something lies above it
+[gallery] ne_home
+[gallery] ne_home_scrolled
+[gallery] ne_home_hover
+[gallery] ne_home_loading
+[gallery] ne_home_signed_out
+[gallery] ne_browse
+[gallery] ne_browse_scrolled
+[gallery] ne_browse_playlists
+[gallery] ne_browse_charts
+[gallery] ne_browse_artists
+[gallery] ne_browse_category
+[gallery] ne_browse_category_loading
+[gallery] ne_radio
+[gallery] ne_inbox  drawn in full on every tick: something lies above it
+[gallery] ne_inbox_comments  drawn in full on every tick: something lies above it
+[gallery] ne_inbox_empty  drawn in full on every tick: something lies above it
+[gallery] ne_inbox_loading  drawn in full on every tick: something lies above it
+[gallery] ne_inbox_error  drawn in full on every tick: something lies above it
+[gallery] ne_inbox_thread  drawn in full on every tick: something lies above it
+[gallery] ne_new_playlist  drawn in full on every tick: something lies above it
+[gallery] ne_qr  drawn in full on every tick: something lies above it
+[gallery] ne_qr_zoom  drawn in full on every tick: something lies above it
+[gallery] ne_qr_zoom_scanned  drawn in full on every tick: something lies above it
+[gallery] ne_qr_zoom_expired  drawn in full on every tick: something lies above it
+[gallery] kugou_qr_zoom  drawn in full on every tick: something lies above it
+[gallery] custom_source_home
+[gallery] bili_home
+[gallery] bili_home_card_hover
+[gallery] bili_home_loading  drawn in full on every tick: something else moves
+[gallery] bili_home_error
+[gallery] bili_ranking
+[gallery] bili_favorites
+[gallery] bili_dynamic
+[gallery] bili_dynamic_videos
+[gallery] bili_messages
+[gallery] bili_signed_out
+[gallery] bili_watch_later
+[gallery] bili_creator
+[gallery] bili_video  drawn in full on every tick: the page has moving parts of its own
+[gallery] bili_video_skipped  drawn in full on every tick: something else moves
+[gallery] bili_video_menu  drawn in full on every tick: the page has moving parts of its own
+[gallery] bili_video_danmaku  drawn in full on every tick: the page has moving parts of its own
+[gallery] bili_video_words  drawn in full on every tick: the page has moving parts of its own
+[gallery] bili_video_comments_end  drawn in full on every tick: the page has moving parts of its own
+[gallery] bili_video_playing  drawn in full on every tick: something else moves
+[gallery] bili_video_seek  drawn in full on every tick: something else moves
+[gallery] bili_video_pip_half  drawn in full on every tick: something else moves
+[gallery] bili_video_pip  drawn in full on every tick: something else moves
+[gallery] bili_video_pip_hover  drawn in full on every tick: something else moves
+[gallery] bili_video_square  drawn in full on every tick: something else moves
+[gallery] bili_video_portrait  drawn in full on every tick: something else moves
+[gallery] bili_video_portrait_volume  drawn in full on every tick: something else moves
+[gallery] bili_video_quality  drawn in full on every tick: something else moves
+[gallery] bili_video_speed  drawn in full on every tick: something else moves
+[gallery] bili_video_codec  drawn in full on every tick: something else moves
+[gallery] bili_video_fullscreen  drawn in full on every tick: something else moves
+[gallery] bili_video_coin  drawn in full on every tick: something else moves
+[gallery] bili_video_loading  drawn in full on every tick: something else moves
+[gallery] bili_video_failed  drawn in full on every tick: something else moves
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1694 filtered out; finished in 583.32s
+
