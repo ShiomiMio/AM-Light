@@ -2253,6 +2253,11 @@ impl AppUi {
             let _ = self.set_fullscreen_mode(false);
         }
         self.minimal_mode = enable;
+        // That window has no filter field, so it lists every song.
+        self.detail_ui.filter_focused = false;
+        if enable && !self.detail_ui.filter.is_empty() {
+            self.execute_action(UiAction::ClearDetailFilter);
+        }
         if enable {
             self.show_lyrics_overlay = false;
             self.lyrics_open_spring.snap(0.0);

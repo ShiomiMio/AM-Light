@@ -681,6 +681,13 @@ impl AppUi {
             }
             return self.text_field_char(TextFieldId::LocalFilter, ch);
         }
+        if self.detail_filter_focused() {
+            if ch == '\u{1b}' || ch == '\r' || ch == '\n' {
+                self.detail_ui.filter_focused = false;
+                return true;
+            }
+            return self.text_field_char(TextFieldId::DetailFilter, ch);
+        }
         if self.bili_video_stage.open && self.bili_video_stage.confirm.is_some() {
             return true;
         }
@@ -893,6 +900,10 @@ impl AppUi {
         }
         if self.filter_field_focused() {
             self.text_field_paste(TextFieldId::LocalFilter, &clean);
+            return true;
+        }
+        if self.detail_filter_focused() {
+            self.text_field_paste(TextFieldId::DetailFilter, &clean);
             return true;
         }
         if self.handle_plugin_paste_text(&clean) {
@@ -1745,6 +1756,7 @@ impl AppUi {
         let was_tok = self.token_box_focused;
         let was_nas = self.nas_editor.focused_field;
         let was_local_filter = self.local_filter_focused;
+        let was_detail_filter = self.detail_ui.filter_focused;
         let was_cs_url = self.custom_source_ui.url_focused;
         let was_dm = self.bili_video_stage.danmaku_focused;
         let was_dm_block = self.bili_video_stage.dm_block_focused;
@@ -1755,6 +1767,9 @@ impl AppUi {
         self.local_filter_focused = (self.route == PageRoute::LocalMusic
             || self.library_page().is_some())
             && self.local_filter_rect.contains(x, y);
+        self.detail_ui.filter_focused = matches!(self.route, PageRoute::ContainerDetail { .. })
+            && y >= TOP_BAR_GUARD_H
+            && self.detail_ui.filter_rect.contains(x, y);
         self.custom_source_ui.url_focused = self.custom_source_url_box_shown()
             && self.custom_source_ui.url_box_rect.w > 10.0
             && self.custom_source_ui.url_box_rect.contains(x, y);
@@ -1782,6 +1797,7 @@ impl AppUi {
             || was_tok != self.token_box_focused
             || was_nas != self.nas_editor.focused_field
             || was_local_filter != self.local_filter_focused
+            || was_detail_filter != self.detail_ui.filter_focused
             || was_cs_url != self.custom_source_ui.url_focused
             || plugin_focus_changed
             || was_dm != self.bili_video_stage.danmaku_focused
@@ -2773,6 +2789,7 @@ impl AppUi {
         let has_caret = match top.map(|h| &h.action) {
             Some(UiAction::FocusSearch) => Some(self.search_focused),
             Some(UiAction::FocusLocalFilter) => Some(self.local_filter_focused),
+            Some(UiAction::FocusDetailFilter) => Some(self.detail_filter_focused()),
             _ => None,
         };
         if let Some(has_caret) = has_caret {
@@ -2837,8 +2854,13 @@ impl AppUi {
 
     /// Cut, copy, paste and select all for the search box or the filter with the caret.
     pub(in crate::app_ui) fn open_text_menu(&mut self, anchor: RectF) {
-        let text = if self.search_focused { &self.search_query } else { &self.local_filter_query };
-        let has_text = !text.is_empty();
+        let has_text = if self.search_focused {
+            !self.search_query.is_empty()
+        } else if self.detail_filter_focused() {
+            !self.detail_ui.filter.is_empty()
+        } else {
+            !self.page_filter().is_empty()
+        };
         let has_selection = self.on_text_key_down(b'C' as u16, true, false).1.is_some();
         let target = ContextMenuTarget::TextField { has_text, has_selection };
         self.context_menu = Some(ContextMenuState::new(anchor, target, false));
@@ -3686,6 +3708,14 @@ impl AppUi {
                 return true;
             }
             self.local_filter_focused = false;
+            return true;
+        }
+        if self.detail_filter_focused() {
+            if !self.detail_ui.filter.is_empty() {
+                self.execute_action(UiAction::ClearDetailFilter);
+                return true;
+            }
+            self.detail_ui.filter_focused = false;
             return true;
         }
         if self.cancel_plugin_input() {

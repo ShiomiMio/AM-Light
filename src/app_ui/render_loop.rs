@@ -2271,17 +2271,10 @@ impl AppUi {
             {
                 diff_finished = true;
             } else {
-                let sb_open_t = self.sidebar_open_spring.value.clamp(0.0, 1.0);
-                let sb_layout_w = if is_narrow {
-                    0.0
-                } else {
-                    self.sidebar_width() * sb_open_t
-                };
-                let area_w = (win_w - sb_layout_w).max(200.0);
-                let inner_w = (area_w - 64.0).max(200.0).min(1440.0);
-                let trans_dy = self.page_shift_y();
-                let art_sz = 228.0f32.min(inner_w * 0.34).max(164.0);
-                let rows_y0 = (62.0 - self.scroll_y + trans_dy) + art_sz + 28.0 + SORT_HEADER_H;
+                // Where the last frame had the list.
+                let (rows_top, inner_w) = self.detail_ui.rows;
+                let inner_w = inner_w.max(200.0);
+                let rows_y0 = rows_top - self.scroll_y;
                 let row_h = Theme::TRACK_ROW_HEIGHT;
                 let row_w = inner_w + 16.0;
                 let row_paint = TrackRowPaint {

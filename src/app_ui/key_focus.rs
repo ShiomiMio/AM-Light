@@ -1142,7 +1142,7 @@ impl AppUi {
             if (vk == VK_APPS || (vk == VK_F10 && shift))
                 && !self.has_blocking_modal()
                 && !self.bili_video_stage.open
-                && (self.search_focused || self.local_filter_focused)
+                && (self.search_focused || self.local_filter_focused || self.detail_filter_focused())
             {
                 let (x, y) = self.ime_caret_point();
                 self.open_text_menu(RectF::new(x, y, 1.0, 1.0));
@@ -1293,6 +1293,9 @@ impl AppUi {
         } else if self.filter_field_focused() {
             self.local_filter_focused = false;
             self.local_filter_rect
+        } else if self.detail_filter_focused() {
+            self.detail_ui.filter_focused = false;
+            self.detail_ui.filter_rect
         } else if self.bili_video_stage.open && self.bili_video_stage.danmaku_focused {
             self.bili_video_stage.danmaku_focused = false;
             self.bili_video_stage.danmaku_input_rect

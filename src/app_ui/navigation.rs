@@ -2373,6 +2373,24 @@ impl AppUi {
             .await
     }
 
+    /// An album or playlist of the catalog. An album also brings the artist's other albums, as on Apple
+    /// Music. Should Apple refuse that part, the page comes without it.
+    async fn fetch_am_catalog_item(
+        path: String,
+        is_album: bool,
+        utok: Option<String>,
+        sf: String,
+    ) -> Result<Value, String> {
+        if is_album {
+            let full = format!("{path}&views=more-by-artist");
+            match am_api::fetch_am_api(full, utok.clone(), None, Some(sf.clone())).await {
+                Err(e) if e.contains("HTTP 400") => {}
+                res => return res,
+            }
+        }
+        am_api::fetch_am_api(path, utok, None, Some(sf)).await
+    }
+
     /// Fills `about` along the way when the container is an Apple Music album.
     async fn fetch_am_container(
         sf: String,
@@ -2583,14 +2601,17 @@ impl AppUi {
                                 root.and_then(|r| r.get("attributes"))
                                     .and_then(am_api::extract_editorial_motion_video_from_attrs)
                             });
+                        let mut more_albums = Vec::new();
                         if motion_video_url.is_none() && !skip_editorial_video {
                             if let Some(ref cid) = cat_id {
                                 let cat_path = format!(
                                     "v1/catalog/{sf_m}/{sub}/{cid}?extend=editorialVideo&l=zh-Hans-CN"
                                 );
+                                let is_album = sub == "albums";
                                 if let Ok(cj) =
-                                    am_api::fetch_am_api(cat_path, utok_m, None, Some(sf_m)).await
+                                    Self::fetch_am_catalog_item(cat_path, is_album, utok_m, sf_m).await
                                 {
+                                    more_albums = more_by_artist_cards(cj.pointer("/data/0"));
                                     if let Some(attrs) = cj.pointer("/data/0/attributes") {
                                         motion_video_url =
                                             am_api::extract_editorial_motion_video_from_attrs(attrs);
@@ -2598,7 +2619,7 @@ impl AppUi {
                                 }
                             }
                         }
-                        (meta_json, motion_video_url, cat_id)
+                        (meta_json, motion_video_url, cat_id, more_albums)
                     };
                     let tracks_fut = am_api::fetch_am_paginated_data(
                         &tracks_path,
@@ -2607,7 +2628,7 @@ impl AppUi {
                         max_track_pages,
                         false,
                     );
-                    let ((meta_json, motion_video_url, cat_id), tr_res) =
+                    let ((meta_json, motion_video_url, cat_id, more_albums), tr_res) =
                         tokio::join!(meta_and_motion_fut, tracks_fut);
 
                     // Apple Music returns HTTP 404 on `/tracks` for empty library playlists and some
@@ -2729,14 +2750,16 @@ impl AppUi {
                         artwork_url,
                         motion_video_url,
                         tracks,
-                        related_albums: Vec::new(),
+                        related_albums: more_albums,
                         release_sections: Vec::new(),
                     })
                 } else {
                     let path = format!(
                         "v1/catalog/{sf}/{kind}/{id}?include=tracks&extend=audioTraits,editorialVideo&l=zh-Hans-CN"
                     );
-                    let json = am_api::fetch_am_api(path, utok.clone(), None, Some(sf.clone())).await?;
+                    let is_album = kind.contains("album");
+                    let json =
+                        Self::fetch_am_catalog_item(path, is_album, utok.clone(), sf.clone()).await?;
                     let root = json
                         .pointer("/data/0")
                         .ok_or_else(|| "未找到专辑或播放列表".to_string())?;
@@ -2781,7 +2804,6 @@ impl AppUi {
                         max_track_pages,
                     )
                     .await;
-                    let is_album = kind.contains("album");
                     if is_album {
                         *about = DetailAbout::from_am_album(root);
                     }
@@ -2804,7 +2826,7 @@ impl AppUi {
                         artwork_url,
                         motion_video_url,
                         tracks,
-                        related_albums: Vec::new(),
+                        related_albums: more_by_artist_cards(Some(root)),
                         release_sections: Vec::new(),
                     })
                 }
@@ -3089,6 +3111,7 @@ impl AppUi {
         self.local_anim.search_focus_t = 0.0;
         self.local_anim.search_w_init = false;
         self.local_anim.sort_reveal_t = 1.0;
+        self.detail_ui.filter_focused = false;
         if next != PageRoute::LocalMusic {
             self.local_more_menu_open = false;
             self.local_batch.active = false;

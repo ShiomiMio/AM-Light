@@ -2640,12 +2640,13 @@ impl AppUi {
     ) -> std::sync::Arc<[AgentTrackInput]> {
         let base = self.detail_tracks_with_hybrid_arc_for(det);
         let mode = self.detail_sort_mode;
-        if (mode.field == DetailSortField::Default && !mode.descending)
-            || mode.field == DetailSortField::Year
-            || base.len() <= 1
-        {
+        let filter = self.detail_ui.filter.trim();
+        let unsorted = (mode.field == DetailSortField::Default && !mode.descending)
+            || mode.field == DetailSortField::Year;
+        if (unsorted && filter.is_empty()) || base.len() <= 1 {
             return base;
         }
+        // Each edit of the filter also moves `detail_data_rev`, which `t_sig` holds.
         let t_sig = track_slice_o1_sig(&det.tracks, self.detail_data_rev);
         let p_sig = pending_sync_o1_sig(&self.am_pending_sync);
         let be_u8 = backend_to_u8(self.settings.playback_backend);
@@ -2660,8 +2661,15 @@ impl AppUi {
                 return std::sync::Arc::clone(&cache.tracks);
             }
         }
-        let mut sorted = base.to_vec();
-        sort_detail_tracks_in_place(&mut sorted, mode);
+        let mut sorted = if filter.is_empty() {
+            base.to_vec()
+        } else {
+            let q = filter.to_lowercase();
+            base.iter().filter(|t| local_search_text(t).contains(&q)).cloned().collect()
+        };
+        if !unsorted {
+            sort_detail_tracks_in_place(&mut sorted, mode);
+        }
         let arc: std::sync::Arc<[AgentTrackInput]> = std::sync::Arc::from(sorted);
         cache.sig = Some((det.id.clone(), t_sig, p_sig, be_u8, mode));
         cache.tracks = std::sync::Arc::clone(&arc);
@@ -2673,6 +2681,18 @@ impl AppUi {
             return Vec::new();
         };
         self.detail_tracks_sorted_arc_for(det).to_vec()
+    }
+
+    /// The whole playlist in the order of its page, also while the page shows only some of the songs.
+    pub(in crate::app_ui) fn detail_tracks_unfiltered(&self) -> Vec<AgentTrackInput> {
+        match self.detail_data {
+            Some(ref det) if !self.detail_ui.filter.is_empty() => {
+                let mut all = self.detail_tracks_with_hybrid_arc_for(det).to_vec();
+                sort_detail_tracks_in_place(&mut all, self.detail_sort_mode);
+                all
+            }
+            _ => self.detail_tracks_sorted(),
+        }
     }
 
     /// The rows a `TrackListSource` index refers to. Must stay the exact list the page draws.

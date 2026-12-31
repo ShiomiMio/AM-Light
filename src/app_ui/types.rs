@@ -1907,6 +1907,8 @@ pub enum UiAction {
     PlayLocalMusicShuffled,
     FocusLocalFilter,
     ClearLocalFilter,
+    FocusDetailFilter,
+    ClearDetailFilter,
     ToggleLocalSourcesChips,
     ToggleLocalMoreMenu,
     CloseLocalMoreMenu,

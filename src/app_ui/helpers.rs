@@ -2026,6 +2026,7 @@ pub(in crate::app_ui) fn ui_action_label(act: &UiAction) -> &'static str {
         UiAction::LocalPlaylist(_) => "LocalPlaylist",
         UiAction::PlayLocalMusicShuffled => "PlayLocalMusicShuffled",
         UiAction::FocusLocalFilter | UiAction::ClearLocalFilter => "LocalFilter",
+        UiAction::FocusDetailFilter | UiAction::ClearDetailFilter => "DetailFilter",
         UiAction::ToggleLocalSourcesChips => "ToggleLocalSourcesChips",
         UiAction::ToggleLocalMoreMenu | UiAction::CloseLocalMoreMenu => "LocalMoreMenu",
         UiAction::BatchMatchLocalMetadata => "BatchMatchLocalMetadata",

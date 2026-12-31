@@ -5031,6 +5031,14 @@ impl AppUi {
                 self.detail_ui.desc_open = !self.detail_ui.desc_open;
                 self.detail_desc_scroll_target_y = 0.0;
             }
+            UiAction::FocusDetailFilter => {
+                self.detail_ui.filter_focused = true;
+                self.search_focused = false;
+            }
+            UiAction::ClearDetailFilter => {
+                self.detail_ui.filter.clear();
+                self.detail_data_rev = self.detail_data_rev.wrapping_add(1);
+            }
             UiAction::ToggleAllTopSongs => {
                 self.detail_ui.all_top_songs = !self.detail_ui.all_top_songs;
             }

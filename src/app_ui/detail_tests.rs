@@ -363,6 +363,30 @@ fn detail_page_rows_header_and_buttons_react_where_they_are_drawn() {
         ui.execute_action(UiAction::CycleDetailSort(DetailSortField::Title));
         assert_eq!(ui.detail_sort_mode, DetailSortMode::default());
 
+        // A long playlist has a field to find a song in it, and an index still means the row on screen.
+        assert!(!ui.hit_regions.iter().any(|h| matches!(h.action, UiAction::FocusDetailFilter)));
+        let songs = (0..30).map(|i| song(&format!("Song {i}"), "x", "y", &[])).collect();
+        open(&mut ui, "playlists", "x", songs);
+        ui.step_and_render_ex(r, 0.016, false);
+        ui.execute_action(UiAction::FocusDetailFilter);
+        for ch in "SONG 2".chars() {
+            assert!(ui.on_char_input(ch));
+        }
+        ui.step_and_render_ex(r, 0.016, false);
+        let found = ui.detail_tracks_sorted();
+        assert_eq!(found.len(), 11);
+        assert_eq!(found[1].name, "Song 20");
+        let rows = ui.hit_regions.iter().filter(|h| {
+            matches!(h.action, UiAction::PlayTrackList { source: TrackListSource::DetailTracks, .. })
+        });
+        assert!(rows.count() <= 11);
+        ui.on_char_input('x');
+        ui.step_and_render_ex(r, 0.016, false);
+        assert!(!ui.hit_regions.iter().any(|h| matches!(h.action, UiAction::CycleDetailSort(_))));
+        ui.execute_action(UiAction::ClearDetailFilter);
+        assert_eq!(ui.detail_tracks_sorted().len(), 30);
+        ui.step_and_render_ex(r, 0.016, false);
+
         // Nothing to play: the header buttons don't pretend.
         let plays = |ui: &AppUi| {
             ui.hit_regions
@@ -406,4 +430,19 @@ fn detail_page_rows_header_and_buttons_react_where_they_are_drawn() {
         }
         assert_eq!(ui.page_title, "歌曲");
     });
+}
+
+#[test]
+fn a_catalog_album_brings_the_artists_other_albums() {
+    let card = |id: &str| {
+        serde_json::json!({ "id": id, "type": "albums", "attributes": { "name": id, "artistName": "A" } })
+    };
+    let album = serde_json::json!({
+        "id": "1",
+        "views": { "more-by-artist": { "data": [card("1"), card("2"), card("3")] } }
+    });
+    let ids: Vec<String> = more_by_artist_cards(Some(&album)).into_iter().map(|c| c.id).collect();
+    assert_eq!(ids, ["2", "3"], "not the album itself");
+    assert!(more_by_artist_cards(Some(&card("1"))).is_empty());
+    assert!(more_by_artist_cards(None).is_empty());
 }

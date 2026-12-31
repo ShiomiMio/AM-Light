@@ -1260,7 +1260,7 @@ impl AppUi {
             .as_ref()
             .is_some_and(|d| d.id == id && d.kind == kind && !d.tracks.is_empty())
         {
-            let list = self.detail_tracks_sorted();
+            let list = self.detail_tracks_unfiltered();
             let title = if title_hint.trim().is_empty() {
                 self.detail_data
                     .as_ref()
