@@ -805,6 +805,7 @@ impl SettingsSurface {
 
     pub(crate) fn trigger_open_transition(&mut self, reduce_motion: bool) {
         self.section_fade_since = None;
+        self.slide = None;
         self.open_fade_since = (!reduce_motion).then(Instant::now);
     }
 

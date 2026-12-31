@@ -768,7 +768,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ("漩涡流丝", ["漩渦流絲", "Swirl Silk", "渦巻きシルク", "소용돌이 실크"]),
         ("万花镜影", ["萬花鏡影", "Kaleidoscope", "万華鏡", "만화경"]),
         ("织带星芒", ["織帶星芒", "Comb Ribbon", "リボン星芒", "리본 성망"]),
-        ("丝绸流光", ["絲綢流光", "Silk Sheen", "シルクシェーン", "실크 쉰"]),
+        ("丝绸流光", ["絲綢流光", "Silk Sheen", "シルクの光沢", "실크 광택"]),
         ("夏日波纹", ["夏日波紋", "Summer Pool", "サマープール", "여름 물결"]),
         ("隐现像素", ["隱現像素", "Latent Pixels", "レイテントピクセル", "레이턴트 픽셀"]),
         ("立体声频谱", ["立體聲頻譜", "Stereo Spectrum", "ステレオスペクトラム", "스테레오 스펙트럼"]),
@@ -827,17 +827,17 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ("将在 QQ 音乐查找这些歌曲，找到后可以直接播放。", ["將在 QQ 音樂尋找這些歌曲，找到後可以直接播放。", "Finds these songs in QQ Music, ready to play.", "QQ Music でこれらの曲を探し、すぐに再生できるようにします。", "QQ 뮤직에서 이 곡들을 찾아 바로 재생할 수 있게 합니다."]),
         ("还没有登录 Apple Music。请先在“设置”中登录，再开始复制。", ["還沒有登入 Apple Music。請先在「設定」中登入，再開始複製。", "You're not signed in to Apple Music. Sign in from Settings first.", "Apple Music にログインしていません。先に「設定」でログインしてください。", "Apple Music에 로그인하지 않았습니다. 먼저 설정에서 로그인하세요."]),
         ("还没有登录网易云音乐。请先在“设置”中登录，再开始复制。", ["還沒有登入網易雲音樂。請先在「設定」中登入，再開始複製。", "You're not signed in to NetEase Cloud Music. Sign in from Settings first.", "NetEase Music にログインしていません。先に「設定」でログインしてください。", "넷이즈 클라우드에 로그인하지 않았습니다. 먼저 설정에서 로그인하세요."]),
-        ("若原版 Apple Music 仍遇到点歌秒切、0:00 无声，可点击「一键修复」重置设备身份（自动备份）", [
-            "若原版 Apple Music 仍遇到點歌秒切、0:00 無聲，可點擊「一鍵修復」重設裝置身分（自動備份）",
-            "If official Apple Music still skips or stalls at 0:00, click 1-Click Repair to reset device identity (auto-backed up)",
-            "公式 Apple Music でスキップや 0:00 停止が続く場合、「ワンクリック修復」でデバイスIDをリセット（自動バックアップ）",
-            "공식 Apple Music에서 계속 건너뛰거나 0:00에 멈추면 ‘원클릭 복구’로 기기 ID를 재설정하세요 (자동 백업)"
+        ("若原版 Apple Music 仍遇到点歌秒切、0:00 无声，可点击「修复」重置设备身份（自动备份）", [
+            "若原版 Apple Music 仍遇到點歌秒切、0:00 無聲，可點擊「修復」重設裝置身分（自動備份）",
+            "If official Apple Music still skips or stalls at 0:00, click “Repair” to reset the device identity (backed up first)",
+            "公式 Apple Music でスキップや 0:00 停止が続く場合は、「修復」でデバイス ID をリセットできます（自動バックアップ）",
+            "공식 Apple Music에서 계속 건너뛰거나 0:00에 멈추면 ‘복구’로 기기 ID를 재설정하세요 (자동 백업)"
         ]),
-        ("若原版 Apple Music 出现无法播放或秒切，可点击「一键修复」备份并清理重定向", [
-            "若原版 Apple Music 出現無法播放或秒切，可點擊「一鍵修復」備份並清理重新導向",
-            "If official Apple Music can't play or skips tracks, click 1-Click Repair to back up and clear redirections",
-            "公式 Apple Music が再生できない場合、「ワンクリック修復」でリダイレクトをバックアップ・解除してください",
-            "공식 Apple Music이 재생되지 않거나 건너뛰면 ‘원클릭 복구’로 리디렉션을 백업 후 정리하세요"
+        ("若原版 Apple Music 出现无法播放或秒切，可点击「修复」备份并清理重定向", [
+            "若原版 Apple Music 出現無法播放或秒切，可點擊「修復」備份並清理重新導向",
+            "If official Apple Music can't play or skips tracks, click “Repair” to back up and clear the redirects",
+            "公式 Apple Music が再生できない場合は、「修復」でリダイレクトをバックアップ・解除してください",
+            "공식 Apple Music이 재생되지 않거나 건너뛰면 ‘복구’로 리디렉션을 백업 후 정리하세요"
         ]),
         ("已读取登录", ["已讀取登入", "Signed In", "ログイン済", "로그인됨"]),
         ("跟随系统", ["跟隨系統", "Auto (System)", "システムに従う", "시스템 자동"]),
@@ -1894,13 +1894,13 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ("Spotify (实验性)", [
             "Spotify (實驗性)",
             "Spotify (Beta)",
-            "Spotify (実験的)",
+            "Spotify (試験的)",
             "Spotify (실험적)"
         ]),
         ("实验性功能：通过内置 Edge 网页引擎（Widevine）与 Spotify Web API 播放与控制曲库，目前处于测试阶段，可能存在较多 Bug", [
             "實驗性功能：透過內建 Edge 網頁引擎（Widevine）與 Spotify Web API 播放與控制曲庫，目前處於測試階段，可能存在較多 Bug",
             "Experimental: plays & controls Spotify via embedded Edge (Widevine) and Web API — beta feature, bugs expected",
-            "実験的機能：内蔵 Edge（Widevine）と Spotify Web API で再生・操作（テスト段階のため不具合が生じる場合があります）",
+            "試験的機能：内蔵 Edge（Widevine）と Spotify Web API で再生・操作（テスト段階のため不具合が生じる場合があります）",
             "실험적 기능: 내장 Edge(Widevine) 및 Spotify Web API로 재생 및 제어 (테스트 단계로 버그가 있을 수 있습니다)"
         ]),
         ("搜索 Spotify 歌曲、专辑、艺人，或粘贴 Spotify 链接", [
@@ -1912,7 +1912,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ("Spotify (实验性) · 主页", [
             "Spotify (實驗性) · 首頁",
             "Spotify (Beta) · Home",
-            "Spotify (実験的) · ホーム",
+            "Spotify (試験的) · ホーム",
             "Spotify (실험적) · 홈"
         ]),
         ("Spotify · 发现与新发行", [
@@ -1932,25 +1932,25 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ("Spotify 网页播放引擎 (实验性)", [
             "Spotify 網頁播放引擎 (實驗性)",
             "Spotify Web Player Engine (Experimental)",
-            "Spotify Web 再生エンジン (実験的)",
+            "Spotify Web 再生エンジン (試験的)",
             "Spotify 웹 재생 엔진 (실험적)"
         ]),
         ("实验性 / 测试功能：基于内置 Edge 网页引擎与 Spotify Web API，当前可能存在登录失效、限流或播控异常，欢迎反馈", [
             "實驗性 / 測試功能：基於內建 Edge 網頁引擎與 Spotify Web API，目前可能存在登入失效、限流或播控異常，歡迎回饋",
             "Experimental / Beta: powered by embedded Edge & Spotify Web API. Sign-in expiry, rate limits, or playback issues may occur — feedback welcome.",
-            "実験的 / ベータ機能：内蔵 Edge と Spotify Web API を使用。認証切れ・レート制限・再生不具合が発生する場合があります。",
+            "試験的 / ベータ機能：内蔵 Edge と Spotify Web API を使用。認証切れ・レート制限・再生不具合が発生する場合があります。",
             "실험적 / 베타 기능: 내장 Edge 및 Spotify Web API 기반. 로그인 만료, 속도 제한 또는 재생 오류가 발생할 수 있습니다."
         ]),
         ("实验性 / 测试功能：当前可能存在登录失效、限流或播控异常，欢迎反馈", [
             "實驗性 / 測試功能：目前可能存在登入失效、限流或播控異常，歡迎回饋",
             "Experimental / Beta: sign-in expiry, rate limits, or playback issues may occur — feedback welcome",
-            "実験的 / ベータ機能：認証切れ・レート制限・再生不具合が発生する場合があります",
+            "試験的 / ベータ機能：認証切れ・レート制限・再生不具合が発生する場合があります",
             "실험적 / 베타 기능: 로그인 만료, 속도 제한 또는 재생 오류가 발생할 수 있습니다"
         ]),
         ("连接 Spotify 账号 (实验性)", [
             "連結 Spotify 帳號 (實驗性)",
             "Connect Spotify Account (Experimental)",
-            "Spotify アカウントに接続 (実験的)",
+            "Spotify アカウントに接続 (試験的)",
             "Spotify 계정 연결 (실험적)"
         ]),
         ("点击下方按钮打开内置 Edge Spotify 网页窗口并登录，登录后自动捕获令牌并同步你的歌单、收藏歌曲与完整曲库播放。", [
@@ -2951,11 +2951,11 @@ pub(crate) fn kind_label_for(kind: &'static str, lang: ResolvedLang) -> Cow<'sta
 }
 
 /// Text of an error message. One that has no translation is a technical detail: other languages
-/// than Chinese say where to find it instead.
+/// than Chinese say where to find it instead. A message with a path keeps its folder names.
 pub(crate) fn error_text_for(input: &str, lang: ResolvedLang) -> Cow<'_, str> {
     let text = translate_ui_text_for(input, lang);
     let chinese = matches!(lang, ResolvedLang::ZhCn | ResolvedLang::ZhTw);
-    if chinese || text != input || !contains_cjk(input) {
+    if chinese || text != input || !contains_cjk(input) || input.contains('\\') {
         return text;
     }
     translate_ui_text_for("出现问题，请查看日志", lang)
@@ -4057,7 +4057,7 @@ fn translate_local_lyrics_segment(seg: &str, lang: ResolvedLang) -> Option<Strin
 fn translate_cache_detail_segment(seg: &str, lang: ResolvedLang) -> Option<String> {
     const HEADS: [(&str, [&str; 4]); 4] = [
         ("在线封面 ", ["線上封面 ", "Online artwork ", "オンラインアートワーク ", "온라인 아트워크 "]),
-        ("本地封面 ", ["本地封面 ", "Local artwork ", "ローカルアートワーク ", "로컬 아트워크 "]),
+        ("本地封面 ", ["本機封面 ", "Local artwork ", "ローカルアートワーク ", "로컬 아트워크 "]),
         ("歌词 ", ["歌詞 ", "Lyrics ", "歌詞 ", "가사 "]),
         ("索引/歌单 ", ["索引/歌單 ", "Index/playlists ", "索引/プレイリスト ", "색인/플레이리스트 "]),
     ];
