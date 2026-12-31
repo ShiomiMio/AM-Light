@@ -1,0 +1,107 @@
+[2026-12-31 01:28:23.442] [PID:4412 TID:6600] [INFO] [boot] AM Light v0.5.1 logger initialized
+[2026-12-31 01:28:23.472] [PID:4412 TID:6600] [INFO] [d2d] D3D11 initialized (fl=0xB100, warp=true, video=true, shader_profile=Sm50)
+[2026-12-31 01:28:23.535] [PID:4412 TID:6528] [INFO] [viz_shader_cache] loaded d3dcompiler_47.dll
+[2026-12-31 01:28:24.405] [PID:4412 TID:6600] [INFO] [smtc] Windows SMTC publisher initialized on UI STA thread
+[2026-12-31 01:28:24.407] [PID:4412 TID:6600] [INFO] [boot] Window ready (966x636 @ 1.00x DPI, smtc_pub=true, backend=AppleMusicNative)
+[2026-12-31 01:28:24.437] [PID:4412 TID:6600] [INFO] [boot] Window shown after 995 ms (renderer ready at 922 ms, interface at 965 ms)
+[2026-12-31 01:28:24.445] [PID:4412 TID:6600] [INFO] [tray] NIM_ADD succeeded (hicon_valid=true, icon_src=res_loadimage, uid=1, struct=StandardNoGuid, proto=Version4)
+[2026-12-31 01:28:24.527] [PID:4412 TID:8756] [INFO] [viz_shader_cache] prewarm completed 6/6 shaders in 58.1 ms
+[2026-12-31 01:28:30.428] [PID:4412 TID:6600] [INFO] [window] WM_DESTROY received, shutting down
+[2026-12-31 01:28:30.434] [PID:4412 TID:6600] [INFO] [exit] Main loop exited; releasing UI and audio resources
+[2026-12-31 01:28:30.454] [PID:4412 TID:6600] [INFO] [exit] AM Light clean shutdown complete
+[2026-12-31 01:28:40.709] [PID:6508 TID:864] [INFO] [boot] AM Light v0.5.1 logger initialized
+[2026-12-31 01:28:40.725] [PID:6508 TID:864] [INFO] [d2d] D3D11 initialized (fl=0xB100, warp=true, video=true, shader_profile=Sm50)
+[2026-12-31 01:28:40.760] [PID:6508 TID:9620] [INFO] [viz_shader_cache] loaded d3dcompiler_47.dll
+[2026-12-31 01:28:41.548] [PID:6508 TID:864] [INFO] [smtc] Windows SMTC publisher initialized on UI STA thread
+[2026-12-31 01:28:41.550] [PID:6508 TID:864] [INFO] [boot] Window ready (966x636 @ 1.00x DPI, smtc_pub=true, backend=AppleMusicNative)
+[2026-12-31 01:28:41.576] [PID:6508 TID:864] [INFO] [boot] Window shown after 867 ms (renderer ready at 833 ms, interface at 840 ms)
+[2026-12-31 01:28:41.583] [PID:6508 TID:864] [INFO] [tray] NIM_ADD succeeded (hicon_valid=true, icon_src=res_loadimage, uid=1, struct=StandardNoGuid, proto=Version4)
+[2026-12-31 01:28:41.653] [PID:6508 TID:6604] [INFO] [viz_shader_cache] prewarm completed 6/6 shaders in 45.7 ms
+[2026-12-31 01:28:47.571] [PID:6508 TID:864] [INFO] [window] WM_DESTROY received, shutting down
+[2026-12-31 01:28:47.578] [PID:6508 TID:864] [INFO] [exit] Main loop exited; releasing UI and audio resources
+[2026-12-31 01:28:47.596] [PID:6508 TID:864] [INFO] [exit] AM Light clean shutdown complete
+[2026-12-31 01:29:06.247] [PID:1772 TID:208] [INFO] [boot] AM Light v0.5.1 logger initialized
+[2026-12-31 01:29:06.263] [PID:1772 TID:208] [INFO] [d2d] D3D11 initialized (fl=0xB100, warp=true, video=true, shader_profile=Sm50)
+[2026-12-31 01:29:06.296] [PID:1772 TID:7376] [INFO] [viz_shader_cache] loaded d3dcompiler_47.dll
+[2026-12-31 01:29:07.093] [PID:1772 TID:208] [INFO] [smtc] Windows SMTC publisher initialized on UI STA thread
+[2026-12-31 01:29:07.095] [PID:1772 TID:208] [INFO] [boot] Window ready (966x636 @ 1.00x DPI, smtc_pub=true, backend=AppleMusicNative)
+[2026-12-31 01:29:07.121] [PID:1772 TID:208] [INFO] [boot] Window shown after 874 ms (renderer ready at 840 ms, interface at 848 ms)
+[2026-12-31 01:29:07.126] [PID:1772 TID:208] [INFO] [tray] NIM_ADD succeeded (hicon_valid=true, icon_src=res_loadimage, uid=1, struct=StandardNoGuid, proto=Version4)
+[2026-12-31 01:29:07.193] [PID:1772 TID:6908] [INFO] [viz_shader_cache] prewarm completed 6/6 shaders in 43.7 ms
+[2026-12-31 01:29:13.117] [PID:1772 TID:208] [INFO] [window] WM_DESTROY received, shutting down
+[2026-12-31 01:29:13.123] [PID:1772 TID:208] [INFO] [exit] Main loop exited; releasing UI and audio resources
+[2026-12-31 01:29:13.142] [PID:1772 TID:208] [INFO] [exit] AM Light clean shutdown complete
+[2026-12-31 01:29:14.677] [PID:9008 TID:8912] [INFO] [boot] AM Light v0.5.1 logger initialized
+[2026-12-31 01:29:14.693] [PID:9008 TID:8912] [INFO] [d2d] D3D11 initialized (fl=0xB100, warp=true, video=true, shader_profile=Sm50)
+[2026-12-31 01:29:14.726] [PID:9008 TID:7944] [INFO] [viz_shader_cache] loaded d3dcompiler_47.dll
+[2026-12-31 01:29:15.499] [PID:9008 TID:8912] [INFO] [smtc] Windows SMTC publisher initialized on UI STA thread
+[2026-12-31 01:29:15.500] [PID:9008 TID:8912] [INFO] [boot] Window ready (966x636 @ 1.00x DPI, smtc_pub=true, backend=AppleMusicNative)
+[2026-12-31 01:29:15.527] [PID:9008 TID:8912] [INFO] [boot] Window shown after 850 ms (renderer ready at 815 ms, interface at 823 ms)
+[2026-12-31 01:29:15.533] [PID:9008 TID:8912] [INFO] [tray] NIM_ADD succeeded (hicon_valid=true, icon_src=res_loadimage, uid=1, struct=StandardNoGuid, proto=Version4)
+[2026-12-31 01:29:15.602] [PID:9008 TID:2004] [INFO] [viz_shader_cache] prewarm completed 6/6 shaders in 45.8 ms
+[2026-12-31 01:29:21.521] [PID:9008 TID:8912] [INFO] [window] WM_DESTROY received, shutting down
+[2026-12-31 01:29:21.528] [PID:9008 TID:8912] [INFO] [exit] Main loop exited; releasing UI and audio resources
+[2026-12-31 01:29:21.547] [PID:9008 TID:8912] [INFO] [exit] AM Light clean shutdown complete
+[2026-12-31 01:29:40.138] [PID:2868 TID:2456] [INFO] [boot] AM Light v0.5.1 logger initialized
+[2026-12-31 01:29:40.155] [PID:2868 TID:2456] [INFO] [d2d] D3D11 initialized (fl=0xB100, warp=true, video=true, shader_profile=Sm50)
+[2026-12-31 01:29:40.189] [PID:2868 TID:6744] [INFO] [viz_shader_cache] loaded d3dcompiler_47.dll
+[2026-12-31 01:29:40.956] [PID:2868 TID:2456] [INFO] [smtc] Windows SMTC publisher initialized on UI STA thread
+[2026-12-31 01:29:40.958] [PID:2868 TID:2456] [INFO] [boot] Window ready (966x636 @ 1.00x DPI, smtc_pub=true, backend=AppleMusicNative)
+[2026-12-31 01:29:40.979] [PID:2868 TID:2456] [INFO] [boot] Window shown after 842 ms (renderer ready at 813 ms, interface at 820 ms)
+[2026-12-31 01:29:40.985] [PID:2868 TID:2456] [INFO] [tray] NIM_ADD succeeded (hicon_valid=true, icon_src=res_loadimage, uid=1, struct=StandardNoGuid, proto=Version4)
+[2026-12-31 01:29:41.054] [PID:2868 TID:8832] [INFO] [viz_shader_cache] prewarm completed 6/6 shaders in 46.3 ms
+[2026-12-31 01:29:46.985] [PID:2868 TID:2456] [INFO] [window] WM_DESTROY received, shutting down
+[2026-12-31 01:29:46.993] [PID:2868 TID:2456] [INFO] [exit] Main loop exited; releasing UI and audio resources
+[2026-12-31 01:29:47.012] [PID:2868 TID:2456] [INFO] [exit] AM Light clean shutdown complete
+[2026-12-31 01:29:48.545] [PID:9952 TID:6076] [INFO] [boot] AM Light v0.5.1 logger initialized
+[2026-12-31 01:29:48.562] [PID:9952 TID:6076] [INFO] [d2d] D3D11 initialized (fl=0xB100, warp=true, video=true, shader_profile=Sm50)
+[2026-12-31 01:29:48.595] [PID:9952 TID:5336] [INFO] [viz_shader_cache] loaded d3dcompiler_47.dll
+[2026-12-31 01:29:49.358] [PID:9952 TID:6076] [INFO] [smtc] Windows SMTC publisher initialized on UI STA thread
+[2026-12-31 01:29:49.359] [PID:9952 TID:6076] [INFO] [boot] Window ready (966x636 @ 1.00x DPI, smtc_pub=true, backend=AppleMusicNative)
+[2026-12-31 01:29:49.387] [PID:9952 TID:6076] [INFO] [boot] Window shown after 841 ms (renderer ready at 806 ms, interface at 813 ms)
+[2026-12-31 01:29:49.393] [PID:9952 TID:6076] [INFO] [tray] NIM_ADD succeeded (hicon_valid=true, icon_src=res_loadimage, uid=1, struct=StandardNoGuid, proto=Version4)
+[2026-12-31 01:29:49.461] [PID:9952 TID:1808] [INFO] [viz_shader_cache] prewarm completed 6/6 shaders in 45.7 ms
+[2026-12-31 01:29:55.386] [PID:9952 TID:6076] [INFO] [window] WM_DESTROY received, shutting down
+[2026-12-31 01:29:55.396] [PID:9952 TID:6076] [INFO] [exit] Main loop exited; releasing UI and audio resources
+[2026-12-31 01:29:55.416] [PID:9952 TID:6076] [INFO] [exit] AM Light clean shutdown complete
+[2026-12-31 01:30:14.018] [PID:6900 TID:9172] [INFO] [boot] AM Light v0.5.1 logger initialized
+[2026-12-31 01:30:14.034] [PID:6900 TID:9172] [INFO] [d2d] D3D11 initialized (fl=0xB100, warp=true, video=true, shader_profile=Sm50)
+[2026-12-31 01:30:14.071] [PID:6900 TID:6948] [INFO] [viz_shader_cache] loaded d3dcompiler_47.dll
+[2026-12-31 01:30:14.906] [PID:6900 TID:9172] [INFO] [smtc] Windows SMTC publisher initialized on UI STA thread
+[2026-12-31 01:30:14.908] [PID:6900 TID:9172] [INFO] [boot] Window ready (966x636 @ 1.00x DPI, smtc_pub=true, backend=AppleMusicNative)
+[2026-12-31 01:30:14.931] [PID:6900 TID:9172] [INFO] [boot] Window shown after 912 ms (renderer ready at 881 ms, interface at 889 ms)
+[2026-12-31 01:30:14.936] [PID:6900 TID:9172] [INFO] [tray] NIM_ADD succeeded (hicon_valid=true, icon_src=res_loadimage, uid=1, struct=StandardNoGuid, proto=Version4)
+[2026-12-31 01:30:15.010] [PID:6900 TID:8644] [INFO] [viz_shader_cache] prewarm completed 6/6 shaders in 51.0 ms
+[2026-12-31 01:30:20.936] [PID:6900 TID:9172] [INFO] [window] WM_DESTROY received, shutting down
+[2026-12-31 01:30:20.943] [PID:6900 TID:9172] [INFO] [exit] Main loop exited; releasing UI and audio resources
+[2026-12-31 01:30:20.961] [PID:6900 TID:9172] [INFO] [exit] AM Light clean shutdown complete
+[2026-12-31 01:30:22.489] [PID:8612 TID:8708] [INFO] [boot] AM Light v0.5.1 logger initialized
+[2026-12-31 01:30:22.507] [PID:8612 TID:8708] [INFO] [d2d] D3D11 initialized (fl=0xB100, warp=true, video=true, shader_profile=Sm50)
+[2026-12-31 01:30:22.553] [PID:8612 TID:8708] [INFO] [smtc] Windows SMTC publisher initialized on UI STA thread
+[2026-12-31 01:30:22.555] [PID:8612 TID:8708] [INFO] [boot] Window ready (966x636 @ 1.00x DPI, smtc_pub=true, backend=AppleMusicNative)
+[2026-12-31 01:30:22.578] [PID:8612 TID:8708] [INFO] [boot] Window shown after 89 ms (renderer ready at 58 ms, interface at 66 ms)
+[2026-12-31 01:30:22.584] [PID:8612 TID:8708] [INFO] [tray] NIM_ADD succeeded (hicon_valid=true, icon_src=res_loadimage, uid=1, struct=StandardNoGuid, proto=Version4)
+[2026-12-31 01:30:22.609] [PID:8612 TID:1548] [INFO] [viz_shader_cache] prewarm completed 6/6 shaders in 0.4 ms
+[2026-12-31 01:31:33.477] [PID:8612 TID:8708] [INFO] [window] WM_DESTROY received, shutting down
+[2026-12-31 01:31:33.487] [PID:8612 TID:8708] [INFO] [exit] Main loop exited; releasing UI and audio resources
+[2026-12-31 01:31:33.507] [PID:8612 TID:8708] [INFO] [exit] AM Light clean shutdown complete
+[2026-12-31 01:33:58.330] [PID:9536 TID:10088] [INFO] [boot] AM Light v0.5.1 logger initialized
+[2026-12-31 01:33:58.346] [PID:9536 TID:10088] [INFO] [d2d] D3D11 initialized (fl=0xB100, warp=true, video=true, shader_profile=Sm50)
+[2026-12-31 01:33:58.396] [PID:9536 TID:10088] [INFO] [smtc] Windows SMTC publisher initialized on UI STA thread
+[2026-12-31 01:33:58.400] [PID:9536 TID:10088] [INFO] [boot] Window ready (966x636 @ 1.00x DPI, smtc_pub=true, backend=AppleMusicNative)
+[2026-12-31 01:33:58.426] [PID:9536 TID:10088] [INFO] [boot] Window shown after 95 ms (renderer ready at 61 ms, interface at 69 ms)
+[2026-12-31 01:33:58.434] [PID:9536 TID:10088] [INFO] [tray] NIM_ADD succeeded (hicon_valid=true, icon_src=res_loadimage, uid=1, struct=StandardNoGuid, proto=Version4)
+[2026-12-31 01:33:58.460] [PID:9536 TID:6112] [INFO] [viz_shader_cache] prewarm completed 6/6 shaders in 0.4 ms
+[2026-12-31 01:35:09.059] [PID:9536 TID:10088] [INFO] [window] WM_DESTROY received, shutting down
+[2026-12-31 01:35:09.065] [PID:9536 TID:10088] [INFO] [exit] Main loop exited; releasing UI and audio resources
+[2026-12-31 01:35:09.087] [PID:9536 TID:10088] [INFO] [exit] AM Light clean shutdown complete
+[2026-12-31 01:35:10.118] [PID:7112 TID:2884] [INFO] [boot] AM Light v0.5.1 logger initialized
+[2026-12-31 01:35:10.134] [PID:7112 TID:2884] [INFO] [d2d] D3D11 initialized (fl=0xB100, warp=true, video=true, shader_profile=Sm50)
+[2026-12-31 01:35:10.181] [PID:7112 TID:2884] [INFO] [smtc] Windows SMTC publisher initialized on UI STA thread
+[2026-12-31 01:35:10.184] [PID:7112 TID:2884] [INFO] [boot] Window ready (966x636 @ 1.00x DPI, smtc_pub=true, backend=AppleMusicNative)
+[2026-12-31 01:35:10.208] [PID:7112 TID:2884] [INFO] [boot] Window shown after 89 ms (renderer ready at 58 ms, interface at 65 ms)
+[2026-12-31 01:35:10.214] [PID:7112 TID:2884] [INFO] [tray] NIM_ADD succeeded (hicon_valid=true, icon_src=res_loadimage, uid=1, struct=StandardNoGuid, proto=Version4)
+[2026-12-31 01:35:10.235] [PID:7112 TID:9668] [INFO] [viz_shader_cache] prewarm completed 6/6 shaders in 0.4 ms
+[2026-12-31 01:36:20.848] [PID:7112 TID:2884] [INFO] [window] WM_DESTROY received, shutting down
+[2026-12-31 01:36:20.856] [PID:7112 TID:2884] [INFO] [exit] Main loop exited; releasing UI and audio resources
+[2026-12-31 01:36:20.875] [PID:7112 TID:2884] [INFO] [exit] AM Light clean shutdown complete
