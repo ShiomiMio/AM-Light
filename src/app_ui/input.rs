@@ -1275,6 +1275,14 @@ impl AppUi {
             || self.has_active_glass_motion
     }
 
+    /// A finger that is lifted leaves no pointer behind, so nothing stays highlighted. What only
+    /// shows while the pointer is there stays: the volume slider and the controls of a video.
+    pub fn on_finger_up(&mut self) {
+        if !self.show_volume_popover && !self.bili_video_stage.open {
+            self.mouse_pos = (-9999.0, -9999.0);
+        }
+    }
+
     /// Immediately clears pointer position to `(-9999.0, -9999.0)` when the cursor exits the
     /// window (`WM_MOUSELEAVE` / `WM_NCMOUSELEAVE`), waking the render loop so every active hover
     /// control starts its smooth ease-out fade on the very next frame.

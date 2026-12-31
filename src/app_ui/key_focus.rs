@@ -785,8 +785,7 @@ impl AppUi {
     }
 
     /// A finger at `(x, y)` moved down by `dy`. The list below follows it without the wheel's glide.
-    pub fn on_pan(&mut self, dy: f32, x: f32, y: f32) {
-        self.note_user_interaction();
+    pub(in crate::app_ui) fn pan_page(&mut self, dy: f32, x: f32, y: f32) {
         let scope = self.focus_scope();
         let view = self
             .scroller_at(&scope, Zone::Content, RectF::new(x, y, 0.0, 0.0))
@@ -1623,9 +1622,10 @@ mod tests {
         let mut ui = ui_with(Vec::new());
         ui.settings.reduce_motion = false;
         ui.max_scroll_y = 500.0;
-        ui.on_pan(-120.0, 600.0, 400.0);
+        ui.on_pan(600.0, 400.0, true, false);
+        ui.on_pan(600.0, 280.0, false, false);
         assert_eq!((ui.scroll_y, ui.scroll_target_y), (120.0, 120.0), "no glide behind it");
-        ui.on_pan(300.0, 600.0, 400.0);
+        ui.on_pan(600.0, 580.0, false, true);
         assert_eq!(ui.scroll_y, 0.0);
     }
 

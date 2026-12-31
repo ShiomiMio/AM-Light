@@ -993,8 +993,6 @@ mod win_app {
         high_surrogate: Option<u16>,
         /// Whether the input method is attached to the window, which it is only for text boxes.
         ime_attached: bool,
-        /// Height of the panning finger on the last step, in DIP.
-        pan_y: Option<f32>,
         cached_hmon: isize,
         monitor_hz: u32,
         monitor_phys_size: (u32, u32),
@@ -3180,6 +3178,9 @@ mod win_app {
                             // A press that began elsewhere, or was cancelled, is no click.
                             if ctx.ui.mouse_down {
                                 ctx.ui.on_mouse_up(px / scale, py / scale);
+                                if touch::is_finger() {
+                                    ctx.ui.on_finger_up();
+                                }
                                 ctx.dirty = true;
                             }
                         }
@@ -3268,6 +3269,17 @@ mod win_app {
                 LRESULT(0)
             }
 
+            touch::WM_GESTURENOTIFY => {
+                let (x, y) = touch::finger_at(lparam);
+                let (x, y) = screen_to_dip(hwnd, x, y);
+                let sideways = WIN_CTX.with(|cell| {
+                    let borrow = cell.try_borrow().ok()?;
+                    Some(borrow.as_ref()?.ui.pans_sideways_at(x, y))
+                });
+                touch::ask_for_pans(hwnd, sideways.unwrap_or(false));
+                DefWindowProcW(hwnd, msg, wparam, lparam)
+            }
+
             touch::WM_GESTURE => {
                 let Some(pan) = touch::read_pan(lparam) else {
                     return DefWindowProcW(hwnd, msg, wparam, lparam);
@@ -3276,12 +3288,8 @@ mod win_app {
                 WIN_CTX.with(|cell| {
                     if let Ok(mut borrow) = cell.try_borrow_mut() {
                         if let Some(ctx) = borrow.as_mut() {
-                            let last = ctx.pan_y.take().filter(|_| !pan.begins);
-                            if let Some(last) = last {
-                                ctx.ui.on_pan(y - last, x, y);
-                                ctx.dirty = true;
-                            }
-                            ctx.pan_y = (!pan.ends).then_some(y);
+                            ctx.ui.on_pan(x, y, pan.begins, pan.ends);
+                            ctx.dirty = true;
                         }
                     }
                 });
@@ -4754,7 +4762,6 @@ mod win_app {
                     last_modal_render: Instant::now(),
                     high_surrogate: None,
                     ime_attached: true,
-                    pan_y: None,
                     cached_hmon: init_hmon,
                     monitor_hz: init_mon_hz,
                     monitor_phys_size: init_mon_phys,

@@ -605,6 +605,7 @@ impl AppUi {
             press_target: None,
             menu_press: false,
             wheel_h_left: 0.0,
+            pan: None,
             key_focus: key_focus::KeyFocus::default(),
             active_drag: None,
             last_drag_ipc: now - std::time::Duration::from_secs(1),

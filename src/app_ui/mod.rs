@@ -777,6 +777,7 @@ pub struct AppUi {
     menu_press: bool,
     /// Rest of a horizontal wheel movement too small to turn a cover.
     wheel_h_left: f32,
+    pan: Option<shelf::FingerPan>,
     pub(in crate::app_ui) key_focus: key_focus::KeyFocus,
     pub active_drag: Option<ActiveDrag>,
     last_drag_ipc: Instant,
