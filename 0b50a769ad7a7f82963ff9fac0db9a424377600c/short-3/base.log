@@ -1,0 +1,113 @@
+[2026-12-31 01:10:53.734] [PID:8476 TID:8380] [INFO] [boot] AM Light v0.5.1 logger initialized
+[2026-12-31 01:10:53.752] [PID:8476 TID:8380] [INFO] [d2d] D3D11 initialized (fl=0xB100, warp=true, video=true, shader_profile=Sm50)
+[2026-12-31 01:10:53.788] [PID:8476 TID:8380] [INFO] [viz_shader_cache] loaded d3dcompiler_47.dll
+[2026-12-31 01:10:55.004] [PID:8476 TID:8380] [INFO] [smtc] Windows SMTC publisher initialized on UI STA thread
+[2026-12-31 01:10:55.007] [PID:8476 TID:8380] [INFO] [boot] Window ready (966x636 @ 1.00x DPI, smtc_pub=true, backend=AppleMusicNative)
+[2026-12-31 01:10:55.014] [PID:8476 TID:8380] [INFO] [tray] NIM_ADD succeeded (hicon_valid=true, icon_src=res_loadimage, uid=1, struct=StandardNoGuid, proto=Version4)
+[2026-12-31 01:11:01.035] [PID:8476 TID:8380] [INFO] [window] WM_DESTROY received, shutting down
+[2026-12-31 01:11:01.044] [PID:8476 TID:8380] [INFO] [exit] Main loop exited; releasing UI and audio resources
+[2026-12-31 01:11:01.061] [PID:8476 TID:8380] [INFO] [exit] AM Light clean shutdown complete
+[2026-12-31 01:11:10.231] [PID:8100 TID:3652] [INFO] [boot] AM Light v0.5.1 logger initialized
+[2026-12-31 01:11:10.247] [PID:8100 TID:3652] [INFO] [d2d] D3D11 initialized (fl=0xB100, warp=true, video=true, shader_profile=Sm50)
+[2026-12-31 01:11:10.295] [PID:8100 TID:3652] [INFO] [smtc] Windows SMTC publisher initialized on UI STA thread
+[2026-12-31 01:11:10.298] [PID:8100 TID:3652] [INFO] [boot] Window ready (966x636 @ 1.00x DPI, smtc_pub=true, backend=AppleMusicNative)
+[2026-12-31 01:11:10.305] [PID:8100 TID:3652] [INFO] [tray] NIM_ADD succeeded (hicon_valid=true, icon_src=res_loadimage, uid=1, struct=StandardNoGuid, proto=Version4)
+[2026-12-31 01:11:16.328] [PID:8100 TID:3652] [INFO] [window] WM_DESTROY received, shutting down
+[2026-12-31 01:11:16.337] [PID:8100 TID:3652] [INFO] [exit] Main loop exited; releasing UI and audio resources
+[2026-12-31 01:11:16.353] [PID:8100 TID:3652] [INFO] [exit] AM Light clean shutdown complete
+[2026-12-31 01:11:17.882] [PID:7224 TID:4432] [INFO] [boot] AM Light v0.5.1 logger initialized
+[2026-12-31 01:11:17.897] [PID:7224 TID:4432] [INFO] [d2d] D3D11 initialized (fl=0xB100, warp=true, video=true, shader_profile=Sm50)
+[2026-12-31 01:11:17.943] [PID:7224 TID:4432] [INFO] [smtc] Windows SMTC publisher initialized on UI STA thread
+[2026-12-31 01:11:17.946] [PID:7224 TID:4432] [INFO] [boot] Window ready (966x636 @ 1.00x DPI, smtc_pub=true, backend=AppleMusicNative)
+[2026-12-31 01:11:17.953] [PID:7224 TID:4432] [INFO] [tray] NIM_ADD succeeded (hicon_valid=true, icon_src=res_loadimage, uid=1, struct=StandardNoGuid, proto=Version4)
+[2026-12-31 01:11:23.971] [PID:7224 TID:4432] [INFO] [window] WM_DESTROY received, shutting down
+[2026-12-31 01:11:23.977] [PID:7224 TID:4432] [INFO] [exit] Main loop exited; releasing UI and audio resources
+[2026-12-31 01:11:23.994] [PID:7224 TID:4432] [INFO] [exit] AM Light clean shutdown complete
+[2026-12-31 01:11:40.820] [PID:1236 TID:2184] [INFO] [boot] AM Light v0.5.1 logger initialized
+[2026-12-31 01:11:40.835] [PID:1236 TID:2184] [INFO] [d2d] D3D11 initialized (fl=0xB100, warp=true, video=true, shader_profile=Sm50)
+[2026-12-31 01:11:40.881] [PID:1236 TID:2184] [INFO] [smtc] Windows SMTC publisher initialized on UI STA thread
+[2026-12-31 01:11:40.884] [PID:1236 TID:2184] [INFO] [boot] Window ready (966x636 @ 1.00x DPI, smtc_pub=true, backend=AppleMusicNative)
+[2026-12-31 01:11:40.891] [PID:1236 TID:2184] [INFO] [tray] NIM_ADD succeeded (hicon_valid=true, icon_src=res_loadimage, uid=1, struct=StandardNoGuid, proto=Version4)
+[2026-12-31 01:11:46.915] [PID:1236 TID:2184] [INFO] [window] WM_DESTROY received, shutting down
+[2026-12-31 01:11:46.923] [PID:1236 TID:2184] [INFO] [exit] Main loop exited; releasing UI and audio resources
+[2026-12-31 01:11:46.941] [PID:1236 TID:2184] [INFO] [exit] AM Light clean shutdown complete
+[2026-12-31 01:11:48.471] [PID:1588 TID:4336] [INFO] [boot] AM Light v0.5.1 logger initialized
+[2026-12-31 01:11:48.487] [PID:1588 TID:4336] [INFO] [d2d] D3D11 initialized (fl=0xB100, warp=true, video=true, shader_profile=Sm50)
+[2026-12-31 01:11:48.534] [PID:1588 TID:4336] [INFO] [smtc] Windows SMTC publisher initialized on UI STA thread
+[2026-12-31 01:11:48.537] [PID:1588 TID:4336] [INFO] [boot] Window ready (966x636 @ 1.00x DPI, smtc_pub=true, backend=AppleMusicNative)
+[2026-12-31 01:11:48.544] [PID:1588 TID:4336] [INFO] [tray] NIM_ADD succeeded (hicon_valid=true, icon_src=res_loadimage, uid=1, struct=StandardNoGuid, proto=Version4)
+[2026-12-31 01:11:54.564] [PID:1588 TID:4336] [INFO] [window] WM_DESTROY received, shutting down
+[2026-12-31 01:11:54.570] [PID:1588 TID:4336] [INFO] [exit] Main loop exited; releasing UI and audio resources
+[2026-12-31 01:11:54.587] [PID:1588 TID:4336] [INFO] [exit] AM Light clean shutdown complete
+[2026-12-31 01:12:11.414] [PID:1624 TID:2276] [INFO] [boot] AM Light v0.5.1 logger initialized
+[2026-12-31 01:12:11.431] [PID:1624 TID:2276] [INFO] [d2d] D3D11 initialized (fl=0xB100, warp=true, video=true, shader_profile=Sm50)
+[2026-12-31 01:12:11.478] [PID:1624 TID:2276] [INFO] [smtc] Windows SMTC publisher initialized on UI STA thread
+[2026-12-31 01:12:11.480] [PID:1624 TID:2276] [INFO] [boot] Window ready (966x636 @ 1.00x DPI, smtc_pub=true, backend=AppleMusicNative)
+[2026-12-31 01:12:11.487] [PID:1624 TID:2276] [INFO] [tray] NIM_ADD succeeded (hicon_valid=true, icon_src=res_loadimage, uid=1, struct=StandardNoGuid, proto=Version4)
+[2026-12-31 01:12:17.511] [PID:1624 TID:2276] [INFO] [window] WM_DESTROY received, shutting down
+[2026-12-31 01:12:17.516] [PID:1624 TID:2276] [INFO] [exit] Main loop exited; releasing UI and audio resources
+[2026-12-31 01:12:17.532] [PID:1624 TID:2276] [INFO] [exit] AM Light clean shutdown complete
+[2026-12-31 01:12:19.059] [PID:5700 TID:2292] [INFO] [boot] AM Light v0.5.1 logger initialized
+[2026-12-31 01:12:19.074] [PID:5700 TID:2292] [INFO] [d2d] D3D11 initialized (fl=0xB100, warp=true, video=true, shader_profile=Sm50)
+[2026-12-31 01:12:19.120] [PID:5700 TID:2292] [INFO] [smtc] Windows SMTC publisher initialized on UI STA thread
+[2026-12-31 01:12:19.123] [PID:5700 TID:2292] [INFO] [boot] Window ready (966x636 @ 1.00x DPI, smtc_pub=true, backend=AppleMusicNative)
+[2026-12-31 01:12:19.129] [PID:5700 TID:2292] [INFO] [tray] NIM_ADD succeeded (hicon_valid=true, icon_src=res_loadimage, uid=1, struct=StandardNoGuid, proto=Version4)
+[2026-12-31 01:12:25.151] [PID:5700 TID:2292] [INFO] [window] WM_DESTROY received, shutting down
+[2026-12-31 01:12:25.157] [PID:5700 TID:2292] [INFO] [exit] Main loop exited; releasing UI and audio resources
+[2026-12-31 01:12:25.176] [PID:5700 TID:2292] [INFO] [exit] AM Light clean shutdown complete
+[2026-12-31 01:12:41.998] [PID:7284 TID:7124] [INFO] [boot] AM Light v0.5.1 logger initialized
+[2026-12-31 01:12:42.014] [PID:7284 TID:7124] [INFO] [d2d] D3D11 initialized (fl=0xB100, warp=true, video=true, shader_profile=Sm50)
+[2026-12-31 01:12:42.061] [PID:7284 TID:7124] [INFO] [smtc] Windows SMTC publisher initialized on UI STA thread
+[2026-12-31 01:12:42.064] [PID:7284 TID:7124] [INFO] [boot] Window ready (966x636 @ 1.00x DPI, smtc_pub=true, backend=AppleMusicNative)
+[2026-12-31 01:12:42.071] [PID:7284 TID:7124] [INFO] [tray] NIM_ADD succeeded (hicon_valid=true, icon_src=res_loadimage, uid=1, struct=StandardNoGuid, proto=Version4)
+[2026-12-31 01:12:48.096] [PID:7284 TID:7124] [INFO] [window] WM_DESTROY received, shutting down
+[2026-12-31 01:12:48.101] [PID:7284 TID:7124] [INFO] [exit] Main loop exited; releasing UI and audio resources
+[2026-12-31 01:12:48.118] [PID:7284 TID:7124] [INFO] [exit] AM Light clean shutdown complete
+[2026-12-31 01:12:49.648] [PID:8772 TID:7532] [INFO] [boot] AM Light v0.5.1 logger initialized
+[2026-12-31 01:12:49.663] [PID:8772 TID:7532] [INFO] [d2d] D3D11 initialized (fl=0xB100, warp=true, video=true, shader_profile=Sm50)
+[2026-12-31 01:12:49.709] [PID:8772 TID:7532] [INFO] [smtc] Windows SMTC publisher initialized on UI STA thread
+[2026-12-31 01:12:49.712] [PID:8772 TID:7532] [INFO] [boot] Window ready (966x636 @ 1.00x DPI, smtc_pub=true, backend=AppleMusicNative)
+[2026-12-31 01:12:49.719] [PID:8772 TID:7532] [INFO] [tray] NIM_ADD succeeded (hicon_valid=true, icon_src=res_loadimage, uid=1, struct=StandardNoGuid, proto=Version4)
+[2026-12-31 01:12:55.750] [PID:8772 TID:7532] [INFO] [window] WM_DESTROY received, shutting down
+[2026-12-31 01:12:55.758] [PID:8772 TID:7532] [INFO] [exit] Main loop exited; releasing UI and audio resources
+[2026-12-31 01:12:55.777] [PID:8772 TID:7532] [INFO] [exit] AM Light clean shutdown complete
+[2026-12-31 01:13:12.602] [PID:6256 TID:7212] [INFO] [boot] AM Light v0.5.1 logger initialized
+[2026-12-31 01:13:12.618] [PID:6256 TID:7212] [INFO] [d2d] D3D11 initialized (fl=0xB100, warp=true, video=true, shader_profile=Sm50)
+[2026-12-31 01:13:12.665] [PID:6256 TID:7212] [INFO] [smtc] Windows SMTC publisher initialized on UI STA thread
+[2026-12-31 01:13:12.668] [PID:6256 TID:7212] [INFO] [boot] Window ready (966x636 @ 1.00x DPI, smtc_pub=true, backend=AppleMusicNative)
+[2026-12-31 01:13:12.675] [PID:6256 TID:7212] [INFO] [tray] NIM_ADD succeeded (hicon_valid=true, icon_src=res_loadimage, uid=1, struct=StandardNoGuid, proto=Version4)
+[2026-12-31 01:13:18.695] [PID:6256 TID:7212] [INFO] [window] WM_DESTROY received, shutting down
+[2026-12-31 01:13:18.700] [PID:6256 TID:7212] [INFO] [exit] Main loop exited; releasing UI and audio resources
+[2026-12-31 01:13:18.717] [PID:6256 TID:7212] [INFO] [exit] AM Light clean shutdown complete
+[2026-12-31 01:13:27.812] [PID:4224 TID:7784] [INFO] [boot] AM Light v0.5.1 logger initialized
+[2026-12-31 01:13:27.828] [PID:4224 TID:7784] [INFO] [d2d] D3D11 initialized (fl=0xB100, warp=true, video=true, shader_profile=Sm50)
+[2026-12-31 01:13:27.874] [PID:4224 TID:7784] [INFO] [smtc] Windows SMTC publisher initialized on UI STA thread
+[2026-12-31 01:13:27.875] [PID:4224 TID:7784] [INFO] [boot] Window ready (966x636 @ 1.00x DPI, smtc_pub=true, backend=AppleMusicNative)
+[2026-12-31 01:13:27.882] [PID:4224 TID:7784] [INFO] [tray] NIM_ADD succeeded (hicon_valid=true, icon_src=res_loadimage, uid=1, struct=StandardNoGuid, proto=Version4)
+[2026-12-31 01:13:33.808] [PID:4224 TID:7784] [INFO] [window] WM_DESTROY received, shutting down
+[2026-12-31 01:13:33.815] [PID:4224 TID:7784] [INFO] [exit] Main loop exited; releasing UI and audio resources
+[2026-12-31 01:13:33.833] [PID:4224 TID:7784] [INFO] [exit] AM Light clean shutdown complete
+[2026-12-31 01:13:35.361] [PID:1716 TID:8852] [INFO] [boot] AM Light v0.5.1 logger initialized
+[2026-12-31 01:13:35.376] [PID:1716 TID:8852] [INFO] [d2d] D3D11 initialized (fl=0xB100, warp=true, video=true, shader_profile=Sm50)
+[2026-12-31 01:13:35.422] [PID:1716 TID:8852] [INFO] [smtc] Windows SMTC publisher initialized on UI STA thread
+[2026-12-31 01:13:35.424] [PID:1716 TID:8852] [INFO] [boot] Window ready (966x636 @ 1.00x DPI, smtc_pub=true, backend=AppleMusicNative)
+[2026-12-31 01:13:35.431] [PID:1716 TID:8852] [INFO] [tray] NIM_ADD succeeded (hicon_valid=true, icon_src=res_loadimage, uid=1, struct=StandardNoGuid, proto=Version4)
+[2026-12-31 01:13:41.363] [PID:1716 TID:8852] [INFO] [window] WM_DESTROY received, shutting down
+[2026-12-31 01:13:41.371] [PID:1716 TID:8852] [INFO] [exit] Main loop exited; releasing UI and audio resources
+[2026-12-31 01:13:41.392] [PID:1716 TID:8852] [INFO] [exit] AM Light clean shutdown complete
+[2026-12-31 01:13:58.044] [PID:1664 TID:2612] [INFO] [boot] AM Light v0.5.1 logger initialized
+[2026-12-31 01:13:58.060] [PID:1664 TID:2612] [INFO] [d2d] D3D11 initialized (fl=0xB100, warp=true, video=true, shader_profile=Sm50)
+[2026-12-31 01:13:58.107] [PID:1664 TID:2612] [INFO] [smtc] Windows SMTC publisher initialized on UI STA thread
+[2026-12-31 01:13:58.109] [PID:1664 TID:2612] [INFO] [boot] Window ready (966x636 @ 1.00x DPI, smtc_pub=true, backend=AppleMusicNative)
+[2026-12-31 01:13:58.116] [PID:1664 TID:2612] [INFO] [tray] NIM_ADD succeeded (hicon_valid=true, icon_src=res_loadimage, uid=1, struct=StandardNoGuid, proto=Version4)
+[2026-12-31 01:14:04.045] [PID:1664 TID:2612] [INFO] [window] WM_DESTROY received, shutting down
+[2026-12-31 01:14:04.055] [PID:1664 TID:2612] [INFO] [exit] Main loop exited; releasing UI and audio resources
+[2026-12-31 01:14:04.071] [PID:1664 TID:2612] [INFO] [exit] AM Light clean shutdown complete
+[2026-12-31 01:14:05.599] [PID:1652 TID:8904] [INFO] [boot] AM Light v0.5.1 logger initialized
+[2026-12-31 01:14:05.614] [PID:1652 TID:8904] [INFO] [d2d] D3D11 initialized (fl=0xB100, warp=true, video=true, shader_profile=Sm50)
+[2026-12-31 01:14:05.661] [PID:1652 TID:8904] [INFO] [smtc] Windows SMTC publisher initialized on UI STA thread
+[2026-12-31 01:14:05.663] [PID:1652 TID:8904] [INFO] [boot] Window ready (966x636 @ 1.00x DPI, smtc_pub=true, backend=AppleMusicNative)
+[2026-12-31 01:14:05.670] [PID:1652 TID:8904] [INFO] [tray] NIM_ADD succeeded (hicon_valid=true, icon_src=res_loadimage, uid=1, struct=StandardNoGuid, proto=Version4)
+[2026-12-31 01:14:11.599] [PID:1652 TID:8904] [INFO] [window] WM_DESTROY received, shutting down
+[2026-12-31 01:14:11.606] [PID:1652 TID:8904] [INFO] [exit] Main loop exited; releasing UI and audio resources
+[2026-12-31 01:14:11.625] [PID:1652 TID:8904] [INFO] [exit] AM Light clean shutdown complete
