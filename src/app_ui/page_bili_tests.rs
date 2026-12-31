@@ -2656,7 +2656,8 @@ fn bili_errors_say_what_helps_without_codes_or_addresses() {
     let signed_out = "获取动态失败 (-101): B 站登录状态已失效，请重新扫码登录";
     assert!(bili_error_needs_login(signed_out) && !bili_error_needs_login(network));
     assert_eq!(bili_error_text(signed_out), "登录已失效，请重新登录哔哩哔哩");
-    assert_eq!(bili_error_text("评论区已关闭"), "评论区已关闭");
+    assert_eq!(bili_error_text("B 站评论接口返回错误 (12002) 评论区已关闭"), "评论区已关闭");
+    assert_eq!(bili_error_text("稿件正在审核"), "稿件正在审核");
 }
 
 #[test]

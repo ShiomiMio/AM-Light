@@ -2876,6 +2876,7 @@ static ROWS: &[Row] = &[
     ("关闭统计信息", ["關閉統計資訊", "Close Stats", "統計情報を閉じる", "통계 정보 닫기"]),
     ("登录已失效，请重新登录哔哩哔哩", ["登入已失效，請重新登入嗶哩嗶哩", "You've been signed out of Bilibili. Sign in again.", "Bilibili からログアウトしました。もう一度ログインしてください。", "Bilibili에서 로그아웃되었습니다. 다시 로그인하세요."]),
     ("哔哩哔哩暂时限制了访问，请过一会儿再试", ["嗶哩嗶哩暫時限制了存取，請稍後再試", "Bilibili is limiting requests. Try again in a while.", "Bilibili がアクセスを制限しています。しばらくしてからもう一度お試しください。", "Bilibili가 접근을 제한하고 있습니다. 잠시 후 다시 시도하세요."]),
+    ("评论区已关闭", ["評論區已關閉", "Comments are closed.", "コメント欄は閉鎖されています。", "댓글을 사용할 수 없습니다."]),
     ("这个内容不存在或已被删除", ["這個內容不存在或已被刪除", "This content doesn't exist or was removed.", "このコンテンツは存在しないか、削除されました。", "콘텐츠가 없거나 삭제되었습니다."]),
     ("这个内容需要登录或大会员才能查看", ["這個內容需要登入或大會員才能查看", "Sign in or become a Bilibili VIP to see this.", "表示するにはログインまたは大会員が必要です。", "로그인하거나 VIP 회원이어야 볼 수 있습니다."]),
     ("无法连接哔哩哔哩，请检查网络后重试", ["無法連線到嗶哩嗶哩，請檢查網路後重試", "Couldn't reach Bilibili. Check your connection and try again.", "Bilibili に接続できません。ネットワークを確認してもう一度お試しください。", "Bilibili에 연결할 수 없습니다. 네트워크를 확인하고 다시 시도하세요."]),

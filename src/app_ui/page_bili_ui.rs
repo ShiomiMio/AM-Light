@@ -39,6 +39,8 @@ pub(in crate::app_ui) fn bili_error_text(raw: &str) -> &str {
         "哔哩哔哩暂时限制了访问，请过一会儿再试"
     } else if has(&["-404", "62002", "62012", "啥都木有"]) {
         "这个内容不存在或已被删除"
+    } else if has(&["(12002)", "评论区已关闭"]) {
+        "评论区已关闭"
     } else if has(&["-403"]) {
         "这个内容需要登录或大会员才能查看"
     } else if has(&["error sending request", "timed out", "error decoding", "connect error", "JSON 解析失败"]) {
