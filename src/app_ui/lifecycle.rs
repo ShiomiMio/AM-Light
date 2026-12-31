@@ -2225,7 +2225,8 @@ impl AppUi {
             });
         let covers_wait = (!self.local_viewport_cover_pending.is_empty()
             && !self.local_viewport_cover_inflight
-            && !self.is_window_minimized)
+            && !self.is_window_minimized
+            && !self.has_active_scroll_or_drag())
             .then(|| {
                 let rest = fetch::VIEWPORT_COVER_PAUSE.saturating_sub(self.local_viewport_cover_last_flush.elapsed());
                 rest.as_millis() as u32 + 1
