@@ -2029,8 +2029,6 @@ impl AppUi {
             self.settled_home_baseline_valid = false;
             r.release_lyrics_transition_surfaces();
             self.release_inactive_visualizer_resources(r, false);
-            self.hover_alphas.clear();
-            self.hover_backdrop_bands.clear();
             self.hit_regions.clear();
             let art_key = self.smtc.artwork_url.clone();
             // P0-1/P0-2: Unified full-frame Present on expanded Lyrics (zero PushAxisAlignedClip /
@@ -2107,6 +2105,7 @@ impl AppUi {
                 self.draw_close_prompt_modal(r, win_rect);
             }
             self.draw_key_focus(r);
+            self.decay_unvisited_hover_alphas(dt);
             self.draw_tooltip(r, win_rect);
             self.has_active_glass_motion = r.has_active_glass_motion();
             self.draw_fading_frame(r, win_rect, None);

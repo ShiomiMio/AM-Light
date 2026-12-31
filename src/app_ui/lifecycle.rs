@@ -2226,13 +2226,13 @@ impl AppUi {
                 let left = self.banner_duration_ms.max(1500) as u128;
                 left.saturating_sub(shown_at.elapsed().as_millis()) as u32 + 1
             });
+        // Only a frame of the page starts the next lookups.
         let covers_wait = (!self.local_viewport_cover_pending.is_empty()
             && !self.local_viewport_cover_inflight
-            && !self.is_window_minimized)
-            .then(|| {
-                let rest = fetch::VIEWPORT_COVER_PAUSE.saturating_sub(self.local_viewport_cover_last_flush.elapsed());
-                rest.as_millis() as u32 + 1
-            });
+            && !self.is_window_minimized
+            && !self.page_is_covered()
+            && !self.bili_video_stage.open)
+            .then_some(fetch::VIEWPORT_COVER_PAUSE.as_millis() as u32);
         [self.marquee_next_wake_ms(), self.tooltip.wake_ms(), banner_ends, covers_wait]
             .into_iter()
             .flatten()
@@ -6020,10 +6020,16 @@ impl AppUi {
                 && (self.smtc.status == "Playing" || self.eq_bars_smooth.iter().any(|&v| v > 0.015)))
     }
 
+    /// Whether the small window or the open lyrics are drawn in place of page and sidebar.
+    fn page_is_covered(&self) -> bool {
+        self.minimal_mode
+            || (self.show_lyrics_overlay && self.lyrics_open_spring.value >= 0.996)
+    }
+
     /// Whether a spinner of a job that goes on in the background is on screen. Its progress comes
     /// with messages, and each of those draws a frame.
     pub(in crate::app_ui) fn background_job_moves(&self) -> bool {
-        if self.show_lyrics_overlay && self.lyrics_open_spring.value >= 0.996 {
+        if self.page_is_covered() {
             return false;
         }
         let syncing = self.am_sync_running
@@ -6199,6 +6205,7 @@ impl AppUi {
                 || self.is_showing_loading_skeleton()
                 || (self.route == PageRoute::Search && self.search_loading)
                 || (self.route == PageRoute::LocalMusic
+                    && !self.minimal_mode
                     && (self.local_scanning || self.local_cover_match_running)))
             && !self.settings.reduce_motion
         {

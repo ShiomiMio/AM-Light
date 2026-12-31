@@ -25050,6 +25050,7 @@ fn dev_051_menus_backdrop_audiolink_perf_hud_proof() {
     r.resize(1280, 800, 1.0);
     let mut ui = AppUi::new(0);
     ui.settings.playback_backend = PlaybackBackend::AppleMusicNative;
+    ui.settings.language = AppLanguage::ZhCn;
     ui.settings.theme_mode = AppThemeMode::Dark;
     ui.settings.reduce_motion = true;
     ui.settings.lyrics_backdrop_style = LyricsBackdropStyle::ArtworkAurora;

@@ -320,12 +320,11 @@ mod tests {
         }
         frame(&mut ui, &mut r, Some(true));
         let full = |r: &D2DRenderer| r.frame_stats().present_full_frames;
-        let mut at = full(&r);
-        let mut expect = |ui: &mut AppUi, r: &mut D2DRenderer, untouched, drawn, what: &str| {
+        let expect = |ui: &mut AppUi, r: &mut D2DRenderer, untouched, drawn, what: &str| {
+            let before = full(r);
             ui.live.full_at = Some(Instant::now());
             frame(ui, r, Some(untouched));
-            assert_eq!(full(r) - at, drawn, "{what}");
-            at = full(r);
+            assert_eq!(full(r) - before, drawn, "{what}");
         };
         expect(&mut ui, &mut r, true, 0, "nothing happened");
         expect(&mut ui, &mut r, false, 1, "a message came in");
