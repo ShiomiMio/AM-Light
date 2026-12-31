@@ -299,8 +299,8 @@ pub enum Voice {
 
 pub use provider::*;
 
-// The constants of Windows keep their names in patterns.
-#[allow(non_upper_case_globals)]
+// Constants and methods keep the names they have in Windows.
+#[allow(non_upper_case_globals, non_snake_case)]
 mod provider {
     use super::*;
     use std::cell::RefCell;
@@ -310,10 +310,12 @@ mod provider {
     use std::sync::{Arc, Condvar, Mutex, OnceLock};
     use std::time::Duration;
     use windows::core::{
-        implement, s, w, ComObject, ComObjectInterface, Error, IUnknownImpl, Interface, Result, BOOL,
-        BSTR, HRESULT, PCWSTR,
+        implement, interface, s, w, ComObject, ComObjectInterface, IUnknown, IUnknownImpl,
+        IUnknown_Vtbl, Interface, Result, BOOL, BSTR, HRESULT, PCWSTR,
     };
-    use windows::Win32::Foundation::{E_FAIL, E_INVALIDARG, HWND, LPARAM, LRESULT, POINT, WPARAM};
+    use windows::Win32::Foundation::{
+        E_FAIL, E_INVALIDARG, E_POINTER, HWND, LPARAM, LRESULT, POINT, S_OK, WPARAM,
+    };
     use windows::Win32::Graphics::Gdi::ClientToScreen;
     use windows::Win32::System::Com::SAFEARRAY;
     use windows::Win32::System::LibraryLoader::{
@@ -452,6 +454,13 @@ mod provider {
             }
         }
 
+        /// Upper left corner of the window's contents on the screen, in pixels.
+        fn origin(&self) -> POINT {
+            let mut origin = POINT::default();
+            let _ = unsafe { ClientToScreen(HWND(self.hwnd as *mut c_void), &mut origin) };
+            origin
+        }
+
         /// The current tree. Every call of a provider comes through here.
         fn tree(&self) -> Result<Arc<Tree>> {
             let now = now_ms();
@@ -480,9 +489,70 @@ mod provider {
         }
     }
 
-    fn not_there<T>() -> Result<T> {
-        // Success with nothing in the out parameter, see `clear_first`.
-        Err(Error::empty())
+    // Four interfaces of UI Automation, written out because they may have to answer "there is
+    // none": success and null. The ones of `windows` have no way to say so and leave the out
+    // parameter as it was, which the caller may then take for an element. IDs and order of the
+    // methods are those of UIAutomationCore.h.
+    #[interface("d6dd68d1-86fd-4332-8666-9abedea2d24c")]
+    unsafe trait ISimple: IUnknown {
+        fn ProviderOptions(&self, out: *mut ProviderOptions) -> HRESULT;
+        fn GetPatternProvider(&self, pattern: UIA_PATTERN_ID, out: *mut Provider) -> HRESULT;
+        fn GetPropertyValue(&self, id: UIA_PROPERTY_ID, out: *mut VARIANT) -> HRESULT;
+        fn HostRawElementProvider(&self, out: *mut Provider) -> HRESULT;
+    }
+
+    #[interface("f7063da8-8359-439c-9297-bbc5299a7d87")]
+    unsafe trait IFragment: IUnknown {
+        fn Navigate(&self, way: NavigateDirection, out: *mut Provider) -> HRESULT;
+        fn GetRuntimeId(&self, out: *mut *mut SAFEARRAY) -> HRESULT;
+        fn BoundingRectangle(&self, out: *mut UiaRect) -> HRESULT;
+        fn GetEmbeddedFragmentRoots(&self, out: *mut *mut SAFEARRAY) -> HRESULT;
+        fn SetFocus(&self) -> HRESULT;
+        fn FragmentRoot(&self, out: *mut Provider) -> HRESULT;
+    }
+
+    #[interface("620ce2a5-ab8f-40a9-86cb-de3c75599b58")]
+    unsafe trait IRoot: IUnknown {
+        fn ElementProviderFromPoint(&self, x: f64, y: f64, out: *mut Provider) -> HRESULT;
+        fn GetFocus(&self, out: *mut Provider) -> HRESULT;
+    }
+
+    #[interface("2acad808-b2d4-452d-a407-91ff1ad167b2")]
+    unsafe trait ISelectionItem: IUnknown {
+        fn Select(&self) -> HRESULT;
+        fn AddToSelection(&self) -> HRESULT;
+        fn RemoveFromSelection(&self) -> HRESULT;
+        fn IsSelected(&self, out: *mut BOOL) -> HRESULT;
+        fn SelectionContainer(&self, out: *mut Provider) -> HRESULT;
+    }
+
+    /// Answers with a value, which is written only on success.
+    unsafe fn put<T>(out: *mut T, value: Result<T>) -> HRESULT {
+        match value {
+            Ok(_) if out.is_null() => E_POINTER,
+            Ok(value) => {
+                out.write(value);
+                S_OK
+            }
+            Err(e) => e.into(),
+        }
+    }
+
+    /// Answers with an object that the caller has to release, or with null.
+    unsafe fn hand_over<I: Interface>(out: *mut Provider, object: Result<Option<I>>) -> HRESULT {
+        if out.is_null() {
+            return E_POINTER;
+        }
+        let (code, object) = match object {
+            Ok(object) => (S_OK, object.map_or(std::ptr::null_mut(), I::into_raw)),
+            Err(e) => (e.into(), std::ptr::null_mut()),
+        };
+        out.write(object);
+        code
+    }
+
+    fn done(result: Result<()>) -> HRESULT {
+        result.map_or_else(HRESULT::from, |()| S_OK)
     }
 
     fn int_array(values: &[i32]) -> Result<*mut SAFEARRAY> {
@@ -572,12 +642,12 @@ mod provider {
 
     /// One element of a window. Holds no data but its ID, so it is never out of date.
     #[implement(
-        IRawElementProviderSimple,
-        IRawElementProviderFragment,
-        IRawElementProviderFragmentRoot,
+        ISimple,
+        IFragment,
+        IRoot,
         IInvokeProvider,
         IToggleProvider,
-        ISelectionItemProvider,
+        ISelectionItem,
         IExpandCollapseProvider,
         IRangeValueProvider,
         IValueProvider,
@@ -590,58 +660,12 @@ mod provider {
 
     const WINDOW_ID: u64 = 0;
 
-    /// `windows` leaves an out parameter as it was where there is nothing to hand over. COM wants it
-    /// empty, or a caller that did not clear it takes what was there before for an element and crashes.
-    macro_rules! clear_first {
-        ($object:ident, $face:ident, $table:ident, $($call:ident($($arg:ident: $kind:ty),*)),+) => {{
-            static TABLES: OnceLock<[$table; 2]> = OnceLock::new();
-            $(#[allow(non_snake_case)]
-            unsafe extern "system" fn $call(
-                this: Provider,
-                $($arg: $kind,)*
-                out: *mut Provider,
-            ) -> HRESULT {
-                let Some([made, _]) = TABLES.get() else {
-                    return E_FAIL;
-                };
-                if !out.is_null() {
-                    *out = std::ptr::null_mut();
-                }
-                (made.$call)(this, $($arg,)* out)
-            })+
-            let face: $face = $object.to_interface();
-            // An interface starts with the address of its table. Nobody else knows the object yet.
-            let slot = face.as_raw().cast::<*const $table>();
-            let [_, ours] = TABLES.get_or_init(|| {
-                let (made, mut ours) = (std::ptr::read(*slot), std::ptr::read(*slot));
-                $(ours.$call = $call;)+
-                [made, ours]
-            });
-            *slot = ours;
-        }};
-    }
-
-    fn object(element: Element) -> ComObject<Element> {
-        let object = ComObject::new(element);
-        unsafe {
-            clear_first!(object, IRawElementProviderSimple, IRawElementProviderSimple_Vtbl,
-                GetPatternProvider(id: UIA_PATTERN_ID), HostRawElementProvider());
-            clear_first!(object, IRawElementProviderFragment, IRawElementProviderFragment_Vtbl,
-                Navigate(way: NavigateDirection));
-            clear_first!(object, IRawElementProviderFragmentRoot, IRawElementProviderFragmentRoot_Vtbl,
-                ElementProviderFromPoint(x: f64, y: f64), GetFocus());
-            clear_first!(object, ISelectionItemProvider, ISelectionItemProvider_Vtbl,
-                SelectionContainer());
-        }
-        object
-    }
-
     /// Hands an element over to COM.
     fn com<I: Interface>(element: Element) -> I
     where
         Element_Impl: ComObjectInterface<I>,
     {
-        object(element).to_interface()
+        ComObject::new(element).to_interface()
     }
 
     impl Element {
@@ -675,22 +699,8 @@ mod provider {
         fn state<T>(&self, get: impl FnOnce(&Node) -> Option<T>) -> Result<T> {
             self.read(|_, node| get(node).ok_or_else(|| NOT_AVAILABLE.into()))
         }
-    }
 
-    impl IRawElementProviderSimple_Impl for Element_Impl {
-        fn ProviderOptions(&self) -> Result<ProviderOptions> {
-            Ok(ProviderOptions_ServerSideProvider)
-        }
-
-        fn GetPatternProvider(&self, pattern: UIA_PATTERN_ID) -> Result<windows::core::IUnknown> {
-            if self.read(|_, node| Ok(node.has_pattern(pattern)))? {
-                Ok(self.to_interface())
-            } else {
-                not_there()
-            }
-        }
-
-        fn GetPropertyValue(&self, id: UIA_PROPERTY_ID) -> Result<VARIANT> {
+        fn property(&self, id: UIA_PROPERTY_ID) -> Result<VARIANT> {
             self.read(|tree, node| {
                 Ok(match id {
                     UIA_HasKeyboardFocusPropertyId => {
@@ -709,25 +719,20 @@ mod provider {
             })
         }
 
-        fn HostRawElementProvider(&self) -> Result<IRawElementProviderSimple> {
+        fn host(&self) -> Result<Option<IRawElementProviderSimple>> {
             if self.id != WINDOW_ID || self.shared.hwnd == 0 {
-                return not_there();
+                return Ok(None);
             }
-            let api = api().ok_or_else(|| Error::from(E_FAIL))?;
+            let api = api().ok_or(E_FAIL)?;
             let mut host = std::ptr::null_mut();
             unsafe {
                 (api.host_provider)(HWND(self.shared.hwnd as *mut c_void), &mut host).ok()?;
-                if host.is_null() {
-                    return not_there();
-                }
-                Ok(IRawElementProviderSimple::from_raw(host))
+                Ok((!host.is_null()).then(|| IRawElementProviderSimple::from_raw(host)))
             }
         }
-    }
 
-    impl IRawElementProviderFragment_Impl for Element_Impl {
-        fn Navigate(&self, direction: NavigateDirection) -> Result<IRawElementProviderFragment> {
-            let step = match direction {
+        fn next(&self, way: NavigateDirection) -> Result<Option<IFragment>> {
+            let step = match way {
                 NavigateDirection_Parent => Step::Parent,
                 NavigateDirection_FirstChild => Step::First,
                 NavigateDirection_LastChild => Step::Last,
@@ -735,28 +740,12 @@ mod provider {
                 NavigateDirection_PreviousSibling => Step::Previous,
                 _ => return Err(E_INVALIDARG.into()),
             };
-            match self.read(|tree, _| Ok(tree.step(self.id, step).map(|n| n.id)))? {
-                Some(id) => Ok(com(self.sibling(id))),
-                None => not_there(),
-            }
+            self.read(|tree, _| Ok(tree.step(self.id, step).map(|n| com(self.sibling(n.id)))))
         }
 
-        fn GetRuntimeId(&self) -> Result<*mut SAFEARRAY> {
-            if self.id == WINDOW_ID {
-                // Windows makes one from the window handle.
-                return Ok(std::ptr::null_mut());
-            }
-            int_array(&[APPEND_RUNTIME_ID, self.id as i32, (self.id >> 32) as i32])
-        }
-
-        fn BoundingRectangle(&self) -> Result<UiaRect> {
+        fn place(&self) -> Result<UiaRect> {
             self.read(|tree, node| {
-                let scale = f64::from(tree.scale);
-                let mut origin = POINT::default();
-                unsafe {
-                    let hwnd = HWND(self.shared.hwnd as *mut c_void);
-                    let _ = ClientToScreen(hwnd, &mut origin);
-                }
+                let (scale, origin) = (f64::from(tree.scale), self.shared.origin());
                 Ok(UiaRect {
                     left: f64::from(origin.x) + f64::from(node.rect.x) * scale,
                     top: f64::from(origin.y) + f64::from(node.rect.y) * scale,
@@ -766,44 +755,79 @@ mod provider {
             })
         }
 
-        fn GetEmbeddedFragmentRoots(&self) -> Result<*mut SAFEARRAY> {
-            Ok(std::ptr::null_mut())
-        }
-
-        fn SetFocus(&self) -> Result<()> {
-            self.ask(Request::Focus)
-        }
-
-        fn FragmentRoot(&self) -> Result<IRawElementProviderFragmentRoot> {
-            Ok(com(self.sibling(WINDOW_ID)))
+        fn at_point(&self, x: f64, y: f64) -> Result<Option<IFragment>> {
+            let tree = self.shared.tree()?;
+            if tree.nodes().is_empty() {
+                return Ok(None);
+            }
+            let (scale, origin) = (f64::from(tree.scale.max(0.1)), self.shared.origin());
+            let dip = |at: f64, from: i32| ((at - f64::from(from)) / scale) as f32;
+            let node = tree.at_point(dip(x, origin.x), dip(y, origin.y));
+            Ok(node.map(|n| com(self.sibling(n.id))))
         }
     }
 
-    impl IRawElementProviderFragmentRoot_Impl for Element_Impl {
-        fn ElementProviderFromPoint(&self, x: f64, y: f64) -> Result<IRawElementProviderFragment> {
-            let tree = self.shared.tree()?;
-            let mut origin = POINT::default();
-            unsafe {
-                let hwnd = HWND(self.shared.hwnd as *mut c_void);
-                let _ = ClientToScreen(hwnd, &mut origin);
-            }
-            let scale = f64::from(tree.scale.max(0.1));
-            let dip = |at: f64, from: i32| ((at - f64::from(from)) / scale) as f32;
-            match tree.nodes().is_empty() {
-                true => not_there(),
-                false => match tree.at_point(dip(x, origin.x), dip(y, origin.y)) {
-                    Some(node) => Ok(com(self.sibling(node.id))),
-                    None => not_there(),
-                },
-            }
+    impl ISimple_Impl for Element_Impl {
+        unsafe fn ProviderOptions(&self, out: *mut ProviderOptions) -> HRESULT {
+            // Calls come on threads of UI Automation, never by way of the window's own.
+            put(out, Ok(ProviderOptions_ServerSideProvider))
         }
 
-        fn GetFocus(&self) -> Result<IRawElementProviderFragment> {
-            let tree = self.shared.tree()?;
-            match tree.focused() {
-                Some(node) if node.id != WINDOW_ID => Ok(com(self.sibling(node.id))),
-                _ => not_there(),
-            }
+        unsafe fn GetPatternProvider(&self, pattern: UIA_PATTERN_ID, out: *mut Provider) -> HRESULT {
+            let has = self.read(|_, node| Ok(node.has_pattern(pattern)));
+            hand_over(out, has.map(|has| has.then(|| self.to_interface::<IUnknown>())))
+        }
+
+        unsafe fn GetPropertyValue(&self, id: UIA_PROPERTY_ID, out: *mut VARIANT) -> HRESULT {
+            put(out, self.property(id))
+        }
+
+        unsafe fn HostRawElementProvider(&self, out: *mut Provider) -> HRESULT {
+            hand_over(out, self.host())
+        }
+    }
+
+    impl IFragment_Impl for Element_Impl {
+        unsafe fn Navigate(&self, way: NavigateDirection, out: *mut Provider) -> HRESULT {
+            hand_over(out, self.next(way))
+        }
+
+        unsafe fn GetRuntimeId(&self, out: *mut *mut SAFEARRAY) -> HRESULT {
+            put(out, match self.id {
+                // Windows makes one from the window handle.
+                WINDOW_ID => Ok(std::ptr::null_mut()),
+                id => int_array(&[APPEND_RUNTIME_ID, id as i32, (id >> 32) as i32]),
+            })
+        }
+
+        unsafe fn BoundingRectangle(&self, out: *mut UiaRect) -> HRESULT {
+            put(out, self.place())
+        }
+
+        unsafe fn GetEmbeddedFragmentRoots(&self, out: *mut *mut SAFEARRAY) -> HRESULT {
+            put(out, Ok(std::ptr::null_mut()))
+        }
+
+        unsafe fn SetFocus(&self) -> HRESULT {
+            done(self.ask(Request::Focus))
+        }
+
+        unsafe fn FragmentRoot(&self, out: *mut Provider) -> HRESULT {
+            hand_over(out, Ok(Some(com::<IRoot>(self.sibling(WINDOW_ID)))))
+        }
+    }
+
+    impl IRoot_Impl for Element_Impl {
+        unsafe fn ElementProviderFromPoint(&self, x: f64, y: f64, out: *mut Provider) -> HRESULT {
+            hand_over(out, self.at_point(x, y))
+        }
+
+        unsafe fn GetFocus(&self, out: *mut Provider) -> HRESULT {
+            let focus = self.shared.tree().map(|tree| {
+                let node = tree.focused().filter(|n| n.id != WINDOW_ID)?;
+                Some(com::<IFragment>(self.sibling(node.id)))
+            });
+            hand_over(out, focus)
         }
     }
 
@@ -831,25 +855,25 @@ mod provider {
         }
     }
 
-    impl ISelectionItemProvider_Impl for Element_Impl {
-        fn Select(&self) -> Result<()> {
-            self.ask(Request::Press)
+    impl ISelectionItem_Impl for Element_Impl {
+        unsafe fn Select(&self) -> HRESULT {
+            done(self.ask(Request::Press))
         }
 
-        fn AddToSelection(&self) -> Result<()> {
-            self.ask(Request::Press)
+        unsafe fn AddToSelection(&self) -> HRESULT {
+            done(self.ask(Request::Press))
         }
 
-        fn RemoveFromSelection(&self) -> Result<()> {
-            Err(E_INVALIDARG.into())
+        unsafe fn RemoveFromSelection(&self) -> HRESULT {
+            E_INVALIDARG
         }
 
-        fn IsSelected(&self) -> Result<BOOL> {
-            self.state(|n| n.selected).map(BOOL::from)
+        unsafe fn IsSelected(&self, out: *mut BOOL) -> HRESULT {
+            put(out, self.state(|n| n.selected).map(BOOL::from))
         }
 
-        fn SelectionContainer(&self) -> Result<IRawElementProviderSimple> {
-            not_there()
+        unsafe fn SelectionContainer(&self, out: *mut Provider) -> HRESULT {
+            hand_over::<ISimple>(out, Ok(None))
         }
     }
 
@@ -1014,7 +1038,7 @@ mod provider {
         })
     }
 
-    fn element(shared: &Arc<Shared>, id: u64) -> IRawElementProviderSimple {
+    fn element(shared: &Arc<Shared>, id: u64) -> ISimple {
         com(Element { shared: shared.clone(), id })
     }
 
@@ -1295,7 +1319,7 @@ mod provider {
 
     #[cfg(test)]
     pub(super) fn element_for_test(shared: &Arc<Shared>, id: u64) -> IRawElementProviderFragmentRoot {
-        com(Element { shared: shared.clone(), id })
+        com::<IRoot>(Element { shared: shared.clone(), id }).cast().expect("the same ID")
     }
 
     #[cfg(test)]
@@ -1427,6 +1451,37 @@ mod tests {
 
             provider::close_for_test(&shared);
             assert!(home.BoundingRectangle().is_err(), "the window is gone");
+        }
+    }
+
+    #[test]
+    fn where_there_is_nothing_the_out_parameter_is_empty() {
+        use windows::core::{Interface, HRESULT};
+        use windows::Win32::Foundation::{E_POINTER, S_OK};
+        use windows::Win32::UI::Accessibility::*;
+        let shared = provider::shared_for_test(sample());
+        let root = provider::element_for_test(&shared, 0);
+        let junk = 0x1234 as *mut std::ffi::c_void;
+        let check = |call: &dyn Fn(*mut *mut std::ffi::c_void) -> HRESULT| {
+            let mut out = junk;
+            assert_eq!((call(&mut out), out.is_null()), (S_OK, true));
+            assert_eq!(call(std::ptr::null_mut()), E_POINTER);
+        };
+        unsafe {
+            let simple: IRawElementProviderSimple = root.cast().expect("simple");
+            let part: IRawElementProviderFragment = root.cast().expect("fragment");
+            let item: ISelectionItemProvider = root.cast().expect("item");
+            let table = simple.vtable();
+            check(&|out| (table.GetPatternProvider)(simple.as_raw(), UIA_TogglePatternId, out));
+            check(&|out| (table.HostRawElementProvider)(simple.as_raw(), out));
+            check(&|out| (part.vtable().Navigate)(part.as_raw(), NavigateDirection_Parent, out));
+            check(&|out| (root.vtable().GetFocus)(root.as_raw(), out));
+            check(&|out| (item.vtable().SelectionContainer)(item.as_raw(), out));
+            // A failure leaves nothing behind either.
+            let mut out = junk;
+            let way = NavigateDirection(99);
+            assert!((part.vtable().Navigate)(part.as_raw(), way, &mut out).is_err());
+            assert!(out.is_null());
         }
     }
 
