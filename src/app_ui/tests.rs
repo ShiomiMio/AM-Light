@@ -14739,6 +14739,10 @@ fn page_scrollbar_geometry_scrubbing_bounds_and_idle_settle() {
     sb.step(0.016, 240.0, 0.0, 1200.0, true, false, true);
     assert_eq!(sb.hover_t, 1.0);
     assert!(!sb.is_animating(false));
+    sb.step(0.016, 360.0, 0.0, 1200.0, false, false, true);
+    assert!(sb.activity_t == 1.0 && sb.is_animating(false), "one more frame takes the highlight away");
+    sb.step(0.016, 360.0, 0.0, 1200.0, false, false, true);
+    assert!(sb.activity_t == 0.0 && !sb.is_animating(false));
 }
 
 #[test]

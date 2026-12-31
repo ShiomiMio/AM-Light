@@ -334,6 +334,30 @@ mod tests {
         ui.show_queue_popover = true;
         expect(&mut ui, &mut r, true, 1, "the queue opens");
         drop(ui);
+        // What sets its flag while it is drawn keeps getting full frames until it has landed.
+        let mut ui = playing_ui(PageRoute::LocalMusic, UiSurfaceStyle::FrostedGlass);
+        for _ in 0..120 {
+            frame(&mut ui, &mut r, None);
+        }
+        frame(&mut ui, &mut r, Some(true));
+        let row = ui.hit_regions.iter().find(|h| {
+            h.rect.right() < 270.0 && matches!(h.action, UiAction::Navigate(PageRoute::Home))
+        });
+        ui.mouse_pos = row.map(|h| (h.rect.center_x(), h.rect.center_y())).expect("a sidebar row");
+        expect(&mut ui, &mut r, false, 1, "the pointer is on a row");
+        assert!(ui.has_settling_hover, "the row lights up over some frames");
+        while ui.has_settling_hover {
+            expect(&mut ui, &mut r, true, 1, "the row lights up");
+        }
+        ui.sidebar_fx.lift = 1.0;
+        expect(&mut ui, &mut r, false, 1, "a row is dropped");
+        assert!(ui.sidebar_fx.moving);
+        while ui.sidebar_fx.moving {
+            expect(&mut ui, &mut r, true, 1, "the dropped row settles");
+        }
+        expect(&mut ui, &mut r, true, 1, "the first frame at rest");
+        expect(&mut ui, &mut r, true, 0, "everything has landed");
+        drop(ui);
         let mut ui = playing_ui(PageRoute::LocalMusic, UiSurfaceStyle::FrostedGlass);
         for _ in 0..120 {
             ui.scroll_y = 620.0;

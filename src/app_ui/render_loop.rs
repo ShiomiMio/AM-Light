@@ -52,8 +52,10 @@ impl AppUi {
         // Before the ways out below: `next_idle_wake_ms` counts on every frame doing this.
         self.maybe_flush_viewport_local_covers();
         self.visited_hover_keys.clear();
-        self.has_settling_hover = false;
-        self.has_settling_toggle = false;
+        // Set again by whatever still moves when it is drawn, so a tick would leave it standing.
+        let drawn_parts_moved = std::mem::take(&mut self.has_settling_hover)
+            | std::mem::take(&mut self.has_settling_toggle)
+            | std::mem::take(&mut self.sidebar_fx.moving);
         #[cfg(test)]
         self.seen_toggle_ids_this_frame.clear();
         self.hover_card_seen_this_frame = false;
@@ -400,7 +402,6 @@ impl AppUi {
         let want_min_bili_seasons = if self.minimal_sec_bili_seasons_open { 1.0f32 } else { 0.0f32 };
         let want_min_ne_sub = if self.minimal_sec_ne_sub_playlists_open { 1.0f32 } else { 0.0f32 };
         let want_edit = if self.sidebar_edit_mode { 1.0f32 } else { 0.0f32 };
-        self.sidebar_fx.moving = false;
 
         // Advance nonlinear page transition, Lyrics expand/collapse spring & full Sidebar springs!
         if self.settings.reduce_motion {
@@ -2186,6 +2187,7 @@ impl AppUi {
         let queue_place = queue_popover::queue_popover_place(content_area);
         let queue_zone = self.queue_live_zone(queue_place);
         let live_fit = live_hint.is_some()
+            && !drawn_parts_moved
             && !compact
             && lyr_open_t <= 0.004
             && (!has_overlay_popup
