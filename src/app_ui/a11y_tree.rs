@@ -82,7 +82,8 @@ fn hand_out<'a>(
     texts: impl Iterator<Item = Zoned<'a>>,
 ) -> Vec<(&'a DrawnText, Zone)> {
     let mut loose = Vec::new();
-    for (t, zone, covered) in texts {
+    // What is left to see of a password or token is not to be read out either.
+    for (t, zone, covered) in texts.filter(|(t, ..)| !t.text.contains("•••")) {
         let (x, y) = (t.rect.center_x(), t.rect.center_y());
         let on = places
             .iter_mut()
@@ -90,8 +91,12 @@ fn hand_out<'a>(
             .min_by(|a, b| (a.rect.w * a.rect.h).total_cmp(&(b.rect.w * b.rect.h)));
         match on {
             Some(place) => place.texts.push(t),
-            None if !covered && t.text.chars().any(char::is_alphanumeric) => loose.push((t, zone)),
-            None => {}
+            None if covered || !t.text.chars().any(char::is_alphanumeric) => {}
+            // A shadow is the same text once more.
+            None if loose.last().is_some_and(|(l, _): &(&DrawnText, _)| {
+                l.text == t.text && distance(l.rect, t.rect) < 3.0
+            }) => {}
+            None => loose.push((t, zone)),
         }
     }
     loose
@@ -262,6 +267,8 @@ fn plain_name(action: &UiAction) -> Option<&'static str> {
         UiAction::SetThemeColor(_, None) => "默认",
         UiAction::NetEaseInboxFocusComposer => "输入私信内容，Enter 发送",
         UiAction::FocusBiliDanmakuInput => "点我发弹幕",
+        UiAction::FocusCustomSourceUrlInput => "粘贴 .js 链接",
+        UiAction::PluginFocusInput(PluginFocusedInput::Url) => "插件链接",
         UiAction::Navigate(PageRoute::Settings) | UiAction::OpenSettingsToDiagnostics => "设置",
         UiAction::PlayContainer { shuffle: true, .. }
         | UiAction::PlayDetailTracks { shuffle: true, .. } => "随机播放",
@@ -632,11 +639,16 @@ impl AppUi {
 
     fn text_part(t: &DrawnText, zone: Zone) -> Part {
         let level = heading_level(t);
+        // A running clock stays the same element, or a reader would lose its place every second.
+        let id = match is_clock(t.text.trim_start_matches('-')) {
+            true => debug_key(&("clock", zone)),
+            false => debug_key(&("text", t.text.as_str())),
+        };
         Part {
             rect: t.rect,
             zone,
             node: Node {
-                id: debug_key(&("text", t.text.as_str())),
+                id,
                 role: if level > 0 { Role::Heading } else { Role::Text },
                 level,
                 name: t.text.clone(),
@@ -885,6 +897,8 @@ impl AppUi {
                 UiAction::FocusLocalFilter => self.page_filter().to_string(),
                 UiAction::FocusDetailFilter => self.detail_ui.filter.clone(),
                 UiAction::NetEaseInboxFocusComposer => self.ne_inbox.composer_text.clone(),
+                // An empty field shows its name.
+                _ if drawn == node.name => String::new(),
                 _ => drawn,
             });
             return node;
@@ -1094,9 +1108,13 @@ impl AppUi {
             Spot::Window(_) => Zone::TopBar,
             Spot::Result | Spot::Page(_) => Zone::Content,
         };
+        // What is scrolled out of view was not drawn and so has no name.
+        let view = tree.nodes()[root].rect;
+        let view = RectF::new(view.x, view.y, view.w, view.h);
         let mut places: Vec<Place> = spots
             .iter()
             .enumerate()
+            .filter(|(_, s)| s.focused || view.contains(shown(s.rect).center_x(), shown(s.rect).center_y()))
             .map(|(i, s)| Place {
                 i,
                 key: s.key,
@@ -1620,12 +1638,26 @@ mod tests {
             texts: Vec::new(),
         };
         let mut places = [place(0, 0.0, 700.0), place(1, 590.0, 80.0)];
-        let texts = [text("Song", 80.0, 10.0), text("Button", 600.0, 10.0), text("Below", 0.0, 90.0)];
+        let texts = [
+            text("Song", 80.0, 10.0),
+            text("Button", 600.0, 10.0),
+            text("Below", 0.0, 91.0),
+            text("Below", 0.0, 90.0),
+            text("eyJhbGciOi••••••••a1b2c3", 300.0, 10.0),
+        ];
         let hidden = DrawnText { layer: 0, ..text("Under the bar", 0.0, 90.0) };
         let texts = texts.iter().map(|t| (t, Zone::Content, false));
         let loose = hand_out(&mut places, texts.chain([(&hidden, Zone::Content, true)]));
         let names = [joined(&places[0].texts), joined(&places[1].texts)];
-        assert_eq!(names, ["Song", "Button"]);
+        assert_eq!(names, ["Song", "Button"], "and nothing of the token");
         assert_eq!(loose.len(), 1);
+    }
+
+    #[test]
+    fn a_running_clock_stays_the_same_element() {
+        let id = |t: &str| AppUi::text_part(&text(t, 0.0, 0.0), Zone::Player).node.id;
+        assert_eq!(id("1:23"), id("1:24"));
+        assert_eq!(id("-2:01"), id("-2:00"));
+        assert_ne!(id("Night Drive"), id("Lumen"));
     }
 }
