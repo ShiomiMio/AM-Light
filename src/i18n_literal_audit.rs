@@ -40,6 +40,8 @@ const ALLOWED: &[(&str, &str, &str)] = &[
         "names the failed system call for bug reports; the sentence around it is translated"),
     ("drm_fix.rs", "[CmdletBinding()]…", "script source"),
     ("listen_together.rs", "我的耳机分你一半…", "message sent to a NetEase friend, not shown here"),
+    ("plugins/ui_layout.rs", "CreateFileW({}) 失败…|CreateEventW(io) 失败…|CreateEventW(stop) 失败…|启动 layout.json 监听线程失败…",
+        "written to the log only"),
     ("updater.rs", "AM Light v{ver} 更新概要 / What's New:…", "the author's release notes, published in Chinese"),
     ("visualizers.rs", "低域|中域|高域", "Japanese text of a label that has all five languages in place"),
 ];
@@ -384,10 +386,7 @@ fn extra_rows_are_complete_and_keep_every_placeholder() {
         let slots = key.matches("{}").count() + key.matches("{n}").count() + key.matches("{t}").count();
         for (val, lang) in vals.iter().zip(["zh-TW", "en", "ja", "ko"]) {
             assert!(!val.trim().is_empty(), "{lang} is empty for {key}");
-            let filled = if key.starts_with("{}失败") {
-                // The catch-all for technical errors leaves its Chinese subject to the log.
-                val.contains("{2}")
-            } else if val.contains("{1}") {
+            let filled = if val.contains("{1}") {
                 (1..=slots).all(|n| val.contains(&format!("{{{n}}}")))
             } else {
                 val.matches("{}").count() == slots
