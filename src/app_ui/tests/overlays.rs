@@ -489,6 +489,18 @@ fn a_toast_fits_its_text_and_glides_to_the_next_one() {
         ui.on_mouse_down(last.center_x(), last.center_y());
         ui.on_mouse_up(last.center_x(), last.center_y());
         assert!(ui.banner_text.is_none());
+
+        // An error that is too long for one line shows all of it, above the player, and rests.
+        let long = "未能连接到 Windows 资源管理器通知区域，".repeat(3) + "请确认任务栏正常运行后重试。";
+        for (is_err, lines) in [(false, 1), (true, 2)] {
+            ui.mouse_pos = (10.0, 300.0);
+            ui.set_banner(long.clone(), is_err);
+            frames(&mut ui, &mut r, 90);
+            let toast = ui.banner_toast_rect;
+            assert_eq!((toast.h > 40.0) as i32 + 1, lines, "{toast:?}");
+            assert!(toast.bottom() < 760.0 - Theme::MINI_PLAYER_HEIGHT);
+            assert!(!ui.has_active_overlay_motion());
+        }
     }
     drop(r);
     destroy_offscreen_test_window(hwnd, com);

@@ -3619,6 +3619,13 @@ impl AppUi {
         }
     }
 
+    /// A long message opens under the pointer. An error shows all its words at once: the end is
+    /// where it says what to do.
+    pub(in crate::app_ui) fn banner_wants_expand(&self) -> bool {
+        let is_err = self.banner_text.as_ref().is_some_and(|(_, is_err, _)| *is_err);
+        self.banner_can_expand && (is_err || self.banner_text.is_some() && self.banner_hovered)
+    }
+
     /// A short message that goes away by itself. It rises above the player where `bottom` says
     /// how far down it may reach, and otherwise comes down from the top of the window.
     pub(in crate::app_ui) fn draw_banner_toast(

@@ -852,7 +852,7 @@ impl AppUi {
                 self.banner_hover_last_at = None;
             }
             self.banner_hovered = now_hov;
-            let want_expand = self.banner_text.is_some() && now_hov && self.banner_can_expand;
+            let want_expand = self.banner_wants_expand();
             let _ = Self::step_overlay_spring(
                 &mut self.banner_expand_spring,
                 want_expand,

@@ -4395,7 +4395,7 @@ impl AppUi {
             rm,
         ) || Self::overlay_spring_is_animating(
             &self.banner_expand_spring,
-            self.banner_text.is_some() && self.banner_hovered && self.banner_can_expand,
+            self.banner_wants_expand(),
             self.banner_text.is_some() || self.closing_banner_toast.is_some(),
             rm,
         )
