@@ -1924,8 +1924,11 @@ pub fn format_inspector_detected_header(
     }
     if avail_width_dip >= 120.0 {
         format!("实测 · 置信度 {confidence_pct}%")
-    } else {
+    } else if avail_width_dip >= 85.0 {
         format!("实测 · {confidence_pct}%")
+    } else {
+        // Beside the wide buttons of English and Japanese in a small window.
+        format!("{confidence_pct}%")
     }
 }
 
