@@ -785,3 +785,35 @@ fn searching_a_sorted_library_gives_the_same_list_as_sorting_the_matches() {
         }
     }
 }
+
+/// Covers come in a few at a time while the page scrolls: the order stays, and the songs have them.
+#[test]
+fn covers_do_not_sort_the_library_again() {
+    use std::sync::Arc;
+    let _sandbox = crate::paths::ScopedTestDataDir::temp_unique("library_covers");
+    let mut ui = AppUi::new(0);
+    ui.settings.playback_backend = PlaybackBackend::Local;
+    ui.route = PageRoute::LibSongs;
+    ui.lib_songs = ["local:c", "local:a", "local:b"].map(local_song).to_vec();
+    ui.lib_songs_rev += 1;
+    let view = |ui: &AppUi| ui.library_songs_view(&ui.lib_songs_with_hybrid_arc());
+    let sorted = view(&ui);
+    let covers = |id: &str| HashMap::from([(id.to_string(), format!("cover-{id}"))]);
+    for id in ["local:b", "local:c"] {
+        assert!(ui.apply_local_covers_matched(&covers(id)) > 0);
+        assert!(Arc::ptr_eq(&sorted, &view(&ui)), "sorted again for {id}");
+    }
+    let shown = ui.library_songs_shown();
+    assert_eq!(shown.iter().filter(|t| t.artwork_url.is_some()).count(), 2);
+
+    // A song that is added is sorted in, also when covers arrive before the next frame.
+    ui.lib_songs.push(local_song("local:0"));
+    ui.lib_songs_rev += 1;
+    assert!(ui.apply_local_covers_matched(&covers("local:a")) > 0);
+    assert_eq!(view(&ui).order.len(), 4);
+    // Covers that arrive while another page is open.
+    ui.route = PageRoute::LocalMusic;
+    assert!(ui.apply_local_covers_matched(&covers("local:0")) > 0);
+    ui.route = PageRoute::LibSongs;
+    assert!(ui.library_songs_shown().iter().all(|t| t.artwork_url.is_some()));
+}
