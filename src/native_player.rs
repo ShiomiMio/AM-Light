@@ -46,6 +46,8 @@ use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 mod bitperfect;
 mod declick;
 mod decode_ahead;
+mod encoder_gaps;
+mod give_way;
 mod handover;
 mod mf_reader;
 mod stream_address;
@@ -4368,6 +4370,7 @@ struct RangeProxyShared {
     reading_ahead: AtomicBool,
     /// Block the player reads from.
     playing_block: AtomicU64,
+    wanted: give_way::Wanted,
     write_through: Option<RangeProxyWriteThrough>,
     nonce: u64,
 }
@@ -4381,6 +4384,7 @@ impl RangeProxyShared {
             passthrough_only: AtomicBool::new(false),
             reading_ahead: AtomicBool::new(false),
             playing_block: AtomicU64::new(0),
+            wanted: give_way::Wanted::new(),
             write_through,
             nonce: RANGE_PROXY_NONCE.fetch_add(1, Ordering::Relaxed),
         }
@@ -4560,7 +4564,9 @@ impl ProxyCtx {
             loop {
                 let mut failed = false;
                 while let Some(n) = ctx.next_block_ahead() {
-                    if proxy_get_block(&ctx, n, &mut shutdown_rx).await.is_err() {
+                    let mut fetch_shutdown_rx = shutdown_rx.clone();
+                    let fetch = proxy_get_block(&ctx, n, &mut fetch_shutdown_rx);
+                    if ctx.shared.wanted.behind(n, fetch, &mut shutdown_rx).await.is_err() {
                         failed = true;
                         break;
                     }
@@ -5020,6 +5026,15 @@ async fn proxy_get_block(
     }
 }
 
+/// [`proxy_get_block`] for the player, which waits for it.
+async fn proxy_get_wanted_block(
+    ctx: &ProxyCtx,
+    blk: u64,
+    shutdown_rx: &mut tokio::sync::watch::Receiver<bool>,
+) -> Result<Arc<Vec<u8>>, BlockFetchError> {
+    ctx.shared.wanted.first(blk, proxy_get_block(ctx, blk, shutdown_rx)).await
+}
+
 /// Bytes that stop coming for this long mean a dead connection (sleep, Wi-Fi change), not a slow one.
 const RANGE_PROXY_BODY_STALL: Duration = Duration::from_secs(8);
 /// How long a stream that already delivered data is retried before the listener sees an error.
@@ -5221,7 +5236,7 @@ async fn serve_range_proxy_request(
             Some((Some(s), _)) => s / RANGE_PROXY_BLOCK_BYTES,
             _ => 0,
         };
-        match proxy_get_block(ctx, hint_blk, shutdown_rx).await {
+        match proxy_get_wanted_block(ctx, hint_blk, shutdown_rx).await {
             Ok(d) => primed = Some((hint_blk, d)),
             Err(err) => {
                 return handle_block_error(socket, ctx, err, is_head, range_hdr, keep_alive_req, shutdown_rx)
@@ -5263,7 +5278,7 @@ async fn serve_range_proxy_request(
     let first_blk = start / RANGE_PROXY_BLOCK_BYTES;
     let first_data = match primed {
         Some((b, d)) if b == first_blk => d,
-        _ => match proxy_get_block(ctx, first_blk, shutdown_rx).await {
+        _ => match proxy_get_wanted_block(ctx, first_blk, shutdown_rx).await {
             Ok(d) => d,
             Err(err) => {
                 return handle_block_error(socket, ctx, err, is_head, range_hdr, keep_alive_req, shutdown_rx)
@@ -5297,7 +5312,7 @@ async fn serve_range_proxy_request(
         let blk = pos / RANGE_PROXY_BLOCK_BYTES;
         let data = match cur.take() {
             Some((b, d)) if b == blk => d,
-            _ => match proxy_get_block(ctx, blk, shutdown_rx).await {
+            _ => match proxy_get_wanted_block(ctx, blk, shutdown_rx).await {
                 Ok(d) => d,
                 Err(_) => return ConnOutcome::Close,
             },
@@ -8305,14 +8320,20 @@ unsafe fn open_mf_source_reader(
         }
     }
 
+    let decoder = mf_reader::MfPcmReader::new(
+        reader,
+        (src_sr, src_ch),
+        ch_positions.clone(),
+        file_dur_sec,
+        source_url_or_path,
+        stream,
+    );
+    if let Some(sec) = decoder.duration_without_gaps() {
+        file_dur_sec = sec;
+    }
+
     Ok(OpenedMfReader {
-        reader: DecodeAhead::new(mf_reader::MfPcmReader::new(
-            reader,
-            (src_sr, src_ch),
-            ch_positions.clone(),
-            source_url_or_path,
-            stream,
-        ))?,
+        reader: DecodeAhead::new(decoder)?,
         seeks_may_drift: true,
         src_sr,
         src_ch,
@@ -8566,6 +8587,10 @@ impl ReadRecovery {
 
 /// How long playback waits for an output to come back (PC waking up, headset reconnecting).
 const OUTPUT_RETURN_WAIT: Duration = Duration::from_secs(6);
+const OUTPUT_RETRY_PAUSE: Duration = Duration::from_millis(120);
+/// Counted in tries: a clock would go on while the PC sleeps and leave no time after it.
+const OUTPUT_RETURN_TRIES: u32 =
+    (OUTPUT_RETURN_WAIT.as_millis() / OUTPUT_RETRY_PAUSE.as_millis()) as u32;
 
 /// How one pass over a track ended.
 enum PassEnd {
@@ -8803,7 +8828,7 @@ fn render_audio_source_pass(
         let mut last_default_probe = Instant::now();
         // Frames still queued on a device that vanished: written, but never heard.
         let mut unheard_out_frames: u32 = 0;
-        let mut output_lost_since: Option<Instant> = None;
+        let mut output_tries = 0u32;
         let mut read_recovery = ReadRecovery::default();
         // The pending alignment continues audio that is already decoded: the clock keeps running.
         let mut align_keeps_clock = false;
@@ -9022,7 +9047,7 @@ fn render_audio_source_pass(
             if paused && !need_initial_paused_preroll {
                 drain_stall_since = None;
                 note_output_playing(None);
-                output_lost_since = None;
+                output_tries = 0;
                 if client_running {
                     let mut exact_pause_pos: Option<f64> = None;
                     if let Some(ref s) = wasapi {
@@ -9214,27 +9239,24 @@ fn render_audio_source_pass(
                         client_running = false;
                     }
                     Err(_) => {
-                        let lost_since = match output_lost_since {
-                            Some(t) => t,
-                            None => {
-                                // Silence from here on: hold the clock where the sound stopped.
-                                let _ = sync_audible_clock_to_player_ex(
-                                    gen,
-                                    heard_until,
-                                    false,
-                                    true,
-                                    true,
-                                    false,
-                                );
-                                *output_lost_since.insert(Instant::now())
-                            }
-                        };
-                        if lost_since.elapsed() >= OUTPUT_RETURN_WAIT {
+                        if output_tries == 0 {
+                            // Silence from here on: hold the clock where the sound stopped.
+                            let _ = sync_audible_clock_to_player_ex(
+                                gen,
+                                heard_until,
+                                false,
+                                true,
+                                true,
+                                false,
+                            );
+                        }
+                        output_tries += 1;
+                        if output_tries > OUTPUT_RETURN_TRIES {
                             return Err(WorkerError::device(
                                 "音频输出设备切换失败，请检查输出设备设置".to_string(),
                             ));
                         }
-                        thread::sleep(Duration::from_millis(120));
+                        thread::sleep(OUTPUT_RETRY_PAUSE);
                         continue;
                     }
                 }
@@ -9905,7 +9927,7 @@ fn render_audio_source_pass(
                 continue;
             }
             frames_written_since_start = frames_written_since_start.saturating_add(avail as u64);
-            output_lost_since = None;
+            output_tries = 0;
 
             // 4. Sync exact audible playhead (subtracting WASAPI hardware buffer padding) every ~45ms
             //    (or immediately once the first audible frames > 1ms drain through WASAPI after Start/Reset!)
