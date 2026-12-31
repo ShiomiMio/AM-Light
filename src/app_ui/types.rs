@@ -2419,6 +2419,8 @@ pub enum UiAction {
     ToggleAutoDownloadSilentInstall,
     OpenUpdateAvailableModal,
     CloseUpdateModal,
+    /// Leaves the dialog while the download goes on.
+    MinimizeUpdateModal,
     StartAutoUpdateNow,
     SkipThisUpdateVersion,
     DisableAutoCheckUpdates,

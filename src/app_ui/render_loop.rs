@@ -866,7 +866,7 @@ impl AppUi {
                 self.banner_hover_last_at = None;
             }
             self.banner_hovered = now_hov;
-            let want_expand = self.banner_text.is_some() && now_hov && self.banner_can_expand;
+            let want_expand = self.banner_wants_expand();
             let _ = Self::step_overlay_spring(
                 &mut self.banner_expand_spring,
                 want_expand,
@@ -1889,7 +1889,7 @@ impl AppUi {
                         .flatten()
                 })
             {
-                self.draw_banner_toast(r, win_rect, &msg, is_err);
+                self.draw_banner_toast(r, win_rect, None, &msg, is_err);
             }
             if self.artist_picker_modal.is_some()
                 || (self.closing_artist_picker_modal.is_some()
@@ -1990,7 +1990,7 @@ impl AppUi {
                         .flatten()
                 })
             {
-                self.draw_banner_toast(r, win_rect, &msg, is_err);
+                self.draw_banner_toast(r, win_rect, None, &msg, is_err);
             }
             self.draw_local_playlist_dialog(r, win_rect);
             if self.qr_zoom_open {
@@ -2108,7 +2108,7 @@ impl AppUi {
                         .flatten()
                 })
             {
-                self.draw_banner_toast(r, win_rect, &msg, is_err);
+                self.draw_banner_toast(r, win_rect, None, &msg, is_err);
             }
             if self.artist_picker_modal.is_some()
                 || (self.closing_artist_picker_modal.is_some()
@@ -2879,7 +2879,15 @@ impl AppUi {
                     .flatten()
             })
         {
-            self.draw_banner_toast(r, content_area, &msg, is_err);
+            let above_player = if compact {
+                win_rect.bottom() - compact::DOCK_HEIGHT - 6.0
+            } else {
+                content_area.bottom()
+                    - Theme::MINI_PLAYER_HEIGHT
+                    - Theme::MINI_PLAYER_BOTTOM_MARGIN
+                    - 12.0
+            };
+            self.draw_banner_toast(r, content_area, Some(above_player), &msg, is_err);
         }
 
         // Decay any hover entries whose items scrolled offscreen so `hover_alphas` reaches empty!

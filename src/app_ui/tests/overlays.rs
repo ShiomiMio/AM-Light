@@ -374,6 +374,8 @@ fn dialogs_keep_their_buttons_apart_and_inside_in_every_language() {
                         ui.execute_action(UiAction::LocalPlaylist(LocalPlaylistAction::New(
                             Vec::new(),
                         )));
+                        // Without a name there is nothing to create, so the button is off.
+                        ui.on_char_input('a');
                     }
                 }
                 frames(&mut ui, &mut r, 3);
@@ -422,6 +424,44 @@ fn dialogs_keep_their_buttons_apart_and_inside_in_every_language() {
 }
 
 #[test]
+fn an_update_goes_on_without_its_dialog_and_does_not_restart_the_app() {
+    use std::sync::atomic::Ordering::Acquire;
+    let _sandbox = crate::paths::ScopedTestDataDir::temp_unique("dialog_update_background");
+    let (hwnd, com, mut r) = create_offscreen_test_renderer(w!("UpdateBackground"));
+    let mut ui = AppUi::new(0);
+    let info = ReleaseUpdateInfo { version: "99.0.0".into(), tag: "v99".into(), ..Default::default() };
+    let start = |ui: &mut AppUi| {
+        ui.handle_update_check_result(Some(info.clone()), None, None, String::new(), true, true);
+        ui.execute_action(UiAction::StartAutoUpdateNow);
+        // Without a window nothing is really downloaded.
+        ui.update_download_tag = Some(info.tag.clone());
+        ui.update_download_auto_launch.store(true, std::sync::atomic::Ordering::Release);
+    };
+    start(&mut ui);
+    assert!(ui.on_char_input('\r') && ui.update_modal.is_none());
+    assert!(ui.update_in_background && !ui.update_download_auto_launch.load(Acquire));
+    ui.execute_action(UiAction::OpenUpdateAvailableModal);
+    assert!(ui.update_modal.as_ref().is_some_and(|m| m.downloading), "it shows how far it is");
+    ui.execute_action(UiAction::MinimizeUpdateModal);
+    let failed = AsyncMsg::UpdateDownloadFinished {
+        tag: info.tag.clone(),
+        info: info.clone(),
+        auto_launch: false,
+        result: Err("error sending request".into()),
+    };
+    ui.tx.send(failed).unwrap();
+    ui.drain_messages(&mut r);
+    let told = ui.banner_text.as_ref().map(|(msg, is_err, _)| (msg.as_str(), *is_err));
+    assert_eq!(told, Some(("更新下载失败：无法连接，请检查网络后重试。", true)));
+    assert!(!ui.update_in_background);
+
+    start(&mut ui);
+    ui.execute_action(UiAction::CloseUpdateModal);
+    assert!(ui.update_download_tag.is_none() && !ui.update_in_background);
+    destroy_offscreen_test_window(hwnd, com);
+}
+
+#[test]
 fn a_toast_fits_its_text_and_glides_to_the_next_one() {
     let _sandbox = crate::paths::ScopedTestDataDir::temp_unique("toast");
     let (hwnd, com, mut r) = create_offscreen_test_renderer(w!("Toast"));
@@ -449,6 +489,18 @@ fn a_toast_fits_its_text_and_glides_to_the_next_one() {
         ui.on_mouse_down(last.center_x(), last.center_y());
         ui.on_mouse_up(last.center_x(), last.center_y());
         assert!(ui.banner_text.is_none());
+
+        // An error that is too long for one line shows all of it, above the player, and rests.
+        let long = "未能连接到 Windows 资源管理器通知区域，".repeat(3) + "请确认任务栏正常运行后重试。";
+        for (is_err, lines) in [(false, 1), (true, 2)] {
+            ui.mouse_pos = (10.0, 300.0);
+            ui.set_banner(long.clone(), is_err);
+            frames(&mut ui, &mut r, 90);
+            let toast = ui.banner_toast_rect;
+            assert_eq!((toast.h > 40.0) as i32 + 1, lines, "{toast:?}");
+            assert!(toast.bottom() < 760.0 - Theme::MINI_PLAYER_HEIGHT);
+            assert!(!ui.has_active_overlay_motion());
+        }
     }
     drop(r);
     destroy_offscreen_test_window(hwnd, com);

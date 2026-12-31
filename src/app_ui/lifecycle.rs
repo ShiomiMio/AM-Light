@@ -707,6 +707,7 @@ impl AppUi {
             )),
             update_download_cancel: None,
             update_download_abort: None,
+            update_in_background: false,
             startup_tasks_started: false,
             art_fading_until: None,
             frame_dt: 1.0 / 60.0,
@@ -898,6 +899,7 @@ impl AppUi {
             closing_local_playlist_dialog: None,
             local_playlist_dialog_spring: lyrics::Spring1D::paced(0.0, pace::DIALOG_IN),
             confirm_prompt: None,
+            dialog_popped_up_at: None,
             close_prompt_remember: true,
             last_tray_tooltip_title: String::new(),
             show_output_device_popover: false,
@@ -1525,6 +1527,7 @@ impl AppUi {
             handle.abort();
         }
         self.update_download_tag = None;
+        self.update_in_background = false;
         self.update_download_auto_launch
             .store(false, std::sync::atomic::Ordering::Release);
         if let Some(ref mut m) = self.update_modal {
@@ -1600,7 +1603,7 @@ impl AppUi {
         if !is_skipped {
             let notes_lines = format_release_notes_preview(&info.notes, 6);
             let status_text = if staged.is_some() {
-                Some("已下载就绪，点击「自动更新」立即静默安装".to_string())
+                Some("更新已下载好，可以马上安装。".to_string())
             } else {
                 None
             };
@@ -1615,6 +1618,7 @@ impl AppUi {
                 error_msg: None,
                 status_text,
             });
+            self.dialog_popped_up_at = (!manual).then(Instant::now);
         }
     }
 
@@ -4432,7 +4436,7 @@ impl AppUi {
             rm,
         ) || Self::overlay_spring_is_animating(
             &self.banner_expand_spring,
-            self.banner_text.is_some() && self.banner_hovered && self.banner_can_expand,
+            self.banner_wants_expand(),
             self.banner_text.is_some() || self.closing_banner_toast.is_some(),
             rm,
         )

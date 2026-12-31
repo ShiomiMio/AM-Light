@@ -20521,7 +20521,7 @@ fn polish_batch_local_search_banner_hover_and_comments_proof() {
 
     ui.set_banner(
         "系统托盘图标注册失败：未能连接到 Windows 资源管理器通知区域（Shell_TrayWnd），请确认任务栏正常运行后重试，或点击此处关闭此提示继续使用本地与在线播放功能。".to_string(),
-        true,
+        false,
     );
     for _ in 0..50 {
         ui.step_and_render_ex(&mut renderer, 0.016, false);

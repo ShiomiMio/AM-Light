@@ -4303,14 +4303,15 @@ impl AppUi {
                     };
                     let notes_lines = format_release_notes_preview(&info.notes, 6);
                     let status_text = if staged.is_some() {
-                        Some("已下载就绪，点击「自动更新」立即静默安装".to_string())
+                        Some("更新已下载好，可以马上安装。".to_string())
                     } else {
                         None
                     };
+                    let downloading = self.update_download_tag.as_ref() == Some(&info.tag);
                     self.update_modal = Some(UpdateAvailableModalState {
                         info,
                         notes_lines,
-                        downloading: false,
+                        downloading,
                         download_progress: if staged.is_some() { 1.0 } else { 0.0 },
                         downloaded_bytes: 0,
                         total_bytes: None,
@@ -4324,6 +4325,15 @@ impl AppUi {
                 if self.update_modal.as_ref().is_some_and(|m| m.downloading) {
                     self.cancel_update_download();
                 }
+                if let Some(m) = self.update_modal.take() {
+                    self.closing_update_modal = Some(m);
+                }
+            }
+            UiAction::MinimizeUpdateModal => {
+                // Without its dialog the update must not close the app in the middle of a song.
+                self.update_download_auto_launch
+                    .store(false, std::sync::atomic::Ordering::Release);
+                self.update_in_background = true;
                 if let Some(m) = self.update_modal.take() {
                     self.closing_update_modal = Some(m);
                 }
@@ -4355,7 +4365,7 @@ impl AppUi {
                         m.staged_installer_path = Some(staged_path.clone());
                         m.download_progress = 1.0;
                         m.error_msg = None;
-                        m.status_text = Some("正在准备静默更新并重启...".to_string());
+                        m.status_text = Some("正在安装更新，稍后会重新打开…".to_string());
                     }
                     if self.wake_hwnd != 0 {
                         match updater::launch_installer_silent_now(&staged_path, None, Some(&info))
@@ -7266,6 +7276,9 @@ impl AppUi {
                 self.show_sidebar_footer_popover = false;
                 self.context_menu = None;
                 self.listen_together.modal_open = false;
+                if self.transfer_modal.as_ref().is_some_and(|tm| !tm.running) {
+                    self.closing_transfer_modal = self.transfer_modal.take();
+                }
                 if self.request_settings_window(Some(section)) {
                     return;
                 }

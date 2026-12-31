@@ -1,7 +1,7 @@
 use super::*;
 
 const ROW: f32 = 58.0;
-const DOCK_HEIGHT: f32 = 136.0;
+pub(super) const DOCK_HEIGHT: f32 = 136.0;
 const LIBRARY_ROW: f32 = 44.0;
 /// Position of 资料库 in the bottom bar.
 const LIBRARY_TAB: usize = 3;
