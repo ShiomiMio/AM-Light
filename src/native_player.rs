@@ -1675,6 +1675,18 @@ pub fn is_auto_start(gen: u64) -> bool {
     gen != 0 && AUTO_START_GEN.load(Ordering::Acquire) == gen
 }
 
+/// Generation started by pressing Next. The user wants to hear what comes, not this very song.
+static NEXT_PRESS_GEN: AtomicU64 = AtomicU64::new(0);
+
+pub fn mark_next_press(gen: u64) {
+    NEXT_PRESS_GEN.store(gen, Ordering::Release);
+}
+
+/// Whether the song after it is tried when the start of `gen` fails.
+pub fn passes_over_failure(gen: u64) -> bool {
+    is_auto_start(gen) || (gen != 0 && NEXT_PRESS_GEN.load(Ordering::Acquire) == gen)
+}
+
 /// Set while the UI holds "play next" songs, which come before the rest of the native queue.
 static EXTERNAL_NEXT_PENDING: AtomicBool = AtomicBool::new(false);
 
@@ -1868,6 +1880,12 @@ fn queue_state_locked(g: &PlayerShared) -> Option<QueueState> {
 }
 
 /// Keeps the player busy, as opening a song or a device does, until the sender is dropped.
+/// The current song has just been heard to its end.
+#[cfg(test)]
+pub(crate) fn end_song_for_test() {
+    dispatch_natural_eof(PLAY_SESSION_GEN.load(Ordering::Acquire), &AtomicBool::new(false));
+}
+
 #[cfg(test)]
 pub(crate) fn hold_busy_for_test() -> std::sync::mpsc::Sender<()> {
     let (release, released) = std::sync::mpsc::channel::<()>();
@@ -6242,6 +6260,36 @@ pub fn stop_and_clear() {
     let _ = stop_and_clear_timed(PLAYER_STOP_TIMEOUT);
 }
 
+/// Gives up the queue after another player took over in transition `gen`, which has already
+/// silenced this one. `false` when something was started here since then, which stays.
+pub fn clear_after_handover(gen: u64) -> bool {
+    let (worker, proxy, snap_rev, q_rev) = {
+        let Ok(mut g) = PLAYER
+            .recover_poisoned_timeout(PLAYER_LOCK_TIMEOUT, "native_player::clear_after_handover")
+        else {
+            return false;
+        };
+        let next_gen = gen + 1;
+        if PLAY_SESSION_GEN
+            .compare_exchange(gen, next_gen, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
+            return false;
+        }
+        set_playback_rate(1.0);
+        clear_bili_video_startup_hold();
+        publish_live_audio_clock(next_gen, false, false, false, 0.0, None, 0);
+        clear_player_fields_locked(&mut g)
+    };
+    publish_ui_snapshot(snap_rev, &SmtcState::default());
+    publish_ui_queue(q_rev, false, Vec::new(), 0);
+    notify_player_worker();
+    retire_worker_join_async(worker);
+    retire_worker_join_async(proxy);
+    wake_ui();
+    true
+}
+
 pub fn start_playback_file(
     backend_tag: &str,
     tracks: Option<(Vec<AgentTrackInput>, usize)>,
@@ -6344,6 +6392,8 @@ pub fn start_playback_file_for_gen(
         // At once: the song before is still playing and takes any other new session for the user's.
         if expected_gen.is_some_and(is_auto_start) {
             mark_auto_start(gen);
+        } else if expected_gen.is_some_and(passes_over_failure) {
+            mark_next_press(gen);
         }
         cancel_downloads_older_than_inner(gen);
 
@@ -6619,6 +6669,8 @@ fn start_playback_range_stream_inner(
         // At once: the song before is still playing and takes any other new session for the user's.
         if expected_gen.is_some_and(is_auto_start) {
             mark_auto_start(gen);
+        } else if expected_gen.is_some_and(passes_over_failure) {
+            mark_next_press(gen);
         }
         cancel_downloads_older_than_inner(gen);
         proxy.bind_session_gen(gen);
@@ -7463,6 +7515,9 @@ pub fn control(action: &str, value: Option<f64>) -> Result<SmtcState, String> {
                         || BILI_VIDEO_HOLD_AUDIO.load(Ordering::Acquire))
                 {
                     arm_bili_video_startup_hold_for_gen(next_gen);
+                }
+                if act == "next" {
+                    mark_next_press(next_gen);
                 }
                 let req = build_auto_advance_dispatch_locked(&mut g, tag, next_idx, tr, next_gen);
                 let sr = next_snapshot_rev();
@@ -13383,6 +13438,29 @@ mod tests {
         mark_transition_failed(gen);
         let _ = control("next", None).unwrap();
         assert_eq!(seen.lock().unwrap().last().unwrap().1, "ne:b");
+        // Next is no choice of that very song, so a failure goes on to the one behind it.
+        let gen = current_session_gen();
+        assert!(passes_over_failure(gen) && !is_auto_start(gen));
+        let _ = control("prev", None).unwrap();
+        assert!(!passes_over_failure(current_session_gen()));
+    }
+
+    #[test]
+    fn a_late_handover_does_not_clear_the_song_started_since() {
+        let _guard = PlaybackTestGuard;
+        let _seen = record_dispatches();
+        seed_live_queue(&["ne:old"], 0);
+        let handed_over = begin_track_transition_gen();
+        let list = [mk_play_test_track("ne:new")];
+        let (_, live) = begin_track_transition_with_queue("netease", &list, 0);
+        assert!(!clear_after_handover(handed_over));
+        assert_eq!(live, Some(0));
+        assert!(is_active());
+        assert_eq!(get_queue_tracks()[0].id, "ne:new");
+
+        assert!(clear_after_handover(begin_track_transition_gen()));
+        assert!(!is_active());
+        assert!(get_queue_tracks().is_empty());
     }
 
     #[test]

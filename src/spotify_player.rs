@@ -4570,6 +4570,46 @@ fn index_after_song_end(repeat: RepeatMode, queue_len: usize, index: usize) -> O
     }
 }
 
+/// Next led to a song that cannot be played: the one behind it, unless something else was started
+/// or paused meanwhile. `load_seq` is the load before the failed one.
+fn step_over_failed_next(
+    g: &mut SpotifyRuntime,
+    failed_index: usize,
+    load_seq: u64,
+    repeat: RepeatMode,
+) -> Option<AgentTrackInput> {
+    let own_seq = load_seq.wrapping_add(1).max(1);
+    if (g.load_seq != own_seq && g.load_seq != load_seq)
+        || g.paused_load_seq == own_seq
+        || g.queue_index != failed_index
+    {
+        return None;
+    }
+    let i = index_after_song_end(repeat, g.queue.len(), failed_index)
+        .filter(|&i| repeat != RepeatMode::One && i != failed_index)?;
+    g.queue_index = i;
+    Some(g.queue[i].clone())
+}
+
+fn pass_over_after_next(failed_index: usize, load_seq: u64, cred: Option<String>) {
+    if license_cooldown_remaining(Instant::now()).is_some() {
+        return;
+    }
+    let (track, load_seq) = {
+        let Ok(mut g) =
+            RUNTIME.lock_timeout(RUNTIME_LOCK_TIMEOUT, "spotify_player::pass_over_after_next")
+        else {
+            return;
+        };
+        let Some(track) = step_over_failed_next(&mut g, failed_index, load_seq, get_repeat_mode())
+        else {
+            return;
+        };
+        (track, g.load_seq)
+    };
+    tokio::spawn(play_next_after_end(track, cred, load_seq));
+}
+
 /// Songs that may fail in a row before playback stops; a dead network fails every song.
 const MAX_FAILED_AUTO_ADVANCES: u32 = 3;
 
@@ -5677,15 +5717,20 @@ pub async fn control(
                     ManualSkip::Restart => Some(None),
                     ManualSkip::To(i) => {
                         g.queue_index = i;
-                        Some(Some(g.queue[i].clone()))
+                        Some(Some((g.queue[i].clone(), i, g.load_seq)))
                     }
                 }
             };
             match next_track {
                 None => Ok(get_playback_state()),
                 Some(None) => Box::pin(control("seek", Some(0.0), bearer_token)).await,
-                Some(Some(track)) => {
-                    load_and_play_single_track(track, 0.0, true, cred_opt.as_deref()).await
+                Some(Some((track, index, load_seq))) => {
+                    let started =
+                        load_and_play_single_track(track, 0.0, true, cred_opt.as_deref()).await;
+                    if started.is_err() && act == "next" {
+                        pass_over_after_next(index, load_seq, cred_opt);
+                    }
+                    started
                 }
             }
         }
@@ -7566,6 +7611,30 @@ https://audio-ak-spotify-com.akamaized.net/audio/0123456789abcdef?token=sig1
         g.settle_load(4);
         assert_eq!(g.settled_load_seq, 4);
         assert!(g.idle_since.is_some());
+    }
+
+    #[test]
+    fn next_steps_over_a_song_that_failed_to_load() {
+        let track = |id: &str| AgentTrackInput { id: id.to_string(), ..Default::default() };
+        // Load 6 was for the song at 1 and failed.
+        let after_failure = || SpotifyRuntime {
+            queue: vec![track("sp:a"), track("sp:b"), track("sp:c")],
+            queue_index: 1,
+            load_seq: 6,
+            settled_load_seq: 6,
+            ..Default::default()
+        };
+        let step = |g: &mut SpotifyRuntime, repeat| {
+            step_over_failed_next(g, 1, 5, repeat).map(|t| t.id)
+        };
+        let mut g = after_failure();
+        assert_eq!(step(&mut g, RepeatMode::Off).as_deref(), Some("sp:c"));
+        assert_eq!(g.queue_index, 2);
+        assert_eq!(step(&mut after_failure(), RepeatMode::One), None);
+        let mut newer = SpotifyRuntime { load_seq: 7, ..after_failure() };
+        assert_eq!(step(&mut newer, RepeatMode::Off), None, "something else was started");
+        let mut paused = SpotifyRuntime { paused_load_seq: 6, ..after_failure() };
+        assert_eq!(step(&mut paused, RepeatMode::Off), None);
     }
 
     #[test]
