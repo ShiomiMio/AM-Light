@@ -1441,6 +1441,8 @@ impl AppUi {
     /// Loads what is missing. Pages that have content are left alone.
     pub(in crate::app_ui) fn on_back_online(&mut self) {
         self.failed_art.clear();
+        // Bilibili turns away some requests without them.
+        bilibili_api::retry_device_ids();
         let backend = self.settings.playback_backend;
         match backend {
             PlaybackBackend::NetEase if !self.settings.netease_cookie.is_empty() => {
