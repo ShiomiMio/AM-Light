@@ -1,0 +1,72 @@
+===== bili_overhaul
+    Finished `test` profile [unoptimized] target(s) in 0.32s
+     Running tests\regression.rs (target\debug\build\am-light/5f9eb0d0a0c7478d\out\regression-5f9eb0d0a0c7478d.exe)
+
+running 2 tests
+test bili_overhaul_suite::bili_overhaul_labels_exclude_forbidden_and_settings_compat ... ok
+test bili_overhaul_suite::bili_overhaul_state_transitions_and_direct2d_1280x820_proofs ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 112 filtered out; finished in 6.26s
+
+===== settings_compat
+    Finished `test` profile [unoptimized] target(s) in 0.25s
+     Running tests\regression.rs (target\debug\build\am-light/5f9eb0d0a0c7478d\out\regression-5f9eb0d0a0c7478d.exe)
+
+running 3 tests
+test bili_overhaul_suite::bili_overhaul_labels_exclude_forbidden_and_settings_compat ... ok
+test settings_compat::public_reexport_surface_contract_compiles ... ok
+test settings_compat::settings_v2_legacy_minimal_json_deserializes_with_safe_defaults ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 111 filtered out; finished in 0.29s
+
+===== ui_state_and_settings
+    Finished `test` profile [unoptimized] target(s) in 0.27s
+     Running tests\regression.rs (target\debug\build\am-light/5f9eb0d0a0c7478d\out\regression-5f9eb0d0a0c7478d.exe)
+
+running 27 tests
+test ui_state_and_settings::test_am_merged_search_and_transfer_modal_visual_render_png ... ok
+test ui_state_and_settings::test_apple_design_skill_wcag_contrast_and_copy_restraint ... ok
+test ui_state_and_settings::test_audit_part2_adaptive_perf_policy_and_gpu_controls ... ok
+test ui_state_and_settings::test_audit_part3_hardening_cleanup_throttle_height_snap_and_dirty_rects ... ok
+test ui_state_and_settings::test_bug3_cover_artwork_accuracy_smtc_renderer_and_app_ui ... ok
+test ui_state_and_settings::test_edge_cases_empty_inputs_silence_fps_caps_and_hidden_spatial ... ok
+test ui_state_and_settings::test_frameless_corner_radius_reactor_matrix_soundstage_and_loading ... ok
+test ui_state_and_settings::test_hard_gate_1_real_main_loop_policy_wiring_long_run ... ok
+test ui_state_and_settings::test_hard_gate_2_zero_d2d_end_draw_errors_and_seek_scroll_unlock ... ok
+test ui_state_and_settings::test_hard_gate_4_zero_disk_pollution_and_visual_png_export ... ok
+test ui_state_and_settings::test_multiplatform_overhaul_routes_history_settings_and_lyrics_hooks ... ok
+test ui_state_and_settings::test_narrow_window_floating_sidebar_state ... ok
+test ui_state_and_settings::test_per_page_fps_settings_adaptive_60_72_unfocused_lyrics_and_subpixel_smooth ... ok
+test ui_state_and_settings::test_performance_investigation_optimizations ... ok
+test ui_state_and_settings::test_phase2_perf_gpu_strip_vram_true_lru_caches_and_lyrics_o1 ... ok
+test ui_state_and_settings::test_phase2_perf_motion_cancel_lru_cadence_and_logger ... ok
+test ui_state_and_settings::test_phase2_perf_ui_revisions_zero_clone_idle_cadence_and_search ... ok
+test ui_state_and_settings::test_playlist_cache_diff_and_topbar_hit_clipping ... ok
+test ui_state_and_settings::test_sidebar_spring_animations_and_fast_rhythm_sampler_perf ... ok
+test ui_state_and_settings::test_transfer_modal_bottom_buttons_always_show_sync_without_overlap ... ok
+test ui_state_and_settings::test_v0213_auto_updater_release_staging_modals_whats_new_and_settings_merge ... ok
+test ui_state_and_settings::test_v024_playlist_race_cover_flow_launch_and_toggles ... ok
+test ui_state_and_settings::test_v028_context_menus_playlist_transfer_matcher_and_immersive_lyrics ... ok
+test ui_state_and_settings::test_v028_motion_viewport_detail_cover_backend_switch_and_track_desync ... ok
+test ui_state_and_settings::test_v040_release_metadata_tray_tooltip_and_app_defaults ... ok
+test ui_state_and_settings::test_virtual_playlist_sidebar_detail_context_menu_and_cleanup ... ok
+test ui_state_and_settings::test_volume_persistence_across_startup_and_backend_switches ... ok
+
+test result: ok. 27 passed; 0 failed; 0 ignored; 0 measured; 87 filtered out; finished in 33.62s
+
+===== repo_hygiene
+    Finished `test` profile [unoptimized] target(s) in 0.25s
+     Running tests\regression.rs (target\debug\build\am-light/5f9eb0d0a0c7478d\out\regression-5f9eb0d0a0c7478d.exe)
+
+running 8 tests
+test repo_hygiene_gates::recursive_app_paths_centralization_gate ... ok
+test repo_hygiene_gates::recursive_app_ui_settings_spatial_page_and_atmos_gate ... ok
+test repo_hygiene_gates::recursive_d2d_renderer_typography_and_dirty_clip_gates ... ok
+test repo_hygiene_gates::recursive_dynamic_accent_token_gate ... ok
+test repo_hygiene_gates::recursive_http_client_centralization_and_cdn_isolation_gate ... ok
+test repo_hygiene_gates::recursive_lib_com_security_init_order_and_visualizer_isolation ... ok
+test repo_hygiene_gates::recursive_library_artists_requests_always_include_catalog ... ok
+test repo_hygiene_gates::recursive_src_forbidden_copy_gate ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 106 filtered out; finished in 0.67s
+
