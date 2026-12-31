@@ -6130,7 +6130,7 @@ impl AppUi {
         } else {
             // Like in Apple Music, the album follows the artist. A Bilibili "album" is only the
             // name of the video again, and `GoToAlbumByName` looks in the source on screen.
-            if playing_be != PlaybackBackend::Bilibili {
+            if playing_be != PlaybackBackend::Bilibili && self.smtc.album.trim() != "未知专辑" {
                 album = self.smtc.album.trim().to_string();
             }
             if album.is_empty() {
@@ -6156,11 +6156,17 @@ impl AppUi {
         self.mini_marquee_text_w = r.measure_single_line_text_width(&title_str, 13.8, 600);
         self.mini_marquee_box_w = title_rect.w;
         let marquee_elapsed = self.mini_marquee_start.elapsed().as_secs_f32();
+        // A file without tags has words of ours for a name.
+        let artist_text = if artist == "未知艺人" {
+            i18n::translate_ui_text(&artist)
+        } else {
+            artist.as_str().into()
+        };
         // The artist's and the album's names work as links, like in Apple Music.
         let artist_w = if idle || artist.is_empty() {
             0.0
         } else {
-            r.measure_single_line_text_width(&artist, 12.0, 400).min(sub_rect.w)
+            r.measure_single_line_text_width(&artist_text, 12.0, 400).min(sub_rect.w)
         };
         let dash_w = r.measure_single_line_text_width("—", 12.0, 400);
         let album_x = sub_rect.x + artist_w + dash_w + 8.0;
@@ -6200,7 +6206,7 @@ impl AppUi {
         if album_w > 0.0 {
             let dash_x = sub_rect.x + artist_w + 4.0;
             for (text, x, w, t) in [
-                (artist.as_str(), sub_rect.x, artist_w, artist_t),
+                (&*artist_text, sub_rect.x, artist_w, artist_t),
                 ("—", dash_x, dash_w, 0.0),
                 (album.as_str(), album_x, album_w, album_t),
             ] {
@@ -6217,7 +6223,7 @@ impl AppUi {
             }
         } else {
             r.draw_text(
-                if album.is_empty() { sub_str } else { &artist },
+                if album.is_empty() { sub_str } else { &artist_text },
                 RectF::new(sub_rect.x + dx, sub_rect.y, sub_rect.w, sub_rect.h),
                 12.0,
                 400,

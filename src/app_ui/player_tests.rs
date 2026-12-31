@@ -272,9 +272,11 @@ fn a_right_click_on_the_song_opens_its_menu_and_the_artist_is_a_link() {
     st.settle(&mut ui);
     st.keep("bar_artist_hover");
     let link = |ui: &AppUi| hit(ui, |a| matches!(a, UiAction::GoToAlbumByName { .. }));
-    ui.smtc.album.clear();
-    st.settle(&mut ui);
-    assert!(link(&ui).is_none());
+    for none in ["", "未知专辑"] {
+        ui.smtc.album = none.to_string();
+        st.settle(&mut ui);
+        assert!(link(&ui).is_none(), "{none:?}");
+    }
     ui.smtc.album = "Late Night Study".to_string();
     st.settle(&mut ui);
     let album = link(&ui).expect("album");
@@ -430,6 +432,15 @@ fn queue_rows_answer_esc_the_right_button_and_the_keyboard() {
     st.settle(&mut ui);
     assert!(!ids(&ui).contains(&list[1]));
     assert_eq!(ui.focused_queue_row(), Some(2), "and goes on to the next one");
+
+    // Also above a library page with songs selected: those stay.
+    let left = ids(&ui).len();
+    ui.route = PageRoute::LocalMusic;
+    ui.local_songs = vec![track(1)];
+    ui.local_batch.active = true;
+    ui.local_batch.selected_ids.insert(track(1).id);
+    assert!(ui.on_key_press(KeyPress { vk: DELETE, ..Default::default() }, || None).used);
+    assert_eq!((ui.local_songs.len(), ids(&ui).len()), (1, left - 1));
     st.done();
 }
 
