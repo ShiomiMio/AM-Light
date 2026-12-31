@@ -15,7 +15,7 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AllowSetForegroundWindow, FindWindowExW, GetPropW, GetWindowThreadProcessId, PostMessageW,
-    SendMessageTimeoutW, SetPropW, SMTO_ABORTIFHUNG, WM_COPYDATA,
+    SendMessageTimeoutW, SetPropW, SMTO_NORMAL, WM_COPYDATA,
 };
 
 use crate::app_ui::WM_APP_TRAY_RESTORE_WINDOW;
@@ -132,6 +132,7 @@ pub(super) fn is_only_one(files: &[PathBuf]) -> bool {
 
 unsafe fn hand_over(hwnd: HWND, pid: u32, files: &[PathBuf]) {
     let _ = AllowSetForegroundWindow(pid);
+    let _ = PostMessageW(Some(hwnd), WM_APP_TRAY_RESTORE_WINDOW, WPARAM(0), LPARAM(0));
     if !files.is_empty() {
         let text = join_files(files);
         let data = COPYDATASTRUCT {
@@ -140,9 +141,10 @@ unsafe fn hand_over(hwnd: HWND, pid: u32, files: &[PathBuf]) {
             lpData: text.as_ptr() as *mut _,
         };
         let data = LPARAM(&data as *const COPYDATASTRUCT as isize);
-        SendMessageTimeoutW(hwnd, WM_COPYDATA, WPARAM(0), data, SMTO_ABORTIFHUNG, 3000, None);
+        // Answered only once the other instance has finished starting. Opening several files at once
+        // starts one process for each of them.
+        SendMessageTimeoutW(hwnd, WM_COPYDATA, WPARAM(0), data, SMTO_NORMAL, 20_000, None);
     }
-    let _ = PostMessageW(Some(hwnd), WM_APP_TRAY_RESTORE_WINDOW, WPARAM(0), LPARAM(0));
 }
 
 fn join_files(files: &[PathBuf]) -> Vec<u16> {

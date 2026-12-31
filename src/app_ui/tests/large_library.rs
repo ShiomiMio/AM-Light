@@ -100,6 +100,9 @@ fn songs_on_screen_get_their_covers_looked_up_before_those_scrolled_away() {
     ui.minimal_mode = true;
     assert_eq!(ui.next_idle_wake_ms(), None, "the page that looks them up is not drawn");
     ui.minimal_mode = false;
+    ui.active_drag = Some(ActiveDrag::FieldTextSelect);
+    assert_eq!(ui.next_idle_wake_ms(), None, "no lookup starts now, so frames would be drawn for nothing");
+    ui.active_drag = None;
     // However many songs go by, new ones are still looked up.
     (200..9000).for_each(|i| ask(&mut ui, i));
     assert_eq!(ui.next_viewport_cover_lookups().last().map(|t| t.id.as_str()), Some("local:8999"));

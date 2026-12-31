@@ -49,6 +49,8 @@ impl AppUi {
         let anim_dt = (dt * clamp_animation_speed(self.settings.animation_speed)).min(0.16);
         self.frame_dt = dt;
         self.art_ranks.next_frame();
+        // Before the ways out below: `next_idle_wake_ms` counts on every frame doing this.
+        self.maybe_flush_viewport_local_covers();
         self.visited_hover_keys.clear();
         self.has_settling_hover = false;
         self.has_settling_toggle = false;
@@ -2995,7 +2997,6 @@ impl AppUi {
         self.draw_key_focus(r);
         self.draw_tooltip(r, win_rect);
         self.maybe_dispatch_hover_detail_prefetch();
-        self.maybe_flush_viewport_local_covers();
 
         if live_fit {
             self.finish_live_frame(r);

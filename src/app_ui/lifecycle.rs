@@ -2226,12 +2226,13 @@ impl AppUi {
                 let left = self.banner_duration_ms.max(1500) as u128;
                 left.saturating_sub(shown_at.elapsed().as_millis()) as u32 + 1
             });
-        // Only a frame of the page starts the next lookups.
+        // Frames start the next lookups; nothing waits for them while the page is out of sight.
         let covers_wait = (!self.local_viewport_cover_pending.is_empty()
             && !self.local_viewport_cover_inflight
             && !self.is_window_minimized
             && !self.page_is_covered()
-            && !self.bili_video_stage.open)
+            && !self.bili_video_stage.open
+            && !self.has_active_scroll_or_drag())
             .then_some(fetch::VIEWPORT_COVER_PAUSE.as_millis() as u32);
         [self.marquee_next_wake_ms(), self.tooltip.wake_ms(), banner_ends, covers_wait]
             .into_iter()
@@ -3055,6 +3056,7 @@ impl AppUi {
     /// Drops what the interface keeps on the graphics device, before the renderer moves to another.
     pub fn release_device_resources(&mut self, r: &mut D2DRenderer) {
         self.lyrics_view.release_gpu_caches(r);
+        self.lyrics_canvas_host.release_gpu_resources();
         self.viz_state.release_all_resources();
         self.viz_state.set_custom_viz_cover_srv(None);
         self.attach_dxgi_device_manager(None, None);

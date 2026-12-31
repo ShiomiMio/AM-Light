@@ -744,15 +744,23 @@ impl AppUi {
                             self.home_sections.clear();
                             self.home_shelves.clear();
                             self.home_songs.clear();
-                            self.detail_data = None;
                             self.lib_cards.clear();
                             self.recent_history_bundle = PlayHistoryBundle::default();
                             self.clear_page_mem_cache();
                             self.home_shelves_rev = self.home_shelves_rev.wrapping_add(1);
                             self.home_fallback_rev = self.home_fallback_rev.wrapping_add(1);
-                            self.detail_data_rev = self.detail_data_rev.wrapping_add(1);
                             self.lib_cards_rev = self.lib_cards_rev.wrapping_add(1);
                             self.recent_history_rev = self.recent_history_rev.wrapping_add(1);
+                            let detail_open =
+                                matches!(self.route, PageRoute::ContainerDetail { .. });
+                            if uin_changed || !detail_open {
+                                self.detail_data = None;
+                                self.detail_data_rev = self.detail_data_rev.wrapping_add(1);
+                            }
+                            if detail_open {
+                                // Nothing else would load the page on screen again.
+                                self.execute_action(UiAction::RefreshCurrentView);
+                            }
                             self.fetch_sidebar_playlists();
                             self.fetch_home_charts();
                             self.fetch_radio_mixes();
