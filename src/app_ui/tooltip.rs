@@ -359,6 +359,7 @@ impl AppUi {
             UiAction::ExitMinimalModeAndOpenLyrics => ("打开歌词", ""),
             UiAction::ToggleQueuePopover => ("待播清单", ""),
             UiAction::RemoveQueueIndex(_) => ("从待播清单中移除", ""),
+            UiAction::OpenOutputDeviceMenu => ("输出设备", ""),
             UiAction::ToggleMorePopover
             | UiAction::OpenTrackContextMenu { .. }
             | UiAction::OpenDetailContextMenu { .. }

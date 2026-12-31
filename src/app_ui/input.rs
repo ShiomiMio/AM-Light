@@ -2499,6 +2499,9 @@ impl AppUi {
         if self.recording_global_hotkey.is_some() {
             return false;
         }
+        if alt && self.on_queue_key(vk, ctrl, alt, shift) {
+            return true;
+        }
         match (vk, ctrl, alt, shift) {
             (UP | DOWN, false, true, false) => return self.move_focused_sidebar_row(vk == UP),
             (BROWSER_BACK, ..) | (OEM_LBRACKET, true, false, false) => {
@@ -2956,6 +2959,14 @@ impl AppUi {
                 }
                 UiAction::OpenDetailContextMenu { .. } => {
                     Some(UiAction::OpenDetailContextMenu { anchor })
+                }
+                // Volume and output device belong together.
+                UiAction::ToggleBiliMute
+                | UiAction::ScrubPopoverVolume(_)
+                | UiAction::ScrubVerticalVolume(_)
+                    if self.bar_volume_visible =>
+                {
+                    Some(UiAction::OpenOutputDeviceMenu)
                 }
                 UiAction::OpenPlaylistCardContextMenu { card, .. } => {
                     Some(UiAction::OpenPlaylistCardContextMenu {
@@ -3520,7 +3531,7 @@ impl AppUi {
     /// 5. Sidebar edit mode / Minimal Mode subpage back / Cover Flow / Settings docked overview
     /// 6. The keyboard focus ring
     pub fn handle_escape_key(&mut self) -> bool {
-        if self.cancel_sidebar_row_drag() {
+        if self.cancel_sidebar_row_drag() || self.cancel_queue_row_drag() {
             return true;
         }
         if self.route == PageRoute::Settings && self.settings_nav.lyrics_font_language_picker_open {

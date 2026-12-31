@@ -1974,6 +1974,7 @@ pub(in crate::app_ui) fn ui_action_label(act: &UiAction) -> &'static str {
         UiAction::RemoveQueueIndex(_) => "RemoveQueueIndex",
         UiAction::EditText(_) => "EditText",
         UiAction::ClearUpcomingQueue => "ClearUpcomingQueue",
+        UiAction::RestoreClearedQueue => "RestoreClearedQueue",
         UiAction::RefreshCurrentView => "RefreshCurrentView",
         UiAction::RefreshPlaylistsManual => "RefreshPlaylistsManual",
         UiAction::ClearSourcePlaylistCacheAndRefresh => "ClearSourcePlaylistCacheAndRefresh",
@@ -2057,6 +2058,7 @@ pub(in crate::app_ui) fn ui_action_label(act: &UiAction) -> &'static str {
         UiAction::SelectOutputDevice(_) | UiAction::SelectFollowSystemDefaultOutput => {
             "SelectOutputDevice"
         }
+        UiAction::OpenOutputDeviceMenu => "OpenOutputDeviceMenu",
         UiAction::ToggleOutputDevicePopover | UiAction::CloseOutputDevicePopover => {
             "OutputDevicePopover"
         }

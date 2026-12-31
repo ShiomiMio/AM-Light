@@ -666,6 +666,8 @@ impl Theme {
     /// through while optical icon/text shadows preserve crisp legibility over bright album art!
     pub const GLASS_REGULAR_FILL: Color = Color::rgba(16, 18, 24, 0.20);
     pub const LIGHT_GLASS_BAR_FILL: Color = Color::rgba(255, 255, 255, 0.34);
+    /// Apple puts black at 35 % under clear glass that has bright artwork behind it.
+    pub const DARK_GLASS_BAR_FILL: Color = Color::rgba(8, 9, 12, 0.35);
     pub const GLASS_OPAQUE_FALLBACK: Color = Color::rgb(34, 34, 40);
     /// Specular 1px top/bottom vertical glass highlight rim
     pub const GLASS_RIM_LIGHT: Color = Color::rgba(255, 255, 255, 0.44);
@@ -1274,7 +1276,7 @@ impl Theme {
         if Self::is_light() {
             Self::LIGHT_GLASS_BAR_FILL
         } else {
-            Self::GLASS_REGULAR_FILL
+            Self::DARK_GLASS_BAR_FILL
         }
     }
 

@@ -211,6 +211,10 @@ fn queue_rows_can_be_removed_moved_and_cleared() {
     assert_eq!(all(&ui), "ab");
     assert_eq!(ui.hybrid_queue_index, 1);
     assert_eq!(ui.play_start_seq, seq, "the current song must not be restarted");
+    ui.execute_action(UiAction::RestoreClearedQueue);
+    assert_eq!(all(&ui), "abqpd", "Undo brings the songs back in their order");
+    ui.execute_action(UiAction::RestoreClearedQueue);
+    assert_eq!(all(&ui), "abqpd", "and only once");
 }
 
 #[test]

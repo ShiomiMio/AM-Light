@@ -2,7 +2,6 @@
 //! ring marks the focused one. The ring only shows while the keyboard is used; a click hides it.
 use super::*;
 
-const VK_BACK: u16 = 0x08;
 const VK_TAB: u16 = 0x09;
 const VK_RETURN: u16 = 0x0D;
 const VK_SPACE: u16 = 0x20;
@@ -14,7 +13,6 @@ const VK_LEFT: u16 = 0x25;
 const VK_UP: u16 = 0x26;
 const VK_RIGHT: u16 = 0x27;
 const VK_DOWN: u16 = 0x28;
-const VK_DELETE: u16 = 0x2E;
 const VK_APPS: u16 = 0x5D;
 const VK_F10: u16 = 0x79;
 
@@ -1100,21 +1098,6 @@ impl AppUi {
         }
     }
 
-    /// Takes the song with the ring out of the queue. The ring goes on to the one that follows.
-    fn remove_focused_queue_row(&mut self) -> bool {
-        let key = self.key_focus.key;
-        let from = self.focus_scope().from;
-        let index = self.hit_regions.iter().skip(from).find_map(|h| match h.action {
-            UiAction::JumpQueueIndex(i) if action_key(&h.action) == key => Some(i),
-            _ => None,
-        });
-        let Some(i) = index.filter(|_| self.key_focus.visible) else {
-            return false;
-        };
-        self.execute_action(UiAction::RemoveQueueIndex(i));
-        true
-    }
-
     /// Opens the menu of the focused song or card, as a right click on it would.
     fn open_focused_menu(&mut self) -> bool {
         if !self.key_focus.visible || self.key_focus.key == 0 {
@@ -1141,6 +1124,9 @@ impl AppUi {
             // They act when their character arrives, in `activate_key_focus`.
             self.key_focus.held = is_repeat;
             return false;
+        }
+        if self.on_queue_key(vk, ctrl, alt, shift) {
+            return true;
         }
         if ctrl
             || alt
@@ -1177,7 +1163,6 @@ impl AppUi {
             VK_HOME => FocusMove::First,
             VK_END => FocusMove::Last,
             VK_PRIOR | VK_NEXT => return self.scroll_by_key(vk),
-            VK_DELETE | VK_BACK => return self.remove_focused_queue_row(),
             _ => return false,
         };
         if self.key_focus.visible
@@ -1256,6 +1241,22 @@ impl AppUi {
     fn settings_own_the_keyboard(&self) -> bool {
         self.settings_window_view
             || (self.show_settings_overlay && !self.settings_overlay_has_child_modal())
+    }
+
+    /// Row of the queue popover that has the keyboard focus.
+    pub(in crate::app_ui) fn focused_queue_row(&self) -> Option<usize> {
+        if !self.show_queue_popover || !self.key_focus.visible || self.key_focus.key == 0 {
+            return None;
+        }
+        self.hit_regions.iter().find_map(|h| match h.action {
+            UiAction::JumpQueueIndex(i) if action_key(&h.action) == self.key_focus.key => Some(i),
+            _ => None,
+        })
+    }
+
+    /// Keeps the focus on a song that is now in row `row`.
+    pub(in crate::app_ui) fn focus_queue_row(&mut self, row: usize) {
+        self.key_focus.key = action_key(&UiAction::JumpQueueIndex(row));
     }
 
     pub(in crate::app_ui) fn focused_action(&self) -> Option<&UiAction> {

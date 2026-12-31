@@ -861,6 +861,7 @@ impl AppUi {
                         self.settings.reduce_motion,
                     );
                     self.queue_fx = QueueFx::default();
+                    self.cleared_queue = None;
                 }
             }
             UiAction::ToggleMorePopover => {
@@ -951,6 +952,7 @@ impl AppUi {
                 self.remove_queue_row(idx);
             }
             UiAction::ClearUpcomingQueue => self.clear_upcoming_queue(),
+            UiAction::RestoreClearedQueue => self.restore_cleared_queue(),
             UiAction::RefreshCurrentView => {
                 self.failed_art.clear();
                 let cur = self.route.clone();
@@ -3170,6 +3172,7 @@ impl AppUi {
                 self.settings.follow_system_default_output = false;
                 self.settings.preferred_output_device_id = dev_id.clone();
                 self.show_output_device_popover = false;
+                self.close_output_device_menu();
                 audio_viz::set_preferred_output_device_id(Some(dev_id.clone()));
                 native_player::notify_output_device_changed();
                 if self.wake_hwnd == 0 {
@@ -3233,10 +3236,28 @@ impl AppUi {
             UiAction::CloseOutputDevicePopover => {
                 self.show_output_device_popover = false;
             }
+            UiAction::OpenOutputDeviceMenu => {
+                self.show_volume_popover = false;
+                self.show_queue_popover = false;
+                self.show_more_popover = false;
+                self.show_sidebar_footer_popover = false;
+                self.context_menu = Some(ContextMenuState::new(
+                    self.output_device_menu_anchor(),
+                    ContextMenuTarget::OutputDevices,
+                    false,
+                ));
+                self.context_submenu_open_spring.snap(0.0);
+                Self::trigger_open_spring(
+                    &mut self.context_menu_open_spring,
+                    self.settings.reduce_motion,
+                );
+                self.refresh_output_devices_if_stale();
+            }
             UiAction::SelectFollowSystemDefaultOutput => {
                 self.settings.follow_system_default_output = true;
                 self.settings.preferred_output_device_id.clear();
                 self.show_output_device_popover = false;
+                self.close_output_device_menu();
                 audio_viz::set_preferred_output_device_id(None);
                 native_player::notify_output_device_changed();
                 if self.wake_hwnd == 0 {

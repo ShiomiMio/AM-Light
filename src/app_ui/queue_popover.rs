@@ -134,6 +134,17 @@ impl AppUi {
         (self.queue_row_top(current) - EDGE_FADE).clamp(0.0, self.queue_scroll_end())
     }
 
+    /// Scrolls no further than needed to show row `row` whole.
+    pub(in crate::app_ui) fn reveal_queue_row(&mut self, row: usize) {
+        let top = self.queue_row_top(row) - EDGE_FADE;
+        let bottom = top + ROW_H + 2.0 * EDGE_FADE - self.queue_list_h();
+        let to = self.queue_scroll_target_y.clamp(bottom.min(top), top);
+        self.queue_scroll_target_y = to.clamp(0.0, self.queue_scroll_end());
+        if self.settings.reduce_motion {
+            self.queue_scroll_y = self.queue_scroll_target_y;
+        }
+    }
+
     /// Call after row `row` left the list.
     pub(in crate::app_ui) fn queue_row_was_removed(&mut self, row: usize) {
         let len = self.cached_queue_tracks.len();
@@ -243,29 +254,42 @@ impl AppUi {
         }
     }
 
+    /// The accent colour as text. On dark clear glass a cover of the same colour may lie behind it.
+    fn queue_accent_ink(&self) -> Color {
+        let lift = if self.glass_off() || Theme::is_light() { 0.0 } else { 0.3 };
+        Theme::accent().lerp(Color::rgb(255, 255, 255), lift)
+    }
+
     fn draw_queue_header(&mut self, r: &mut D2DRenderer, pop: RectF, q: &[AgentTrackInput]) {
         let mut right = pop.right() - 16.0;
-        if self.base_queue_editable() && q.len() > self.cached_queue_upcoming_at {
+        // "Clear" acts at once and can be taken back right where it was.
+        let undo = self.can_restore_queue(q);
+        let (label, action) = if undo {
+            ("撤销", UiAction::RestoreClearedQueue)
+        } else {
+            ("清除", UiAction::ClearUpcomingQueue)
+        };
+        if undo || (self.base_queue_editable() && q.len() > self.cached_queue_upcoming_at) {
             let w = r
-                .measure_single_line_text_width(&i18n::translate_ui_text("清除"), 12.6, 500)
+                .measure_single_line_text_width(&i18n::translate_ui_text(label), 12.6, 500)
                 .ceil()
                 .max(24.0);
             let btn = RectF::new(right - w - 8.0, pop.y + 10.0, w + 16.0, 30.0);
             let hov = btn.contains(self.mouse_pos.0, self.mouse_pos.1);
             let hov_t = self.eval_hover_alpha(fnv1a_hover_key("queue_pop", "clear"), hov);
             r.draw_text(
-                "清除",
+                label,
                 RectF::new(right - w - 1.0, btn.y, w + 2.0, btn.h),
                 12.6,
                 500,
-                Theme::accent().with_alpha(1.0 - 0.3 * hov_t),
+                self.queue_accent_ink().with_alpha(1.0 - 0.3 * hov_t),
                 TextAlign::Right,
                 true,
                 false,
             );
             self.hit_regions.push(HitRegion {
                 rect: btn,
-                action: UiAction::ClearUpcomingQueue,
+                action,
             });
             right = btn.x - 4.0;
         }
@@ -430,7 +454,10 @@ impl AppUi {
         let minutes = (secs / 60.0).round() as u64;
         // Some sources report no lengths; a sum that leaves songs out would mislead.
         let known = upcoming.len() > 1 && upcoming.iter().all(|t| t.duration_sec > 0.5);
-        let text = if known && minutes > 0 {
+        let text = if known && minutes >= 60 {
+            let (h, m) = (minutes / 60, minutes % 60);
+            format!("接下来 {} 首 · {h} 小时 {m} 分钟", upcoming.len())
+        } else if known && minutes > 0 {
             format!("接下来 {} 首 · {} 分钟", upcoming.len(), minutes)
         } else {
             format!("接下来 {} 首", upcoming.len())
@@ -440,7 +467,7 @@ impl AppUi {
             RectF::new(pop.x + 18.0, y + 6.0, pop.w - 36.0, NEXT_LABEL_H - 8.0),
             12.0,
             600,
-            Theme::text_secondary(),
+            self.bar_secondary_ink(),
             TextAlign::Left,
             true,
             false,
@@ -471,6 +498,7 @@ impl AppUi {
         let hit = RectF::new(row.x, y0, row.w, (row.bottom().min(list.bottom()) - y0).max(0.0));
         let hovered =
             !dragging && hit.h > 1.0 && hit.contains(self.mouse_pos.0, self.mouse_pos.1);
+        let has_menu = self.context_menu.as_ref().is_some_and(|m| m.queue_row == Some(idx));
         let lift = if self.queue_fx.top_row == Some(idx) { self.queue_fx.lift } else { 0.0 };
         if lift > 0.0 {
             // Opaque: it covers the rows it passes over.
@@ -485,7 +513,7 @@ impl AppUi {
             r.stroke_rounded_rect_inset(row, 10.0, Theme::ink(0.08 * lift), 1.0);
         } else if is_cur {
             r.fill_rounded_rect(row, 10.0, Theme::row_active());
-        } else if hovered {
+        } else if hovered || has_menu {
             r.fill_rounded_rect(row, 10.0, Theme::row_hover());
         }
 
@@ -525,7 +553,7 @@ impl AppUi {
             RectF::new(text_x, row.y + 6.0, text_w, 19.0),
             13.2,
             if is_cur { 600 } else { 500 },
-            if is_cur { Theme::accent() } else { ink(Theme::text_primary()) },
+            if is_cur { self.queue_accent_ink() } else { ink(Theme::text_primary()) },
             TextAlign::Left,
             true,
             false,
@@ -535,7 +563,7 @@ impl AppUi {
             RectF::new(text_x, row.y + 25.0, text_w, 16.0),
             11.6,
             400,
-            ink(Theme::text_secondary()),
+            ink(self.bar_secondary_ink()),
             TextAlign::Left,
             true,
             false,

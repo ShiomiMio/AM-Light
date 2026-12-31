@@ -238,11 +238,48 @@ const SCENES: &[(&str, SceneFn)] = &[
         s.frames(3);
         s.act(UiAction::ToggleQueuePopover);
     }),
+    ("queue_menu", |s| {
+        s.home();
+        s.queue();
+        s.frames(3);
+        s.act(UiAction::ToggleQueuePopover);
+        s.frames(40);
+        let row = s.ui.cached_queue_upcoming_at + 1;
+        let (x, y) = (s.ui.queue_popover_rect.x + 90.0, s.ui.queue_row_y(row) + 20.0);
+        s.ui.on_right_click(x, y);
+    }),
+    ("queue_cleared", |s| {
+        s.home();
+        s.ui.hybrid_queue = s.tracks(0..12);
+        s.ui.hybrid_queue_index = 4;
+        s.ui.hybrid_queue_active = true;
+        s.frames(3);
+        s.act(UiAction::ToggleQueuePopover);
+        s.frames(3);
+        s.act(UiAction::ClearUpcomingQueue);
+    }),
+    ("player_link", |s| {
+        s.home();
+        s.act(UiAction::SetSleepTimer(30));
+        s.act(UiAction::ToggleShuffleMode);
+        s.ui.settings.desktop_lyrics_enabled = true;
+        s.frames(6);
+        let album = |a: &UiAction| matches!(a, UiAction::GoToAlbumByName { .. });
+        let link = s.ui.hit_regions.iter().rev().find(|h| album(&h.action)).map(|h| h.rect);
+        let link = link.expect("the player bar links to the album");
+        s.at(link.center_x(), link.center_y());
+    }),
     ("volume", |s| {
         s.home();
         s.frames(3);
         let icon = s.ui.volume_popover_anchor;
         s.at(icon.center_x(), icon.center_y());
+    }),
+    ("output_device_menu", |s| {
+        s.home();
+        s.ui.devices = devices();
+        s.frames(3);
+        s.act(UiAction::OpenOutputDeviceMenu);
     }),
     ("output_devices", |s| {
         s.settings(SettingsSectionId::Audio);
@@ -2167,7 +2204,7 @@ fn devices() -> Vec<AudioOutputDevice> {
         format_tag: "PCM".into(),
         spatial_audio_active: false,
     };
-    vec![dev(0, "扬声器 (Realtek(R) Audio)"), dev(1, "WH-1000XM5"), dev(2, "DELL U2723QE (NVIDIA High Definition Audio)")]
+    vec![dev(0, "扬声器 (Realtek(R) Audio)"), dev(1, "耳机 (WH-1000XM5)"), dev(2, "DELL U2723QE (NVIDIA High Definition Audio)")]
 }
 
 fn transfer(tracks: Vec<AgentTrackInput>, done: bool) -> PlaylistTransferState {

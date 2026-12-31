@@ -101,6 +101,8 @@ pub enum ContextMenuTarget {
         has_text: bool,
         has_selection: bool,
     },
+    /// Where the music goes, chosen at the volume button.
+    OutputDevices,
 }
 
 #[derive(Clone, Debug)]
@@ -1561,7 +1563,7 @@ impl SleepTimerMode {
                 let rem = self.remaining_sec().unwrap_or(0);
                 let m = rem / 60;
                 let s = rem % 60;
-                Some(format!("⏱ {:02}:{:02}", m, s))
+                Some(format!("{:02}:{:02}", m, s))
             }
             Self::EndOfTrack { .. } => Some("播完后".to_string()),
         }
@@ -1702,6 +1704,7 @@ pub enum UiAction {
     /// A row of a text field's menu; does what Ctrl with this letter does.
     EditText(char),
     ClearUpcomingQueue,
+    RestoreClearedQueue,
     RefreshCurrentView,
     RefreshPlaylistsManual,
     ClearSourcePlaylistCacheAndRefresh,
@@ -2004,6 +2007,7 @@ pub enum UiAction {
     SelectOutputDevice(String),
     ToggleOutputDevicePopover,
     CloseOutputDevicePopover,
+    OpenOutputDeviceMenu,
     SelectFollowSystemDefaultOutput,
     SetCloseWindowAction(CloseWindowAction),
     ClosePromptToggleRemember,

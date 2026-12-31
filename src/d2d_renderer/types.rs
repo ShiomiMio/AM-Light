@@ -1524,6 +1524,8 @@ pub enum SfIcon {
     SparklesOutline,
     /// Outlined desktop monitor (Follow System).
     Monitor,
+    /// Loudspeaker cabinet: where the music goes. `Speaker` stands for the volume.
+    SpeakerBox,
     /// Stacked frosted layers (Frosted Glass).
     Layers,
     /// Clean rounded solid surface square (Solid mode).
