@@ -606,18 +606,22 @@ fn is_stepper(action: &UiAction) -> bool {
     )
 }
 
+/// Below this width the list of sections and the page take turns, as in a narrow window of Apple's.
+const ONE_COLUMN_BELOW: f32 = 600.;
+
 /// A second-level page on its way over the page it belongs to, or back to the right.
 struct PageSlide {
-    page: Detail,
+    /// `None` for a first-level page over the list of sections.
+    page: Option<Detail>,
     /// Scroll position of the page that is leaving.
     left_scroll: f32,
-    /// 0 with the first-level page in view, 1 with the second-level page.
+    /// 0 with the lower page in view, 1 with the one that comes over it.
     at: f32,
     speed: f32,
 }
 
 impl PageSlide {
-    /// Where the first-level and the second-level page are drawn in a column of width `w`.
+    /// Where the lower and the upper page are drawn in a column of width `w`.
     fn offsets(&self, w: f32, dpi: f32) -> (f32, f32) {
         let snap = |v: f32| (v * dpi).round() / dpi;
         (snap(w * -0.3 * self.at), snap(w * (1. - self.at)))
@@ -674,6 +678,10 @@ pub(crate) struct SettingsSurface {
     pub(crate) animating: bool,
     /// Shown in a window of its own, which therefore asks its own questions.
     detached: bool,
+    /// Drawn with room for one column only.
+    one_column: bool,
+    /// Whether that column shows the page, not the list of sections.
+    page_open: bool,
     /// The overlay/window toggle is offered unless Settings was opened over the Lyrics page.
     mode_toggle_allowed: bool,
     prompt: Option<ConfirmPrompt>,
@@ -724,6 +732,7 @@ struct MainDialogs {
     comments: bool,
     inbox: bool,
     new_netease_playlist: bool,
+    qr_code: bool,
 }
 
 impl MainDialogs {
@@ -736,6 +745,7 @@ impl MainDialogs {
             comments: take(&mut ui.comments_modal.open),
             inbox: take(&mut ui.ne_inbox.open),
             new_netease_playlist: take(&mut ui.ne_inbox.create_playlist_open),
+            qr_code: take(&mut ui.qr_zoom_open),
         }
     }
 
@@ -752,6 +762,7 @@ impl MainDialogs {
         ui.comments_modal.open |= self.comments;
         ui.ne_inbox.open |= self.inbox;
         ui.ne_inbox.create_playlist_open |= self.new_netease_playlist;
+        ui.qr_zoom_open |= self.qr_code && ui.has_active_account_qr();
     }
 }
 
@@ -865,6 +876,8 @@ impl SettingsSurface {
             }
         } else if ui.settings_nav.active_subpage.is_none() {
             self.select(ui, Section::General, None, None);
+            // Nobody has asked for that page: with one column the list comes first.
+            self.page_open = false;
         }
         if ui.wake_hwnd != 0 {
             ui.refresh_devices_and_prefs(false);
@@ -924,10 +937,15 @@ impl SettingsSurface {
             ui.settings_nav.open_detail(page, 0.);
         }
         self.target = target;
-        if previous.0.is_some() && previous != (Some(section), detail) {
+        let from_list = self.one_column && !self.page_open;
+        if from_list && self.query.trim().is_empty() {
+            self.show_page(ui, true);
+            ui.forget_settings_presses();
+        } else if from_list || previous.0.is_some() && previous != (Some(section), detail) {
             self.fade_page(ui);
             ui.forget_settings_presses();
         }
+        self.page_open = true;
         self.key_focus = self.key_focus.filter(|focus| *focus == KeyFocus::Sidebar);
         self.query.clear();
         self.focused = false;
@@ -940,6 +958,21 @@ impl SettingsSurface {
         self.slide = None;
         self.section_fade_since = (!ui.settings.reduce_motion).then(Instant::now);
     }
+    /// Where there is one column: the page slides in over the list of sections, or away again.
+    fn show_page(&mut self, ui: &AppUi, open: bool) {
+        self.page_open = open;
+        self.section_fade_since = None;
+        let under_way = self.slide.take().filter(|slide| slide.page.is_none());
+        let start = if open { 0. } else { 1. };
+        let (at, speed) = under_way.map_or((start, 0.), |slide| (slide.at, slide.speed));
+        self.slide = (!ui.settings.reduce_motion).then_some(PageSlide {
+            page: None,
+            left_scroll: 0.,
+            at,
+            speed,
+        });
+        self.animating = true;
+    }
     /// Lets the page of `from` go: a second-level page slides over the one it belongs to and back.
     fn slide_page(&mut self, ui: &AppUi, from: (Option<Section>, Option<Detail>), left_scroll: f32) {
         let nav = &ui.settings_nav;
@@ -949,9 +982,10 @@ impl SettingsSurface {
         };
         self.section_fade_since = None;
         // Still on its way, it turns round where it is.
-        let under_way = self.slide.take().filter(|slide| slide.page == page);
+        let under_way = self.slide.take().filter(|slide| slide.page == Some(page));
         let start = if from.1.is_some() { 1. } else { 0. };
         let (at, speed) = under_way.map_or((start, 0.), |slide| (slide.at, slide.speed));
+        let page = Some(page);
         self.slide =
             (!ui.settings.reduce_motion).then_some(PageSlide { page, left_scroll, at, speed });
     }
@@ -1159,11 +1193,24 @@ impl SettingsSurface {
             self.navigate(ui, UiAction::CloseSettingsDetail);
             return true;
         }
+        if self.one_column && self.page_open {
+            self.navigate(ui, UiAction::CloseSettingsDetail);
+            return true;
+        }
         false
     }
     /// Opens or leaves a second-level page. The scroll position comes with the action.
     fn navigate(&mut self, ui: &mut AppUi, action: UiAction) {
         let push = matches!(action, UiAction::OpenSettingsDetail(_));
+        if !push && ui.settings_nav.active_detail.is_none() {
+            // Back from a first-level page, which only one column offers.
+            Self::reset_focus(ui);
+            self.clear_editor(ui);
+            self.key_focus = self.key_focus.map(|_| KeyFocus::Sidebar);
+            self.highlight = None;
+            ui.forget_settings_presses();
+            return self.show_page(ui, false);
+        }
         let from = (ui.settings_nav.active_subpage, ui.settings_nav.active_detail);
         let left_scroll = self.scroll;
         let focus = self.key_focus.take();
@@ -1560,8 +1607,10 @@ impl SettingsSurface {
                 omega,
             );
         }
-        let sidebar = (w * 0.24).clamp(184., 234.);
-        let width = (w - sidebar - 48.).min(700.);
+        let one_column = w < ONE_COLUMN_BELOW;
+        self.one_column = one_column;
+        let sidebar = if one_column { 0. } else { (w * 0.24).clamp(184., 234.) };
+        let width = (w - sidebar - if one_column { 32. } else { 48. }).min(700.);
         let x = sidebar + (w - sidebar - width) * 0.5;
         let light = Theme::is_light();
         r.set_light_mode(light);
@@ -1581,12 +1630,19 @@ impl SettingsSurface {
         if !embedded_overlay && detail == Some(Detail::Plugins) {
             ui.plugins_ui.step_animations(dt, ui.settings.reduce_motion);
         }
-        let top = page_top(detail);
+        // The search field stands above the list, so searching leads back to it.
+        if one_column && self.page_open && (self.focused || searching) {
+            self.show_page(ui, false);
+        }
+        if !one_column && self.slide.as_ref().is_some_and(|slide| slide.page.is_none()) {
+            self.slide = None;
+        }
+        let on_list = one_column && !self.page_open;
+        let top = if on_list && searching { 108. } else { page_top(detail) };
         let frame = RectF::new(0., 0., w, h);
         let body = RectF::new(sidebar, top, w - sidebar, h - top);
         let bg = Theme::settings_canvas_bg().with_alpha(1.);
         let ink = Theme::text_primary();
-        let muted = Theme::text_secondary();
         let show_mode_toggle = self.mode_toggle_allowed;
         self.links.clear();
         self.body_h = body.h;
@@ -1606,15 +1662,32 @@ impl SettingsSurface {
         if embedded_overlay {
             r.fill_rect(frame, bg);
         }
-        let back = detail.map(|page| page.parent().title_text());
+        let has_back = detail.is_some() || one_column && !on_list;
         let (section_alpha, section_dy) = self.page_transition(ui, searching);
         self.step_slide(ui, dt, searching);
         let slide = self.slide.take();
         // Of the two pages the first-level one is below, the second-level one comes over it.
         let (under_dx, over_dx) =
             slide.as_ref().map_or((0., 0.), |slide| slide.offsets(body.w, r.dpi_scale));
-        let page_dx = if detail.is_some() { over_dx } else { under_dx };
-        if let Some(slide) = slide.as_ref().filter(|_| detail.is_some()) {
+        let over_list = slide.as_ref().is_some_and(|slide| slide.page.is_none());
+        let page_dx = if detail.is_some() || over_list { over_dx } else { under_dx };
+        let list_dx = if over_list { over_dx } else { 0. };
+        if on_list || over_list {
+            let pointer = ui.mouse_pos;
+            if !on_list {
+                ui.mouse_pos = (-9999., -9999.);
+            }
+            self.draw_section_list(ui, r, RectF::new(under_dx, 0., w, h), section, searching);
+            ui.mouse_pos = pointer;
+            if !on_list {
+                self.links.clear();
+            }
+        }
+        let list_links = std::mem::take(&mut self.links);
+        if let Some(slide) = slide.as_ref().filter(|_| over_list) {
+            Self::cover_for_slide(r, body, h, over_dx, slide.at, bg);
+        }
+        if let Some(slide) = slide.as_ref().filter(|_| detail.is_some() && !over_list) {
             let from = RectF::new(x + under_dx, 0., width, h);
             Self::draw_leaving_page(ui, r, slide, None, from, body);
             Self::cover_for_slide(r, body, h, over_dx, slide.at, bg);
@@ -1634,16 +1707,20 @@ impl SettingsSurface {
                 }
             }
             y = self.draw_results(ui, r, RectF::new(x, y, width, h), top, &matches);
-        } else {
+        } else if !on_list || over_list {
             ui.settings_locating = self.target.is_some() || self.tab_steps != 0;
             ui.settings_controls.page_offset = (page_dx, section_dy);
             y = ui.draw_settings_page(r, x + page_dx, y, width) + 6.;
             ui.settings_controls.page_offset = (0., 0.);
             ui.settings_locating = false;
+            if on_list {
+                ui.hit_regions.clear();
+                ui.settings_controls.drawn.clear();
+            }
         }
         ui.max_scroll_y = (y - section_dy - open_dy + 32. + ui.scroll_y - h).max(0.);
         let mut jumped = false;
-        let reveal = reveal.or(self.step_focus(ui, back.is_some(), body));
+        let reveal = reveal.or(self.step_focus(ui, has_back, body));
         let mut desired = reveal.unwrap_or(self.scroll_target);
         self.draw_page_focus(ui, r);
         if let Some(setting) = self.target.take() {
@@ -1675,10 +1752,10 @@ impl SettingsSurface {
             r.pop_layer();
         }
         r.pop_clip();
-        if let Some(slide) = slide.as_ref().filter(|_| detail.is_none()) {
+        if let Some(slide) = slide.as_ref().filter(|_| detail.is_none() && !over_list) {
             let from = RectF::new(x + over_dx, 0., width, h);
             Self::cover_for_slide(r, body, h, over_dx, slide.at, bg);
-            Self::draw_leaving_page(ui, r, slide, Some(slide.page), from, body);
+            Self::draw_leaving_page(ui, r, slide, slide.page, from, body);
         }
         self.links.retain_mut(|(rect, _)| {
             let end = rect.bottom();
@@ -1686,12 +1763,13 @@ impl SettingsSurface {
             rect.h = end - rect.y;
             rect.h > 0.
         });
+        self.links.extend(list_links);
         clip_hit_regions_below_topbar(&mut ui.hit_regions, top);
         // Rows fade out below the title instead of being cut.
         let under = (ui.scroll_y / 3.).round().clamp(0., 8.) / 8.;
         if under > 0. {
             r.fill_linear_gradient_rect(
-                RectF::new(sidebar, top, w - sidebar, 20.),
+                RectF::new(sidebar + list_dx, top, w - sidebar, 20.),
                 0.,
                 0.,
                 top,
@@ -1731,14 +1809,19 @@ impl SettingsSurface {
             134.
         };
         let title_right = (w - controls_reserve).max(x + 120.).min(x + width - 4.);
-        let header = RectF::new(x, 0., width, 94.);
+        let title_right = title_right + list_dx;
+        let header = RectF::new(x + list_dx, 0., width, 94.);
         // While a page slides the titles take turns, each moving a little the way of its page.
         let (mut shown, mut title_dx) = (section_alpha, 0.);
-        if let Some(slide) = &slide {
+        if let Some(slide) = slide.as_ref().filter(|_| over_list) {
+            // Gone before it comes below the buttons of the window.
+            shown = smoothstep(0.35, 0.95, slide.at);
+        }
+        if let Some(slide) = slide.as_ref().filter(|_| !over_list) {
             let under = 1. - smoothstep(0., 0.55, slide.at);
             let over = smoothstep(0.35, 0.95, slide.at);
             let (under_x, over_x) = (slide.at * -24., (1. - slide.at) * 48.);
-            let page = Some(slide.page);
+            let page = slide.page;
             let (left, left_shown, left_dx) = if detail.is_some() {
                 (shown, title_dx) = (over, over_x);
                 (None, under, under_x)
@@ -1756,7 +1839,12 @@ impl SettingsSurface {
             Some(page) => page.title_text(),
             None => section.title_text(),
         };
-        self.draw_page_title(ui, r, header, title_right, &title, detail, shown, title_dx);
+        if !on_list || over_list {
+            self.draw_page_title(ui, r, header, title_right, &title, detail, shown, title_dx);
+        }
+        if on_list {
+            ui.hit_regions.retain(|hit| hit.rect.y >= top);
+        }
         self.slide = slide;
         let clamped_target = desired.clamp(0., ui.max_scroll_y);
         self.scroll_target = clamped_target;
@@ -1779,105 +1867,10 @@ impl SettingsSurface {
             }
         }
         self.draw_scrollbar(ui, r, body, dt);
-        r.fill_rect(
-            RectF::new(0., 0., sidebar, h),
-            Theme::sidebar_opaque().with_alpha(1.),
-        );
-        r.draw_line(sidebar, 0., sidebar, h, Theme::ink(0.10), 1.);
-        r.draw_text(
-            "设置",
-            RectF::new(20., 9., sidebar - 36., 46.),
-            21.,
-            700,
-            ink,
-            TextAlign::Left,
-            true,
-            false,
-        );
-        let search = RectF::new(12., 61., sidebar - 24., 35.);
+        if !one_column {
+            self.draw_section_list(ui, r, RectF::new(0., 0., sidebar, h), section, searching);
+        }
         let (mx, my) = ui.mouse_pos;
-        let search_hov = search.contains(mx, my) || self.focused;
-        let search_fill = if light {
-            Color::rgba(15, 23, 42, if search_hov { 0.08 } else { 0.055 })
-        } else {
-            Color::rgba(255, 255, 255, if search_hov { 0.11 } else { 0.075 })
-        };
-        r.fill_rounded_rect(search, 13., search_fill);
-        if self.focused {
-            r.stroke_rounded_rect_inset(search, 13., Theme::accent(), 1.5);
-        }
-        r.draw_icon(SfIcon::Search, RectF::new(22.5, 71., 15., 15.), muted);
-        let text_r = RectF::new(45., 61., sidebar - 85., 35.);
-        if self.focused {
-            self.query_edit.draw(
-                r,
-                TextFieldId::SettingsSearch,
-                &self.query,
-                text_r,
-                FieldTextStyle {
-                    size: 13.,
-                    weight: 400,
-                    color: ink,
-                    accent: Theme::accent(),
-                    mono: false,
-                },
-            );
-        } else {
-            let label = if self.query.is_empty() {
-                i18n::translate_ui_text("搜索设置").into_owned()
-            } else {
-                self.query.clone()
-            };
-            r.draw_text_raw(
-                &label,
-                text_r,
-                13.,
-                400,
-                if self.query.is_empty() { muted } else { ink },
-                TextAlign::Left,
-                true,
-                false,
-            );
-        }
-        self.links.push((search, Link::Search));
-        if !self.query.is_empty() {
-            let clear = RectF::new(search.right() - 29., 64., 28., 28.);
-            r.draw_icon(SfIcon::WinClose, clear.inset(8., 8.), muted);
-            self.links.push((clear, Link::Clear));
-        }
-        let pitch = ((h - 127.) / Section::COUNT as f32).clamp(32., 46.);
-        for (i, category) in Section::ALL.into_iter().enumerate() {
-            let rect = RectF::new(10., 114. + i as f32 * pitch, sidebar - 20., pitch - 4.);
-            let selected = category == section && !searching;
-            let over = !selected && rect.contains(mx, my);
-            let lit = ui.eval_hover_alpha(fnv1a_hover_key("settings_sidebar", category.full_title()), over);
-            let fill = if selected { Theme::accent_soft() } else { Theme::row_hover() };
-            let fill = fill.with_alpha(fill.a * if selected { 1. } else { lit });
-            let fill = if over && ui.mouse_down { fill.with_alpha(fill.a * 1.7) } else { fill };
-            r.fill_rounded_rect(rect, 10., fill);
-            if self.key_focus == Some(KeyFocus::Sidebar) && category == section {
-                draw_focus_ring(r, rect, 10.);
-            }
-            let icon = RectF::new(21., rect.center_y() - 9., 18., 18.);
-            r.draw_icon(
-                category.icon(),
-                icon,
-                if selected { Theme::accent() } else { muted },
-            );
-            let title = category.title_text();
-            let size = AppUi::fitting_size(r, &title, 13.5, 600, sidebar - 63., 11.);
-            r.draw_text_raw(
-                &title,
-                RectF::new(49., rect.y, sidebar - 63., rect.h),
-                size,
-                if selected { 600 } else { 400 },
-                ink,
-                TextAlign::Left,
-                true,
-                false,
-            );
-            self.links.push((rect, Link::Category(category)));
-        }
         if !embedded_overlay
             && (ui.show_output_device_popover
                 || ui.local_folder_modal.is_some()
@@ -2035,6 +2028,162 @@ impl SettingsSurface {
         ui.has_settling_toggle = old_settling;
         ui.frame_dt = saved_frame_dt;
     }
+    /// The search field and the sections: the sidebar, or a page of its own with one column.
+    fn draw_section_list(
+        &mut self,
+        ui: &mut AppUi,
+        r: &mut D2DRenderer,
+        area: RectF,
+        section: Section,
+        searching: bool,
+    ) {
+        let (x, sidebar, h) = (area.x, area.w, area.h);
+        let (light, ink, muted) = (Theme::is_light(), Theme::text_primary(), Theme::text_secondary());
+        let alone = self.one_column;
+        if !alone {
+            r.fill_rect(area, Theme::sidebar_opaque().with_alpha(1.));
+            r.draw_line(sidebar, 0., sidebar, h, Theme::ink(0.10), 1.);
+        }
+        r.draw_text(
+            "设置",
+            RectF::new(x + 20., 9., sidebar - 36., 46.),
+            if alone { 23. } else { 21. },
+            700,
+            ink,
+            TextAlign::Left,
+            true,
+            false,
+        );
+        let edge = if alone { 16. } else { 12. };
+        let search = RectF::new(x + edge, 61., sidebar - edge * 2., 35.);
+        let (mx, my) = ui.mouse_pos;
+        let search_hov = search.contains(mx, my) || self.focused;
+        let search_fill = if light {
+            Color::rgba(15, 23, 42, if search_hov { 0.08 } else { 0.055 })
+        } else {
+            Color::rgba(255, 255, 255, if search_hov { 0.11 } else { 0.075 })
+        };
+        r.fill_rounded_rect(search, 13., search_fill);
+        if self.focused {
+            r.stroke_rounded_rect_inset(search, 13., Theme::accent(), 1.5);
+        }
+        r.draw_icon(SfIcon::Search, RectF::new(search.x + 10.5, 71., 15., 15.), muted);
+        let text_r = RectF::new(search.x + 33., 61., search.w - 61., 35.);
+        if self.focused {
+            self.query_edit.draw(
+                r,
+                TextFieldId::SettingsSearch,
+                &self.query,
+                text_r,
+                FieldTextStyle {
+                    size: 13.,
+                    weight: 400,
+                    color: ink,
+                    accent: Theme::accent(),
+                    mono: false,
+                },
+            );
+        } else {
+            let label = if self.query.is_empty() {
+                i18n::translate_ui_text("搜索设置").into_owned()
+            } else {
+                self.query.clone()
+            };
+            r.draw_text_raw(
+                &label,
+                text_r,
+                13.,
+                400,
+                if self.query.is_empty() { muted } else { ink },
+                TextAlign::Left,
+                true,
+                false,
+            );
+        }
+        self.links.push((search, Link::Search));
+        if !self.query.is_empty() {
+            let clear = RectF::new(search.right() - 29., 64., 28., 28.);
+            r.draw_icon(SfIcon::WinClose, clear.inset(8., 8.), muted);
+            self.links.push((clear, Link::Clear));
+        }
+        if alone {
+            if !searching {
+                self.draw_section_rows(ui, r, RectF::new(search.x, 112., search.w, h - 128.), section);
+            }
+            return;
+        }
+        let pitch = ((h - 127.) / Section::COUNT as f32).clamp(32., 46.);
+        for (i, category) in Section::ALL.into_iter().enumerate() {
+            let rect = RectF::new(10., 114. + i as f32 * pitch, sidebar - 20., pitch - 4.);
+            let selected = category == section && !searching;
+            let over = !selected && rect.contains(mx, my);
+            let lit = ui.eval_hover_alpha(fnv1a_hover_key("settings_sidebar", category.full_title()), over);
+            let fill = if selected { Theme::accent_soft() } else { Theme::row_hover() };
+            let fill = fill.with_alpha(fill.a * if selected { 1. } else { lit });
+            let fill = if over && ui.mouse_down { fill.with_alpha(fill.a * 1.7) } else { fill };
+            r.fill_rounded_rect(rect, 10., fill);
+            if self.key_focus == Some(KeyFocus::Sidebar) && category == section {
+                draw_focus_ring(r, rect, 10.);
+            }
+            let icon = RectF::new(21., rect.center_y() - 9., 18., 18.);
+            r.draw_icon(
+                category.icon(),
+                icon,
+                if selected { Theme::accent() } else { muted },
+            );
+            let title = category.title_text();
+            let size = AppUi::fitting_size(r, &title, 13.5, 600, sidebar - 63., 11.);
+            r.draw_text_raw(
+                &title,
+                RectF::new(49., rect.y, sidebar - 63., rect.h),
+                size,
+                if selected { 600 } else { 400 },
+                ink,
+                TextAlign::Left,
+                true,
+                false,
+            );
+            self.links.push((rect, Link::Category(category)));
+        }
+    }
+    /// The sections as rows of one card that each lead to a page.
+    fn draw_section_rows(
+        &mut self,
+        ui: &mut AppUi,
+        r: &mut D2DRenderer,
+        area: RectF,
+        section: Section,
+    ) {
+        let pitch = (area.h / Section::COUNT as f32).clamp(32., 48.);
+        let card = RectF::new(area.x, area.y, area.w, pitch * Section::COUNT as f32);
+        AppUi::draw_ipad_card_box(r, card, false);
+        for (i, category) in Section::ALL.into_iter().enumerate() {
+            let row = RectF::new(card.x, card.y + i as f32 * pitch, card.w, pitch);
+            let hover = ui.draw_settings_row_highlight(r, row);
+            let mid = row.center_y();
+            if i > 0 {
+                r.draw_line(row.x + 50., row.y, row.right() - 1.5, row.y, Theme::ink(0.085), 1.);
+            }
+            if self.key_focus == Some(KeyFocus::Sidebar) && category == section {
+                draw_focus_ring(r, row.inset(4., 4.), 12.);
+            }
+            let icon = RectF::new(row.x + 18., mid - 9., 18., 18.);
+            r.draw_icon(category.icon(), icon, Theme::accent());
+            r.draw_text_raw(
+                &category.title_text(),
+                RectF::new(row.x + 50., row.y, row.w - 90., row.h),
+                14.5,
+                400,
+                Theme::text_primary(),
+                TextAlign::Left,
+                true,
+                false,
+            );
+            let chevron = RectF::new(row.right() - 28., mid - 6.5, 13., 13.);
+            r.draw_icon(SfIcon::ChevronRight, chevron, Theme::ink(0.34 + 0.31 * hover));
+            self.links.push((row, Link::Category(category)));
+        }
+    }
     /// Opacity and offset of the page while it takes the place of another section.
     fn page_transition(&mut self, ui: &AppUi, searching: bool) -> (f32, f32) {
         let Some(since) = self.section_fade_since.filter(|_| !searching && !ui.settings.reduce_motion)
@@ -2055,7 +2204,11 @@ impl SettingsSurface {
     /// Moves a page that slides on, and forgets it once it has arrived.
     fn step_slide(&mut self, ui: &AppUi, dt: f32, searching: bool) {
         let Some(slide) = self.slide.as_mut() else { return };
-        let to = if ui.settings_nav.active_detail.is_some() { 1. } else { 0. };
+        let over = match slide.page {
+            Some(_) => ui.settings_nav.active_detail.is_some(),
+            None => self.page_open,
+        };
+        let to = if over { 1. } else { 0. };
         let dt = dt * clamp_animation_speed(ui.settings.animation_speed);
         let moves = !searching
             && !ui.settings.reduce_motion
@@ -2137,8 +2290,13 @@ impl SettingsSurface {
             return;
         }
         let (mut title_x, mut size) = (x + 4., 23.);
-        if let Some(page) = page {
-            let back = page.parent().title_text();
+        // With one column there is no room for the name of the page before.
+        let back = match page {
+            Some(_) if self.one_column => Some(i18n::translate_ui_text("返回")),
+            Some(page) => Some(page.parent().title_text()),
+            None => self.one_column.then(|| i18n::translate_ui_text("设置")),
+        };
+        if let Some(back) = back {
             let end = ui.draw_settings_back_pill(r, x, 32., &back, UiAction::CloseSettingsDetail);
             if self.key_focus == Some(KeyFocus::Back) {
                 draw_focus_ring(r, RectF::new(x, 16., end - x, 32.), 16.);
@@ -2546,6 +2704,118 @@ mod tests {
         drop(r);
         unsafe {
             let _ = DestroyWindow(hwnd);
+            if com {
+                CoUninitialize();
+            }
+        }
+    }
+
+    #[test]
+    fn in_a_narrow_window_the_sections_and_their_page_take_turns() {
+        let _sandbox = crate::paths::ScopedTestDataDir::temp_unique("settings-one-column");
+        let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok();
+        let hwnd = unsafe {
+            CreateWindowExW(
+                WS_EX_TOOLWINDOW,
+                windows::core::w!("STATIC"),
+                windows::core::w!("Settings one column proof"),
+                WS_POPUP,
+                0,
+                0,
+                980,
+                720,
+                None,
+                None,
+                None,
+                None,
+            )
+        }
+        .unwrap();
+        let mut r = D2DRenderer::new(hwnd, 980, 720, 1.).unwrap();
+        let mut ui = AppUi::new(0);
+        ui.settings.reduce_motion = true;
+        ui.settings.playback_backend = PlaybackBackend::Local;
+        let mut s = SettingsSurface::default();
+        s.open(&mut ui);
+        let draw = |s: &mut SettingsSurface, ui: &mut AppUi, r: &mut D2DRenderer, w: f32| {
+            r.begin_draw(Color::rgb(0, 0, 0));
+            for _ in 0..2 {
+                s.draw_embedded(ui, r, w, 690., 1.0 / 60.0);
+            }
+            r.end_draw_and_present(false);
+        };
+        let sections = |s: &SettingsSurface| {
+            let row = |(rect, link): &(RectF, Link)| match link {
+                Link::Category(section) => Some((*rect, *section)),
+                _ => None,
+            };
+            s.links.iter().filter_map(row).collect::<Vec<_>>()
+        };
+        let back = |s: &SettingsSurface| {
+            let back = |h: &&HitRegion| matches!(h.action, UiAction::CloseSettingsDetail);
+            s.hits.iter().find(back).map(|h| h.rect)
+        };
+        let click = |s: &mut SettingsSurface, ui: &mut AppUi, at: RectF| {
+            s.motion(ui, at.center_x(), at.center_y());
+            s.down(ui, at.center_x(), at.center_y());
+            s.up(ui, at.center_x(), at.center_y());
+        };
+
+        // The list alone, over the whole width.
+        draw(&mut s, &mut ui, &mut r, 388.);
+        let rows = sections(&s);
+        assert_eq!(rows.len(), Section::COUNT);
+        assert!(rows.iter().all(|(rect, _)| rect.w > 340. && rect.h >= 32.));
+        assert!(s.hits.is_empty(), "nothing of a page that is out of sight can be pressed");
+        // A section opens its page, whose way back leads to the list again.
+        let lyrics = rows.iter().find(|(_, section)| *section == Section::Lyrics).unwrap().0;
+        click(&mut s, &mut ui, lyrics);
+        draw(&mut s, &mut ui, &mut r, 388.);
+        assert_eq!(ui.settings_nav.active_subpage, Some(Section::Lyrics));
+        assert!(sections(&s).is_empty());
+        let to_list = back(&s).expect("a page has a way back");
+        click(&mut s, &mut ui, to_list);
+        draw(&mut s, &mut ui, &mut r, 388.);
+        assert_eq!(sections(&s).len(), Section::COUNT);
+        assert!(back(&s).is_none());
+        assert!(!s.escape(&mut ui), "Esc on the list closes the settings");
+
+        // The keyboard: Tab to the list, down, open, Esc.
+        for _ in 0..2 {
+            assert!(s.key_down(&mut ui, 0x09, false, false).0);
+            draw(&mut s, &mut ui, &mut r, 388.);
+        }
+        assert_eq!(s.key_focus, Some(KeyFocus::Sidebar));
+        assert!(s.key_down(&mut ui, 0x28, false, false).0);
+        draw(&mut s, &mut ui, &mut r, 388.);
+        assert_eq!(sections(&s).len(), Section::COUNT, "the arrows only move the ring");
+        s.text(&mut ui, '\r');
+        draw(&mut s, &mut ui, &mut r, 388.);
+        assert_eq!(ui.settings_nav.active_subpage, Some(Section::Advanced));
+        assert!(back(&s).is_some() && s.key_focus == Some(KeyFocus::Back));
+        assert!(s.escape(&mut ui));
+        draw(&mut s, &mut ui, &mut r, 388.);
+        assert_eq!(sections(&s).len(), Section::COUNT);
+
+        // Searching from a page leads to the field above the list; a result opens its page.
+        s.select(&mut ui, Section::About, None, None);
+        draw(&mut s, &mut ui, &mut r, 388.);
+        s.focus_search(&mut ui);
+        s.paste(&mut ui, "歌词");
+        draw(&mut s, &mut ui, &mut r, 388.);
+        assert!(s.links.iter().any(|(_, link)| matches!(link, Link::Target(_))));
+        s.text(&mut ui, '\r');
+        draw(&mut s, &mut ui, &mut r, 388.);
+        assert!(s.query.is_empty() && back(&s).is_some());
+
+        // With room for both nothing has changed.
+        draw(&mut s, &mut ui, &mut r, 960.);
+        assert_eq!(sections(&s).len(), Section::COUNT);
+        assert!(back(&s).is_none());
+        assert_eq!(r.total_d2d_end_draw_errors(), 0);
+        drop(r);
+        unsafe {
+            DestroyWindow(hwnd).unwrap();
             if com {
                 CoUninitialize();
             }

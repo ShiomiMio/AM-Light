@@ -3557,7 +3557,12 @@ impl AppUi {
             let top = Self::draw_settings_card(r, cx, y, cw, "", h);
             let mode = self.settings.theme_mode;
             Self::draw_settings_row(r, RectF::new(cx, top, cw, 56.0), RowKind::First, "外观模式");
-            let seg_w = (cw - 178.0).clamp(248.0, 356.0);
+            // In a narrow window they leave the labels their place.
+            let labels = [(RowKind::First, "外观模式"), (RowKind::Next, "表面材质")]
+                .map(|(kind, label)| Self::settings_row_label_right(r, cx + 18.0, kind, label))
+                .into_iter()
+                .fold(0.0, f32::max);
+            let seg_w = (cw - 178.0).clamp(248.0, 356.0).min(cx + cw - 30.0 - labels).max(190.0);
             self.draw_ipad_segmented_icons(
                 r,
                 RectF::new(cx + cw - 18.0 - seg_w, top + 10.0, seg_w, 36.0),

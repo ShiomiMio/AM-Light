@@ -1072,6 +1072,10 @@ const STRIPS: &[(&str, SceneFn, SceneFn)] = &[
     ("move_settings_pop", |s| s.settings_detail(SettingsDetailPage::DesktopLyrics), |s| {
         s.settings_click(|a| matches!(a, UiAction::CloseSettingsDetail));
     }),
+    // Only in a narrow window, where the list of sections and the page take turns.
+    ("move_settings_list", |s| s.settings(SettingsSectionId::Lyrics), |s| {
+        s.settings_click(|a| matches!(a, UiAction::CloseSettingsDetail));
+    }),
     ("move_toast", |s| s.home(), |s| s.toast("已添加到资料库", false)),
     ("move_shelf", |s| s.home(), |s| {
         let next = |a: &UiAction| matches!(a, UiAction::PageShelf { forward: true, .. });
