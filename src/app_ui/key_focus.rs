@@ -594,7 +594,8 @@ impl AppUi {
 
     /// Where the keyboard starts: at the page itself, or at the default button of a question.
     fn first_focus(&self, scope: &FocusScope, items: &[FocusItem], back: bool) -> Option<usize> {
-        if scope.kind == ScopeKind::Overlay {
+        // Tab out of the name field goes on through the buttons in their order.
+        if scope.kind == ScopeKind::Overlay && !self.key_focus.left_field {
             let want = self.dialog_default_action().map(|a| action_key(&a));
             if let Some(i) = items.iter().position(|it| Some(it.key) == want) {
                 return Some(i);
