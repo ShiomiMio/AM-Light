@@ -4407,9 +4407,9 @@ fn test_v040_release_metadata_tray_tooltip_and_app_defaults() {
     let notes17 = embedded_changelog_summary("0.2.17");
     assert!(notes17.contains("界面无响应诊断"));
 
-    assert_eq!(format_tray_tooltip(""), "AM Light");
-    assert_eq!(format_tray_tooltip("夜曲"), "AM Light - 夜曲");
-    let tip_buf = encode_tray_tip_utf16(&format_tray_tooltip(&"歌".repeat(150)));
+    assert_eq!(format_tray_tooltip("", ""), "AM Light");
+    assert_eq!(format_tray_tooltip("夜曲", "周杰伦"), "AM Light\n夜曲 - 周杰伦");
+    let tip_buf = encode_tray_tip_utf16(&format_tray_tooltip(&"歌".repeat(150), ""));
     assert_eq!(tip_buf[127], 0);
 
     let defaults = AppSettings::default();

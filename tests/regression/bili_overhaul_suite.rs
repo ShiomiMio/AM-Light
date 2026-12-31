@@ -811,15 +811,14 @@ fn bili_overhaul_state_transitions_and_direct2d_1280x820_proofs() {
         ui.execute_action(UiAction::DismissBanner);
 
         // Verify unified player HUD auto-hide policy (windowed + fullscreen)
-        assert_eq!(eval_bili_video_player_hud_target(true, false, 1.0, 0.0, true, false, false), 1.0);
-        assert_eq!(eval_bili_video_player_hud_target(true, false, 2.6, 0.0, true, false, false), 0.0);
-        assert_eq!(eval_bili_video_player_hud_target(true, true, 3.0, 0.0, true, false, false), 1.0);
-        assert_eq!(eval_bili_video_player_hud_target(true, true, 4.6, 0.0, true, false, false), 0.0);
-        assert_eq!(eval_bili_video_player_hud_target(false, false, 0.0, 0.5, true, false, false), 1.0);
-        assert_eq!(eval_bili_video_player_hud_target(false, false, 0.0, 0.9, true, false, false), 0.0);
-        assert_eq!(eval_bili_video_player_hud_target(false, false, 0.0, 5.0, false, false, false), 1.0);
-        assert_eq!(eval_bili_video_player_hud_target(false, false, 0.0, 5.0, true, true, false), 1.0);
-        assert_eq!(eval_bili_video_player_hud_target(false, false, 0.0, 5.0, true, false, true), 1.0);
+        assert_eq!(eval_bili_video_player_hud_target(true, false, 1.0, 0.0, true, false), 1.0);
+        assert_eq!(eval_bili_video_player_hud_target(true, false, 2.6, 0.0, true, false), 0.0);
+        assert_eq!(eval_bili_video_player_hud_target(true, true, 3.0, 0.0, true, false), 1.0);
+        assert_eq!(eval_bili_video_player_hud_target(true, true, 4.6, 0.0, true, false), 0.0);
+        assert_eq!(eval_bili_video_player_hud_target(false, false, 0.0, 0.5, true, false), 1.0);
+        assert_eq!(eval_bili_video_player_hud_target(false, false, 0.0, 0.9, true, false), 0.0);
+        assert_eq!(eval_bili_video_player_hud_target(false, false, 0.0, 5.0, false, false), 1.0);
+        assert_eq!(eval_bili_video_player_hud_target(false, false, 0.0, 5.0, true, true), 1.0);
 
         // 10. Fullscreen cinema mode + DanmakuSettings popover + cursor hiding gate
         ui.is_window_fullscreen = true;
