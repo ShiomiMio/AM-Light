@@ -2852,7 +2852,7 @@ impl AppUi {
     }
 
     /// Placeholder of a square card. `seed` varies the length of its text lines.
-    fn draw_skeleton_card(r: &mut D2DRenderer, rect: RectF, a: f32, seed: usize) {
+    pub(in crate::app_ui) fn draw_skeleton_card(r: &mut D2DRenderer, rect: RectF, a: f32, seed: usize) {
         let cover = RectF::new(rect.x, rect.y, rect.w, rect.w);
         r.fill_rounded_rect(cover, COVER_RADIUS, Theme::ink(a));
         r.stroke_rounded_rect_inset(cover, COVER_RADIUS, Theme::ink(0.05 + a * 0.65), 1.0);
