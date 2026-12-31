@@ -717,6 +717,8 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                     return Some(win.surface.escape(ui));
                 } else if ctrl && vk == 70 {
                     win.surface.focus_search(ui);
+                } else if ctrl && vk == b'M' as u16 {
+                    // Nothing here, but its character is that of Enter.
                 } else if let Some(txt) = paste {
                     win.surface.paste(ui, &txt);
                 } else {
@@ -736,7 +738,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                     return LRESULT(0);
                 }
                 None => return DefWindowProcW(hwnd, msg, wp, lp),
-                _ => {}
+                _ => drop_typed_char(hwnd),
             }
         }
         WM_IME_SETCONTEXT | WM_IME_STARTCOMPOSITION | WM_IME_COMPOSITION
@@ -751,8 +753,12 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
         }
         WM_CHAR => {
             let repeated = lp.0 & (1 << 30) != 0;
+            let unit = wp.0 as u16;
+            let (ctrl, alt) = (GetKeyState(VK_CONTROL.0 as i32) < 0, GetKeyState(VK_MENU.0 as i32) < 0);
+            if !crate::is_typed_char(unit, ctrl, alt) {
+                return LRESULT(0);
+            }
             access(|win, ui| {
-                let unit = wp.0 as u16;
                 if (0xd800..=0xdbff).contains(&unit) {
                     win.surface.surrogate = Some(unit);
                     return;

@@ -491,6 +491,8 @@ impl AppUi {
                             .store(false, std::sync::atomic::Ordering::Release);
                     }
                     let left = std::mem::take(&mut self.update_in_background);
+                    // Left for the background only after the download had ended.
+                    let auto_launch = auto_launch && !left;
                     match result {
                         Ok(manifest) => {
                             if left && self.update_modal.is_none() {
@@ -1320,6 +1322,7 @@ impl AppUi {
                         self.lyrics_view.source_pref = lyrics::LyricsSourcePref::Auto;
                         self.attach_manual_lyrics(parsed);
                         self.show_lyrics_overlay = true;
+                        self.search_focused = false;
                         self.update_viz_subscription();
                         self.set_banner("已载入歌词".to_string(), false);
                     }
@@ -2864,19 +2867,11 @@ impl AppUi {
                     }
                     self.playlist_transfer_abort = None;
                     self.playlist_transfer_cancel = None;
-                    if self.transfer_modal.is_none() {
-                        if let Some(bg) = self.bg_playlist_transfer.take() {
-                            self.closing_transfer_modal = None;
-                            self.transfer_modal = Some(bg);
-                            Self::trigger_open_spring(
-                                &mut self.transfer_modal_open_spring,
-                                self.settings.reduce_motion,
-                            );
-                        }
-                    } else {
+                    if self.transfer_modal.is_some() {
                         self.bg_playlist_transfer = None;
                     }
-                    if let Some(ref mut tm) = self.transfer_modal {
+                    let state = self.transfer_modal.as_mut().or(self.bg_playlist_transfer.as_mut());
+                    if let Some(tm) = state {
                         tm.running = false;
                         tm.done = true;
                         tm.completed = tm.total;
@@ -2898,6 +2893,7 @@ impl AppUi {
                             tm.error_msg = Some(message.clone());
                         }
                     }
+                    self.show_finished_transfer();
                     if ok {
                         if target_backend == self.settings.playback_backend {
                             self.fetch_sidebar_playlists();

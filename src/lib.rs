@@ -1084,13 +1084,20 @@ mod win_app {
         )
     }
 
+    /// Takes back the character of a key that has done its work; `TranslateMessage` has already
+    /// posted it. Left in the queue, one Esc would empty a search field and then leave it as well.
+    unsafe fn drop_typed_char(hwnd: HWND) {
+        let mut typed = MSG::default();
+        let _ = PeekMessageW(&mut typed, Some(hwnd), WM_CHAR, WM_CHAR, PM_REMOVE);
+    }
+
     /// Lets the input method take keys only while a text box has the focus. Otherwise it would
     /// swallow shortcuts such as `L` and open its own window for them.
     unsafe fn sync_ime(hwnd: HWND) {
         let change = WIN_CTX.with(|cell| {
             let mut borrow = cell.try_borrow_mut().ok()?;
             let ctx = borrow.as_mut()?;
-            let want = ctx.ui.text_input_active();
+            let want = ctx.ui.takes_composed_text();
             (std::mem::replace(&mut ctx.ime_attached, want) != want).then_some(want)
         });
         if let Some(attach) = change {
@@ -3517,10 +3524,7 @@ mod win_app {
                 sync_ime(hwnd);
 
                 if handled || suppress_default {
-                    // `TranslateMessage` has already posted the character of this key. Left in the
-                    // queue, one Esc would empty a search field and then leave it as well.
-                    let mut typed = MSG::default();
-                    let _ = PeekMessageW(&mut typed, Some(hwnd), WM_CHAR, WM_CHAR, PM_REMOVE);
+                    drop_typed_char(hwnd);
                     LRESULT(0)
                 } else {
                     DefWindowProcW(hwnd, msg, wparam, lparam)

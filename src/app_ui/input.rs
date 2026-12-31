@@ -37,6 +37,9 @@ impl AppUi {
             self.glide_wheel(GlideList::TransferUnmatched, px);
             return;
         }
+        if self.update_modal.is_some() || self.ne_inbox.create_playlist_open {
+            return;
+        }
         if let Some(ref cm) = self.context_menu {
             let (mx, my) = self.mouse_pos;
             if cm.has_floating_submenu()
@@ -612,6 +615,13 @@ impl AppUi {
             self.menu_char_input(ch);
             return true;
         }
+        if self.has_blocking_modal() {
+            // Of what is typed only Space passes a dialog.
+            if ch == ' ' {
+                self.execute_action(UiAction::TogglePlayPause);
+            }
+            return ch == ' ';
+        }
         if self.show_settings_overlay && !self.settings_window_view {
             return self.settings_overlay_text(ch);
         }
@@ -809,24 +819,13 @@ impl AppUi {
 
     pub fn on_paste_text(&mut self, pasted: &str) -> bool {
         self.note_user_interaction();
+        if self.qr_zoom_open || self.close_prompt_open {
+            return false;
+        }
         if self.local_playlist_dialog.is_some() {
             if self.focused_text_field() == Some(TextFieldId::PlaylistName) {
                 self.text_field_paste(TextFieldId::PlaylistName, pasted);
             }
-            return true;
-        }
-        if self.qr_zoom_open {
-            return false;
-        }
-        if self.close_prompt_open {
-            return false;
-        }
-        if self.show_settings_overlay && !self.settings_window_view {
-            return self.settings_overlay_paste(pasted);
-        }
-        if self.language_picker_focused() {
-            self.settings_nav.lyrics_font_language_query = pasted.trim().chars()
-                .filter(|c| !c.is_control()).take(24).collect();
             return true;
         }
         if self.ne_inbox.create_playlist_open || self.ne_inbox.open {
@@ -839,6 +838,17 @@ impl AppUi {
             if self.join_listen_together_from_text(pasted) {
                 return true;
             }
+        }
+        if self.has_blocking_modal() {
+            return false;
+        }
+        if self.show_settings_overlay && !self.settings_window_view {
+            return self.settings_overlay_paste(pasted);
+        }
+        if self.language_picker_focused() {
+            self.settings_nav.lyrics_font_language_query = pasted.trim().chars()
+                .filter(|c| !c.is_control()).take(24).collect();
+            return true;
         }
         if self.show_lyrics_overlay {
             let trimmed = pasted.trim().trim_matches('"');
@@ -1368,6 +1378,13 @@ impl AppUi {
             return true;
         }
 
+        if self.local_playlist_dialog.is_some()
+            && !self.close_prompt_open
+            && self.press_text_field(TextFieldId::PlaylistName, x, y)
+        {
+            self.active_drag = Some(ActiveDrag::FieldTextSelect);
+            return true;
+        }
         if self.center_prompt_open()
             || self.artist_picker_modal.is_some()
             || self.comments_modal.open
@@ -1381,12 +1398,8 @@ impl AppUi {
             return self.settings_overlay_mouse_down(x, y);
         }
 
-        if self.show_lyrics_overlay {
-            if self.context_menu.is_some()
-                || self.listen_together.modal_open
-                || self.update_modal.is_some()
-                || self.whats_new_modal.is_some()
-            {
+        if self.show_lyrics_overlay && !self.has_blocking_modal() {
+            if self.context_menu.is_some() || self.region_above_lyrics(x, y).is_some() {
                 return true;
             }
             if let Some(hz) = self
@@ -1645,6 +1658,7 @@ impl AppUi {
         // starts when pressing directly on the portrait video surface outside buttons/controls.
         if self.bili_video_stage.open
             && !self.is_window_fullscreen
+            && !self.has_blocking_modal()
             && self.bili_video_stage.active_aspect_class
                 == page_bili_video::BiliVideoAspectClass::Portrait
             && self.bili_video_stage.active_popover.is_none()
@@ -1669,12 +1683,6 @@ impl AppUi {
             }
         }
 
-        if self.local_playlist_dialog.is_some()
-            && self.press_text_field(TextFieldId::PlaylistName, x, y)
-        {
-            self.active_drag = Some(ActiveDrag::FieldTextSelect);
-            return true;
-        }
         if self.ne_inbox.open || self.ne_inbox.create_playlist_open {
             if let Some(id) = self.focused_text_field() {
                 if self.press_text_field(id, x, y) {
@@ -1683,10 +1691,9 @@ impl AppUi {
             }
             return true;
         }
-        if self.center_prompt_open()
+        if self.has_blocking_modal()
             || self.show_output_device_popover
             || self.show_sidebar_footer_popover
-            || self.local_folder_modal.is_some()
         {
             return true;
         }
@@ -1988,11 +1995,7 @@ impl AppUi {
         }
 
         if self.show_lyrics_overlay {
-            if self.context_menu.is_some()
-                || self.listen_together.modal_open
-                || self.update_modal.is_some()
-                || self.whats_new_modal.is_some()
-            {
+            if self.context_menu.is_some() || self.has_blocking_modal() {
                 let hit = self
                     .hit_regions
                     .iter()
@@ -2007,15 +2010,7 @@ impl AppUi {
                 }
                 return true;
             }
-            if let Some(act) = self
-                .hit_regions
-                .iter()
-                .rev()
-                .find(|hr| {
-                    matches!(hr.action, UiAction::ToggleBiliVideoStage) && hr.rect.contains(x, y)
-                })
-                .map(|hr| hr.action.clone())
-            {
+            if let Some(act) = self.region_above_lyrics(x, y).map(|hr| hr.action.clone()) {
                 self.execute_action(act);
                 return true;
             }
@@ -2124,11 +2119,8 @@ impl AppUi {
             return false;
         }
         if self.show_lyrics_overlay && self.context_menu.is_none() {
-            let video_button = self.hit_regions.iter().any(|h| {
-                matches!(h.action, UiAction::ToggleBiliVideoStage) && h.rect.contains(x, y)
-            });
             let top = self.lyrics_view.hit_zones.iter().rev().find(|z| z.rect.contains(x, y));
-            return !video_button
+            return self.region_above_lyrics(x, y).is_none()
                 && top.is_some_and(|z| {
                     matches!(
                         z.action,
@@ -2156,6 +2148,15 @@ impl AppUi {
         })
     }
 
+    /// The video button or the toast at this point: they lie above the lyrics page, which finds its
+    /// own targets in `hit_zones`.
+    fn region_above_lyrics(&self, x: f32, y: f32) -> Option<&HitRegion> {
+        self.hit_regions.iter().rev().find(|h| {
+            matches!(h.action, UiAction::ToggleBiliVideoStage | UiAction::DismissBanner)
+                && h.rect.contains(x, y)
+        })
+    }
+
     /// Identifies what a click at this point would act on; 0 for nothing.
     fn pointer_target(&self, x: f32, y: f32) -> u64 {
         // The settings surface compares its own presses.
@@ -2164,10 +2165,11 @@ impl AppUi {
         }
         let on_lyrics =
             self.show_lyrics_overlay && !self.has_blocking_modal() && self.context_menu.is_none();
-        let hit = self.hit_regions.iter().rev().find(|h| {
-            h.rect.contains(x, y)
-                && (!on_lyrics || matches!(h.action, UiAction::ToggleBiliVideoStage))
-        });
+        let hit = if on_lyrics {
+            self.region_above_lyrics(x, y)
+        } else {
+            self.hit_regions.iter().rev().find(|h| h.rect.contains(x, y))
+        };
         if let Some(h) = hit {
             return key_focus::action_key(&h.action);
         }
@@ -2572,6 +2574,7 @@ impl AppUi {
             self.settings_overlay_focus_search();
             return;
         }
+        self.close_menus();
         if self.focus_page_filter() {
             return;
         }
@@ -3452,6 +3455,15 @@ impl AppUi {
         {
             return false;
         }
+        let opens_page = match slot {
+            GlobalHotkeySlot::ToggleMinimalMode => !self.minimal_mode,
+            GlobalHotkeySlot::ToggleLyricsOverlay => !self.show_lyrics_overlay,
+            _ => false,
+        };
+        if opens_page && self.has_blocking_modal() {
+            // Not every dialog shows there, but each keeps the keyboard.
+            return false;
+        }
         match slot {
             GlobalHotkeySlot::PlayPause => self.execute_action(UiAction::TogglePlayPause),
             GlobalHotkeySlot::NextTrack => self.execute_action(UiAction::NextTrack),
@@ -3603,10 +3615,6 @@ impl AppUi {
             self.execute_action(UiAction::LocalBatchClosePlaylistMenu);
             return true;
         }
-        if self.route == PageRoute::LocalMusic && self.local_batch.active {
-            self.execute_action(UiAction::ExitLocalBatchMode);
-            return true;
-        }
         if self.artist_picker_modal.is_some() {
             self.execute_action(UiAction::CloseArtistPicker);
             return true;
@@ -3686,6 +3694,14 @@ impl AppUi {
         }
         if self.narrow_sidebar_overlay_open && !self.show_lyrics_overlay {
             self.execute_action(UiAction::CloseNarrowSidebarOverlay);
+            return true;
+        }
+        if self.route == PageRoute::LocalMusic
+            && self.local_batch.active
+            && !self.show_lyrics_overlay
+            && !self.bili_video_stage.open
+        {
+            self.execute_action(UiAction::ExitLocalBatchMode);
             return true;
         }
         if self.sidebar_edit_mode && !self.show_lyrics_overlay && !self.minimal_mode {
