@@ -9105,9 +9105,13 @@ fn player_bar_volume_and_times_give_way_to_the_title_in_order() {
             .expect("title zone")
             .rect;
         let more = find(|a| matches!(a, UiAction::ToggleMorePopover)).expect("more");
-        let lyrics = find(|a| matches!(a, UiAction::ToggleDesktopLyrics)).expect("desktop lyrics");
+        // The first to go, as the "more" popover has it too.
+        let lyrics = find(|a| matches!(a, UiAction::ToggleDesktopLyrics));
         let queue = find(|a| matches!(a, UiAction::ToggleQueuePopover)).expect("queue");
-        assert!(more.x < lyrics.x && lyrics.x < queue.x && queue.x - more.x == 108.0);
+        if let Some(lyrics) = lyrics {
+            assert!(more.x < lyrics.x && lyrics.x < queue.x);
+        }
+        assert_eq!(queue.x - more.x, if lyrics.is_some() { 108.0 } else { 72.0 });
         assert!(title.right() <= more.x && progress.right() <= more.x);
         if let Some(bar) = volume {
             assert!(bar.x > queue.right() && bar.right() < width as f32 - 24.0);
@@ -9198,6 +9202,8 @@ fn player_bar_volume_and_times_give_way_to_the_title_in_order() {
         dropped_volume |= !volume;
         assert!(!volume || title_w >= 149.0, "{width}: slider squeezes the title to {title_w}");
         assert!(times || !volume, "{width}: times must outlast the slider");
+        let lyrics = ui.hit_regions.iter().any(|h| matches!(h.action, UiAction::ToggleDesktopLyrics));
+        assert!(volume || !lyrics, "{width}: the volume went before desktop lyrics");
     }
     assert!(dropped_volume);
 

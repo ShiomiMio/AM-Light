@@ -59,6 +59,12 @@ pub(in crate::app_ui) fn fit_player_bar(room: f32, widths: [f32; 5]) -> BarFit {
     fit
 }
 
+/// Room for the elapsed and the remaining time beside the progress line.
+fn mini_times_w(duration_sec: f64) -> [f32; 2] {
+    let elapsed = format_dur(duration_sec).len() as f32 * 5.8 + 4.0;
+    [elapsed, elapsed + 5.0]
+}
+
 /// Minimal Mode floating Now Playing glass capsule metrics (concentric with 40 DIP cover & ring).
 pub(crate) const MINIMAL_PILL_HEIGHT: f32 = 54.0;
 pub(crate) const MINIMAL_PILL_MARGIN_X: f32 = 8.0;
@@ -5473,8 +5479,8 @@ impl AppUi {
         hov_t
     }
 
-    /// Second line of the player bar. Clear glass lets bright covers through, so the usual grey is
-    /// not enough there.
+    /// Second line of the player bar and of the songs in the queue. Clear glass lets bright covers
+    /// through, so the usual grey is not enough there.
     pub(in crate::app_ui) fn bar_secondary_ink(&self) -> Color {
         let on_glass = if self.glass_off() { 0.0 } else { 0.55 };
         Theme::text_secondary().lerp(Theme::text_primary(), on_glass)
@@ -5744,8 +5750,16 @@ impl AppUi {
             }
         }
         let cover_w = if layout.player_bar.hide_cover { 0.0 } else { 54.0 };
+        // The times beside the progress line go after the volume. The line starts below the cover
+        // and is 4 shorter than the room behind it.
+        let times_w = if self.settings.player_bar_show_progress_time && self.smtc.duration_sec > 0.5
+        {
+            mini_times_w(self.smtc.duration_sec).iter().sum::<f32>()
+        } else {
+            0.0
+        };
         // 12 + 4 at the left end, 18 at the right one.
-        let room = pill.w - 34.0 - slots_w - cover_w;
+        let room = pill.w - 34.0 - slots_w - cover_w - (times_w + 4.0 - cover_w).max(0.0);
         let sleep_counts = matches!(self.sleep_timer, SleepTimerMode::Minutes { .. });
         let sleep_full_w = sleep_badge_opt.as_ref().map_or(0.0, |b| {
             let text_w = if sleep_counts {
@@ -6197,8 +6211,7 @@ impl AppUi {
                 // Sized for the longest value so the line keeps its ends while time ticks.
                 let mut labels = None;
                 if self.settings.player_bar_show_progress_time {
-                    let left_w = format_dur(self.smtc.duration_sec).len() as f32 * 5.8 + 4.0;
-                    let right_w = left_w + 5.0;
+                    let [left_w, right_w] = mini_times_w(self.smtc.duration_sec);
                     if meta_rect.w >= MINI_META_MIN_W && pb.w - left_w - right_w >= MINI_META_MIN_W
                     {
                         let time_y = pb.center_y() - 7.5;
