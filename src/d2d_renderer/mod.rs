@@ -373,6 +373,8 @@ mod language_fonts;
 mod live_parts;
 mod player_glyphs;
 mod popup;
+#[cfg(feature = "full-app")]
+pub(crate) use icon_art::IconOutline;
 pub(crate) use language_fonts::LanguageFontSet;
 use language_fonts::{apply_ui_text_locale, ui_text_key_seed, UI_BASELINE_EM, UI_LINE_HEIGHT_EM};
 

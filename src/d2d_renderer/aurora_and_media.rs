@@ -4038,37 +4038,8 @@ impl D2DRenderer {
                 IconGeomKind::ArtStroke(icon) | IconGeomKind::ArtFill(icon) => {
                     let art = icon_art::icon_art(icon)?;
                     let filled = matches!(kind, IconGeomKind::ArtFill(_));
-                    let (data, begin) = if filled {
-                        (art.fill, D2D1_FIGURE_BEGIN_FILLED)
-                    } else {
-                        (art.stroke, D2D1_FIGURE_BEGIN_HOLLOW)
-                    };
-                    sink.SetFillMode(D2D1_FILL_MODE_WINDING);
-                    let mut open = false;
-                    icon_art::walk_path(data, |op| match op {
-                        icon_art::PathOp::Move(x, y) => {
-                            if open {
-                                sink.EndFigure(D2D1_FIGURE_END_OPEN);
-                            }
-                            sink.BeginFigure(pt2(x, y), begin);
-                            open = true;
-                        }
-                        icon_art::PathOp::Line(x, y) => sink.AddLine(pt2(x, y)),
-                        icon_art::PathOp::Cubic([x1, y1, x2, y2, x, y]) => {
-                            sink.AddBezier(&D2D1_BEZIER_SEGMENT {
-                                point1: pt2(x1, y1),
-                                point2: pt2(x2, y2),
-                                point3: pt2(x, y),
-                            });
-                        }
-                        icon_art::PathOp::Close => {
-                            sink.EndFigure(D2D1_FIGURE_END_CLOSED);
-                            open = false;
-                        }
-                    });
-                    if open {
-                        sink.EndFigure(D2D1_FIGURE_END_OPEN);
-                    }
+                    let data = if filled { art.fill } else { art.stroke };
+                    icon_art::trace_path(&sink, data, filled);
                 }
                 IconGeomKind::RadioArcs => {
                     for r in [0.46f32, 0.78f32] {
@@ -4526,7 +4497,7 @@ impl D2DRenderer {
         let cx = rect.center_x();
         let cy = rect.center_y();
         let s = rect.w.min(rect.h) * 0.5;
-        let sw = (s * 0.17).clamp(1.35, 2.1);
+        let sw = icon_art::icon_stroke_width(s);
 
         if let Some(art) = icon_art::icon_art(icon) {
             if !art.fill.is_empty() {
