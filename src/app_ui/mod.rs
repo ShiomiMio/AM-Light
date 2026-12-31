@@ -707,6 +707,8 @@ pub struct AppUi {
     newest_start: tokio::sync::watch::Sender<queue_control::NewestStart>,
     /// Playback is being started by the app itself (next song, skipped song), not by the user.
     auto_starting: bool,
+    /// The start is the answer to a press of Next.
+    answering_next: bool,
     consecutive_play_failures: u32,
     last_user_nav: Option<Instant>,
     /// When a skip was last sent to Spotify or the web player, and the song shown at that moment.

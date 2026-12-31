@@ -829,6 +829,22 @@ fn a_pause_is_not_listening() {
 }
 
 #[test]
+fn next_passes_over_a_song_that_fails_but_a_chosen_song_does_not() {
+    let mut ui = ui_playing(PlaybackBackend::Local, &[], "local:n0");
+    ui.hybrid_queue = songs(&["local:n0", "local:n1", "local:n2"]);
+    ui.hybrid_queue_active = true;
+    let passes = || native_player::passes_over_failure(native_player::current_session_gen());
+    ui.execute_action(UiAction::NextTrack);
+    assert_eq!(ui.hybrid_queue_index, 1);
+    assert!(passes());
+    ui.play_single_hybrid_track_at(2, None);
+    assert!(!passes());
+    ui.play_next_queue = songs(&["local:q"]).into();
+    ui.execute_action(UiAction::NextTrack);
+    assert!(passes(), "a waiting song as well");
+}
+
+#[test]
 fn play_after_the_sleep_timer_ended_a_song_starts_the_next_one() {
     let mut ui = ui_playing(PlaybackBackend::Local, &[], "local:a");
     ui.hybrid_queue = songs(&["local:a", "local:b"]);

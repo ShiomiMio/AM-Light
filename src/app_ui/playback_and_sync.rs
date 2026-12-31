@@ -262,6 +262,7 @@ impl AppUi {
         self.clear_netease_personal_fm();
         self.lyrics_queue_version = self.lyrics_queue_version.wrapping_add(1);
         let auto = self.auto_starting;
+        let pass_over = auto || self.answering_next;
         if !auto {
             self.note_user_navigation();
         }
@@ -310,6 +311,8 @@ impl AppUi {
             };
             if auto {
                 native_player::mark_auto_start(transition_gen);
+            } else if pass_over {
+                native_player::mark_next_press(transition_gen);
             }
             let queue_replace = match live_index {
                 Some(_) => None,
@@ -372,7 +375,7 @@ impl AppUi {
                     Ok(Err(e)) => {
                         if !native_player::is_download_cancelled_err(&e) {
                             fail_native_start(transition_gen).await;
-                            let _ = tx.send(ticket.failed(e, auto));
+                            let _ = tx.send(ticket.failed(e, pass_over));
                         }
                     }
                     Err(_) => {
@@ -381,7 +384,7 @@ impl AppUi {
                             &format!("Native track start timed out after 25s (backend={:?})", target_be),
                         );
                         fail_native_start(transition_gen).await;
-                        let _ = tx.send(ticket.failed("播放超时，请重试", auto));
+                        let _ = tx.send(ticket.failed("播放超时，请重试", pass_over));
                     }
                 }
                 Self::post_ui_wake(hwnd);
@@ -427,12 +430,12 @@ impl AppUi {
                     }
                     Ok(Err(e)) => {
                         let _ = tx.send(AsyncMsg::WebAmStatusUpdated(web_am_player::get_status()));
-                        let _ = tx.send(ticket.failed(e, auto));
+                        let _ = tx.send(ticket.failed(e, pass_over));
                     }
                     Err(_) => {
                         crate::logger::error("playback", "Web AM track start timed out after 25s");
                         let _ = tx.send(AsyncMsg::WebAmStatusUpdated(web_am_player::get_status()));
-                        let _ = tx.send(ticket.failed("播放超时，请重试", auto));
+                        let _ = tx.send(ticket.failed("播放超时，请重试", pass_over));
                     }
                 }
                 Self::post_ui_wake(hwnd);
@@ -476,14 +479,14 @@ impl AppUi {
                         let _ = tx.send(AsyncMsg::SpotifyStatusUpdated(
                             spotify_player::get_status(),
                         ));
-                        let _ = tx.send(ticket.failed(e, auto));
+                        let _ = tx.send(ticket.failed(e, pass_over));
                     }
                     Err(_) => {
                         crate::logger::error("playback", "Spotify track start timed out after 25s");
                         let _ = tx.send(AsyncMsg::SpotifyStatusUpdated(
                             spotify_player::get_status(),
                         ));
-                        let _ = tx.send(ticket.failed("播放超时，请重试", auto));
+                        let _ = tx.send(ticket.failed("播放超时，请重试", pass_over));
                     }
                 }
                 Self::post_ui_wake(hwnd);
@@ -552,14 +555,14 @@ impl AppUi {
                     let _ = tx.send(AsyncMsg::PlaybackUpdated(st));
                 }
                 Ok(Ok(Err(e))) => {
-                    let _ = tx.send(ticket.failed(e, auto));
+                    let _ = tx.send(ticket.failed(e, pass_over));
                 }
                 Ok(Err(e)) => {
-                    let _ = tx.send(ticket.failed(e.to_string(), auto));
+                    let _ = tx.send(ticket.failed(e.to_string(), pass_over));
                 }
                 Err(_) => {
                     crate::logger::error("playback", "AM Native track start timed out after 25s");
-                    let _ = tx.send(ticket.failed("播放超时，请重试", auto));
+                    let _ = tx.send(ticket.failed("播放超时，请重试", pass_over));
                 }
             }
             Self::post_ui_wake(hwnd);
@@ -871,7 +874,7 @@ impl AppUi {
             self.bili_video_engine.stop();
             self.bili_video_stage.presented_frame_session_id = 0;
         }
-        if is_next && self.play_queued_next() {
+        if is_next && self.next_pressed(|ui| ui.play_queued_next()) {
             return;
         }
         if self.control_pending_hybrid_song(effective_act, seek_sec) {
@@ -899,7 +902,7 @@ impl AppUi {
                         self.bili_video_engine.stop();
                         self.bili_video_stage.presented_frame_session_id = 0;
                     }
-                    if self.advance_hybrid_queue(1) {
+                    if self.next_pressed(|ui| ui.advance_hybrid_queue(1)) {
                         return;
                     }
                     if is_bili_video_nav {

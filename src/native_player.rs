@@ -1670,6 +1670,18 @@ pub fn is_auto_start(gen: u64) -> bool {
     gen != 0 && AUTO_START_GEN.load(Ordering::Acquire) == gen
 }
 
+/// Generation started by pressing Next. The user wants to hear what comes, not this very song.
+static NEXT_PRESS_GEN: AtomicU64 = AtomicU64::new(0);
+
+pub fn mark_next_press(gen: u64) {
+    NEXT_PRESS_GEN.store(gen, Ordering::Release);
+}
+
+/// Whether the song after it is tried when the start of `gen` fails.
+pub fn passes_over_failure(gen: u64) -> bool {
+    is_auto_start(gen) || (gen != 0 && NEXT_PRESS_GEN.load(Ordering::Acquire) == gen)
+}
+
 /// Set while the UI holds "play next" songs, which come before the rest of the native queue.
 static EXTERNAL_NEXT_PENDING: AtomicBool = AtomicBool::new(false);
 
@@ -6315,6 +6327,8 @@ pub fn start_playback_file_for_gen(
         // At once: the song before is still playing and takes any other new session for the user's.
         if expected_gen.is_some_and(is_auto_start) {
             mark_auto_start(gen);
+        } else if expected_gen.is_some_and(passes_over_failure) {
+            mark_next_press(gen);
         }
         cancel_downloads_older_than_inner(gen);
 
@@ -6590,6 +6604,8 @@ fn start_playback_range_stream_inner(
         // At once: the song before is still playing and takes any other new session for the user's.
         if expected_gen.is_some_and(is_auto_start) {
             mark_auto_start(gen);
+        } else if expected_gen.is_some_and(passes_over_failure) {
+            mark_next_press(gen);
         }
         cancel_downloads_older_than_inner(gen);
         proxy.bind_session_gen(gen);
@@ -7434,6 +7450,9 @@ pub fn control(action: &str, value: Option<f64>) -> Result<SmtcState, String> {
                         || BILI_VIDEO_HOLD_AUDIO.load(Ordering::Acquire))
                 {
                     arm_bili_video_startup_hold_for_gen(next_gen);
+                }
+                if act == "next" {
+                    mark_next_press(next_gen);
                 }
                 let req = build_auto_advance_dispatch_locked(&mut g, tag, next_idx, tr, next_gen);
                 let sr = next_snapshot_rev();
@@ -13310,6 +13329,11 @@ mod tests {
         mark_transition_failed(gen);
         let _ = control("next", None).unwrap();
         assert_eq!(seen.lock().unwrap().last().unwrap().1, "ne:b");
+        // Next is no choice of that very song, so a failure goes on to the one behind it.
+        let gen = current_session_gen();
+        assert!(passes_over_failure(gen) && !is_auto_start(gen));
+        let _ = control("prev", None).unwrap();
+        assert!(!passes_over_failure(current_session_gen()));
     }
 
     #[test]

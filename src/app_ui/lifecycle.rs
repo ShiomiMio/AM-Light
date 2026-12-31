@@ -549,6 +549,7 @@ impl AppUi {
             play_start_seq: 0,
             newest_start: Default::default(),
             auto_starting: false,
+            answering_next: false,
             consecutive_play_failures: 0,
             last_user_nav: None,
             skipped_from: None,
@@ -1014,7 +1015,7 @@ impl AppUi {
                                     let _ = tx_i.send(AsyncMsg::TrackStartFailed {
                                         request: StartRequest::Native(expected_gen),
                                         error: e,
-                                        auto: native_player::is_auto_start(expected_gen),
+                                        auto: native_player::passes_over_failure(expected_gen),
                                     });
                                 }
                             }
@@ -1028,7 +1029,7 @@ impl AppUi {
                                     request: StartRequest::Native(expected_gen),
                                     error: "播放超时，请重试"
                                         .to_string(),
-                                    auto: native_player::is_auto_start(expected_gen),
+                                    auto: native_player::passes_over_failure(expected_gen),
                                 });
                             }
                         }

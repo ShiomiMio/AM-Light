@@ -159,6 +159,15 @@ impl AppUi {
         res
     }
 
+    /// Runs `f` with its playback starts marked as the answer to Next: one that fails is passed
+    /// over as well, since the user did not choose that song.
+    pub(in crate::app_ui) fn next_pressed<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
+        let outer = std::mem::replace(&mut self.answering_next, true);
+        let res = f(self);
+        self.answering_next = outer;
+        res
+    }
+
     /// Engine for a song of a mixed or queued list. Apple Music ids carry no prefix, so they must
     /// not fall back to whichever source is playing or being browsed.
     pub(in crate::app_ui) fn queued_track_backend(
@@ -421,7 +430,7 @@ impl AppUi {
         let skip = match fault.kind {
             PlaybackFaultKind::FormatUnsupported => true,
             PlaybackFaultKind::Track => {
-                !fault.was_heard && native_player::is_auto_start(fault.gen)
+                !fault.was_heard && native_player::passes_over_failure(fault.gen)
             }
             PlaybackFaultKind::Device => false,
         };
