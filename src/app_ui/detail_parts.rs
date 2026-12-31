@@ -342,6 +342,12 @@ pub(in crate::app_ui) fn draw_hero_title(
     top + h + 4.0
 }
 
+/// Where a title of width `w` starts: in the middle, or as close to it as the gap allows. A cut title
+/// fills the gap, and then rounding may put `right - w` a hair before `left`.
+pub(in crate::app_ui) fn title_x(center: f32, w: f32, left: f32, right: f32) -> f32 {
+    (center - w * 0.5).min(right - w).max(left)
+}
+
 impl AppUi {
     /// `0` while the title in the header is in view, `1` once it has gone under the top bar.
     /// Follows the scroll position, so it needs no animation of its own.
@@ -434,7 +440,7 @@ impl AppUi {
             let art_w = if has_art { 34.0 } else { 0.0 };
             let text_w = r.measure_single_line_text_width(&name, 14.5, 650) + 2.0;
             let w = (art_w + text_w).min(right - left);
-            let x = (area.center_x() - w * 0.5).clamp(left, right - w);
+            let x = title_x(area.center_x(), w, left, right);
             let y = top + (1.0 - t) * 7.0;
             if let Some(detail) = art_of {
                 let art = RectF::new(x, y + (btn_h - 26.0) * 0.5, 26.0, 26.0);

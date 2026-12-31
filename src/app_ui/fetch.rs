@@ -2064,12 +2064,7 @@ impl AppUi {
                 }
             });
         }
-        if lib_songs_touched {
-            self.lib_songs_rev = self.lib_songs_rev.wrapping_add(1);
-        }
-        if lib_cards_touched {
-            self.lib_cards_rev = self.lib_cards_rev.wrapping_add(1);
-        }
+        self.library_covers_changed(lib_songs_touched, lib_cards_touched);
         updated
     }
 

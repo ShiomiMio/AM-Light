@@ -276,6 +276,9 @@ pub(super) fn large_library(s: &mut Stage) {
         s.ui.lib_songs_rev += 1;
         s.route(PageRoute::LibSongs);
     });
+    work(s, "library: 4 covers found", &mut |s| {
+        s.ui.apply_local_covers_matched(&found(12));
+    });
     for (backend, ch) in [(PlaybackBackend::AppleMusicNative, 'a'), (PlaybackBackend::Local, 'b')] {
         s.ui.settings.playback_backend = backend;
         s.route(PageRoute::Search);

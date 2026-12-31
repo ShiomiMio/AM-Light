@@ -1182,6 +1182,10 @@ impl AppUi {
         } else if self.bili_video_stage.open && self.bili_video_stage.danmaku_focused {
             self.bili_video_stage.danmaku_focused = false;
             self.bili_video_stage.danmaku_input_rect
+        } else if self.ne_inbox.open && self.ne_inbox.composer_focused {
+            self.ne_inbox.composer_focused = false;
+            let field = |h: &&HitRegion| matches!(h.action, UiAction::NetEaseInboxFocusComposer);
+            self.hit_regions.iter().find(field).map_or(RectF::default(), |h| h.rect)
         } else {
             return false;
         };

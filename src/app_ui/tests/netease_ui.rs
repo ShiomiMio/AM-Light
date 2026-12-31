@@ -937,6 +937,11 @@ fn netease_conversation_opens_at_the_newest_message_and_keeps_drafts_apart() {
     ui.execute_action(UiAction::NetEaseInboxBackToList);
     open_thread(&mut ui, 7);
     assert_eq!(ui.ne_inbox.composer_text, "acb");
+    // Tab leaves the message field for the button beside it, and Enter there sends.
+    ui.step_and_render_ex(&mut renderer, 0.016, false);
+    assert!(ui.on_focus_key(0x09, false, false, false, false));
+    assert!(!ui.text_input_active());
+    assert!(matches!(ui.focused_action(), Some(UiAction::NetEaseInboxSend)));
     ui.execute_action(UiAction::NetEaseInboxBackToList);
     open_thread(&mut ui, 8);
     assert_eq!(ui.ne_inbox.composer_text, "");

@@ -188,6 +188,13 @@ impl LibraryViewCache {
         self.shown = Arc::new(view);
         Arc::clone(&self.shown)
     }
+
+    /// Follows a revision that brought only covers: neither order nor filter look at those.
+    fn keep(&mut self, page: LibraryPage, was: u64, now: u64) {
+        if let Some(key) = self.key.as_mut().filter(|key| (key.0, key.1) == (page, was)) {
+            key.1 = now;
+        }
+    }
 }
 
 /// The filter of the library pages. It belongs to the page it was typed on, so it is still there
@@ -294,13 +301,39 @@ impl AppUi {
         true
     }
 
-    /// What `LibrarySongs` shows now.
-    pub(in crate::app_ui) fn library_songs_view(&self, songs: &[AgentTrackInput]) -> Arc<LibraryView> {
+    fn library_songs_rev(&self, songs: &[AgentTrackInput]) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
         track_slice_o1_sig(songs, self.lib_songs_rev).hash(&mut h);
         pending_sync_o1_sig(&self.am_pending_sync).hash(&mut h);
-        self.library_view(LibraryPage::Songs, h.finish(), songs)
+        h.finish()
+    }
+
+    /// What `LibrarySongs` shows now.
+    pub(in crate::app_ui) fn library_songs_view(&self, songs: &[AgentTrackInput]) -> Arc<LibraryView> {
+        self.library_view(LibraryPage::Songs, self.library_songs_rev(songs), songs)
+    }
+
+    /// Songs or cards of the library got covers. They arrive a few at a time while the page
+    /// scrolls, and sorting a large library again for each few would hold up the scrolling.
+    pub(in crate::app_ui) fn library_covers_changed(&mut self, songs: bool, cards: bool) {
+        if songs {
+            let on_page = self.library_page() == Some(LibraryPage::Songs);
+            let was = on_page.then(|| self.library_songs_rev(&self.lib_songs_with_hybrid_arc()));
+            self.lib_songs_rev = self.lib_songs_rev.wrapping_add(1);
+            if let Some(was) = was {
+                let now = self.library_songs_rev(&self.lib_songs_with_hybrid_arc());
+                self.cached_library_view.borrow_mut().keep(LibraryPage::Songs, was, now);
+            }
+        }
+        if cards {
+            let was = self.lib_cards_rev;
+            self.lib_cards_rev = was.wrapping_add(1);
+            let mut cache = self.cached_library_view.borrow_mut();
+            for page in [LibraryPage::Albums, LibraryPage::Artists] {
+                cache.keep(page, was, self.lib_cards_rev);
+            }
+        }
     }
 
     fn library_view<T: LibraryItem>(&self, page: LibraryPage, rev: u64, items: &[T]) -> Arc<LibraryView> {

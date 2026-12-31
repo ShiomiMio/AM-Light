@@ -407,3 +407,16 @@ fn detail_page_rows_header_and_buttons_react_where_they_are_drawn() {
         assert_eq!(ui.page_title, "歌曲");
     });
 }
+
+#[test]
+fn a_cut_title_stays_in_its_gap_while_the_sidebar_moves() {
+    let right = 853.3333 - 150.0;
+    for step in 0..=5000 {
+        let left = 264.0 * (step as f32 * 0.000_137) + 120.0;
+        let x = title_x(500.0, right - left, left, right);
+        assert!((x - left).abs() < 0.01, "{x} at {left}");
+    }
+    assert_eq!(title_x(500.0, 100.0, 120.0, 700.0), 450.0);
+    assert_eq!(title_x(500.0, 100.0, 120.0, 520.0), 420.0);
+    assert_eq!(title_x(500.0, 100.0, 480.0, 700.0), 480.0);
+}
