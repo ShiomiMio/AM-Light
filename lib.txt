@@ -1,0 +1,99 @@
+===== large_library
+    Finished `test` profile [unoptimized] target(s) in 0.21s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 5 tests
+test app_ui::tests::large_library::a_list_in_use_elsewhere_still_gets_its_covers ... ok
+test app_ui::tests::large_library::found_covers_reach_every_kept_list_without_working_it_out_again ... ok
+test app_ui::tests::large_library::songs_on_screen_get_their_covers_looked_up_before_those_scrolled_away ... ok
+test app_ui::tests::large_library::typing_in_the_filter_keeps_the_sorted_library ... ok
+test app_ui::tests::local_library::sorting_a_large_library_stays_fast ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 1637 filtered out; finished in 0.17s
+
+===== background_work
+    Finished `test` profile [unoptimized] target(s) in 0.15s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 5 tests
+test app_ui::tests::background_work::a_bilibili_page_that_loads_only_animates_itself ... ok
+test app_ui::tests::background_work::a_library_sync_only_animates_the_pages_with_its_button ... ok
+test app_ui::tests::background_work::a_playlist_transfer_animates_until_its_ring_shows_progress ... ok
+test app_ui::tests::background_work::the_icon_in_the_queue_and_a_sync_never_stutter ... ok
+test app_ui::tests::background_work::the_small_window_does_not_keep_the_rate_of_the_page_before ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 1637 filtered out; finished in 1.00s
+
+===== artwork_requests
+    Finished `test` profile [unoptimized] target(s) in 0.15s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 4 tests
+test app_ui::tests::artwork_requests::a_cover_that_waits_for_its_upload_is_not_loaded_twice ... ok
+test app_ui::tests::artwork_requests::a_cover_the_network_did_not_deliver_is_asked_for_again_on_the_same_page ... ok
+test app_ui::tests::artwork_requests::covers_on_screen_load_after_scrolling_changing_pages_and_a_full_queue ... ok
+test app_ui::tests::artwork_requests::going_back_gives_failed_covers_another_chance ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 1638 filtered out; finished in 1.08s
+
+===== live_tick
+    Finished `test` profile [unoptimized] target(s) in 0.15s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 4 tests
+test app_ui::live_tick::tests::a_position_report_alone_is_no_visible_change ... ok
+test app_ui::live_tick::tests::empty_live_patches_skip_live_tick_without_present_errors ... ok
+test app_ui::live_tick::tests::input_and_overlays_bring_back_full_frames ... FAILED
+test app_ui::live_tick::tests::ticks_during_playback_leave_the_same_picture_as_full_frames ... ok
+
+failures:
+
+---- app_ui::live_tick::tests::input_and_overlays_bring_back_full_frames stdout ----
+
+thread 'app_ui::live_tick::tests::input_and_overlays_bring_back_full_frames' (660) panicked at src\app_ui\live_tick.rs:327:13:
+assertion `left == right` failed: a banner is open
+  left: 122
+ right: 1
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    app_ui::live_tick::tests::input_and_overlays_bring_back_full_frames
+
+test result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 1638 filtered out; finished in 50.52s
+
+error: test failed, to rerun pass `--lib`
+===== tray_menu
+    Finished `test` profile [unoptimized] target(s) in 0.14s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 5 tests
+test tray_menu::tests::arrow_keys_walk_the_popup_by_row_and_skip_what_is_disabled ... ok
+test tray_menu::tests::tray_menu_offscreen_png_proofs ... ok
+test tray_menu::tests::tray_popup_layout_hit_tests_and_disables_lock_when_lyrics_off ... ok
+test tray_menu::tests::tray_popup_takes_the_keyboard_and_leaves_the_main_window_where_it_is ... ok
+test tray_menu::tests::tray_popup_work_area_placement_handles_bottom_top_and_negative_monitors ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 1637 filtered out; finished in 0.99s
+
+===== win_app::
+    Finished `test` profile [unoptimized] target(s) in 0.14s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 4 tests
+test win_app::instance::tests::a_closing_window_is_not_called_on ... ok
+test win_app::instance::tests::files_survive_the_way_to_the_other_instance ... ok
+test win_app::instance::tests::only_existing_files_are_taken_from_the_command_line ... ok
+test win_app::settings::tests::detached_settings_native_lifecycle ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 1638 filtered out; finished in 0.85s
+
+===== device_loss
+    Finished `test` profile [unoptimized] target(s) in 0.14s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 1 test
+test d2d_renderer::tests::renderer_draws_again_in_the_same_window_after_device_loss ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1641 filtered out; finished in 0.87s
+
