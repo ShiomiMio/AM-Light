@@ -1,5 +1,34 @@
 use super::*;
 
+/// The first `max` finds of every title rank, so that a large library is ranked before it is cut and
+/// no more than a page of it is kept.
+struct BestMatches<'a, T> {
+    by_rank: [Vec<&'a T>; 4],
+    max: usize,
+}
+
+impl<'a, T: Clone> BestMatches<'a, T> {
+    fn new(max: usize) -> Self {
+        Self { by_rank: Default::default(), max }
+    }
+
+    fn add(&mut self, rank: u8, item: &'a T, is_new: impl FnOnce() -> bool) {
+        let list = &mut self.by_rank[usize::from(rank)];
+        if list.len() < self.max && is_new() {
+            list.push(item);
+        }
+    }
+
+    /// Nothing that comes later can be among the best any more.
+    fn full(&self) -> bool {
+        self.by_rank[3].len() >= self.max
+    }
+
+    fn finish(self) -> Vec<T> {
+        self.by_rank.into_iter().rev().flatten().take(self.max).cloned().collect()
+    }
+}
+
 impl AppUi {
     pub(in crate::app_ui) fn post_win_msg(hwnd_val: usize, msg: u32) {
         if hwnd_val != 0 {
@@ -2826,34 +2855,21 @@ impl AppUi {
         }
         let title_q = q.to_lowercase();
 
-        let mut cards: Vec<&MediaCardItem> = Vec::new();
+        let mut cards = BestMatches::new(MAX_CARDS);
         let mut seen_cards: HashSet<(&str, &str)> = HashSet::new();
         let lists = ["playlists", "albums", "artists"].iter().filter_map(|k| self.lib_cards.get(*k));
         for c in self.sidebar_playlists.iter().chain(lists.flatten()) {
-            if cards.len() >= MAX_CARDS {
+            if contains_ascii_icase(&c.title, &q) || contains_ascii_icase(&c.subtitle, &q) {
+                let rank = page_search::title_rank(&c.title, &title_q);
+                cards.add(rank, c, || seen_cards.insert((&c.kind, &c.id)));
+            }
+            if cards.full() {
                 break;
             }
-            if (contains_ascii_icase(&c.title, &q) || contains_ascii_icase(&c.subtitle, &q))
-                && seen_cards.insert((&c.kind, &c.id))
-            {
-                cards.push(c);
-            }
         }
-        cards.sort_by_key(|c| std::cmp::Reverse(page_search::title_rank(&c.title, &title_q)));
 
-        let mut songs: Vec<&AgentTrackInput> = Vec::new();
+        let mut songs = BestMatches::new(MAX_SONGS);
         let mut seen_tracks: HashSet<&str> = HashSet::new();
-        let mut add = |tr| {
-            let tr: &AgentTrackInput = tr;
-            let found = contains_ascii_icase(&tr.name, &q)
-                || contains_ascii_icase(&tr.artist_name, &q)
-                || contains_ascii_icase(&tr.album_name, &q);
-            let tid = tr.effective_adam_id_str();
-            if found && seen_tracks.insert(if tid.is_empty() { &tr.name } else { tid }) {
-                songs.push(tr);
-            }
-            songs.len() < MAX_SONGS
-        };
         const MAX_CACHE_TRACK_SCAN: usize = 4_000;
         let active_backend = self.settings.playback_backend;
         let cached = self
@@ -2864,13 +2880,23 @@ impl AppUi {
             .flat_map(|det| &det.tracks)
             .take(MAX_CACHE_TRACK_SCAN);
         for tr in self.lib_songs.iter().chain(cached) {
-            if !add(tr) {
+            let in_title = contains_ascii_icase(&tr.name, &q);
+            if in_title
+                || contains_ascii_icase(&tr.artist_name, &q)
+                || contains_ascii_icase(&tr.album_name, &q)
+            {
+                let rank = if in_title { page_search::title_rank(&tr.name, &title_q) } else { 0 };
+                songs.add(rank, tr, || {
+                    let tid = tr.effective_adam_id_str();
+                    seen_tracks.insert(if tid.is_empty() { &tr.name } else { tid })
+                });
+            }
+            if songs.full() {
                 break;
             }
         }
-        songs.sort_by_key(|t| std::cmp::Reverse(page_search::title_rank(&t.name, &title_q)));
 
-        let (cards, songs) = (cards.into_iter().cloned().collect(), songs.into_iter().cloned().collect());
+        let (cards, songs) = (cards.finish(), songs.finish());
         self.search_local_cards = cards;
         self.search_local_songs = songs;
     }

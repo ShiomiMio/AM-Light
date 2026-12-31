@@ -248,6 +248,42 @@ fn sorting_a_large_library_stays_fast() {
     assert!(elapsed < std::time::Duration::from_secs(1), "{elapsed:?}");
 }
 
+/// The song the text names is found behind thousands that only share its artist.
+#[test]
+fn the_best_match_of_a_large_library_is_found() {
+    let _sandbox = crate::paths::ScopedTestDataDir::temp_unique("local_match_rank");
+    let mut ui = AppUi::new(0);
+    ui.lib_songs = (0..20_000)
+        .map(|i| AgentTrackInput {
+            id: format!("{}", 5_000_000 + i),
+            name: match i {
+                12_000 => "Night Drive Home".to_string(),
+                19_990 => "The Night Drive".to_string(),
+                19_999 => "Night Drive".to_string(),
+                _ => format!("Song number {i}"),
+            },
+            artist_name: "Night Drive Orchestra".to_string(),
+            album_name: format!("Album {}", i % 900),
+            ..Default::default()
+        })
+        .collect();
+    ui.search_query = "night drive".to_string();
+    let started = Instant::now();
+    ui.refresh_local_search_matches();
+    let all = started.elapsed();
+    let names: Vec<&str> = ui.search_local_songs.iter().map(|t| t.name.as_str()).collect();
+    assert_eq!(names[..4], ["Night Drive", "Night Drive Home", "The Night Drive", "Song number 0"]);
+    assert_eq!(names.len(), 200);
+
+    // One letter that is in every title is the slowest text.
+    ui.search_query = "n".to_string();
+    let started = Instant::now();
+    ui.refresh_local_search_matches();
+    println!("matched 20000 songs in {all:?}, one letter in {:?}", started.elapsed());
+    assert_eq!(ui.search_local_songs.len(), 200);
+    assert!(all < std::time::Duration::from_secs(1), "{all:?}");
+}
+
 #[test]
 fn cache_rows_that_name_kept_data_translate_in_all_languages() {
     use i18n::ResolvedLang::{En, Ja, Ko, ZhTw};
