@@ -1234,10 +1234,12 @@ impl AppUi {
         y += 48.0;
 
         // `猜你喜欢`: what the boxes above had no room for.
-        let combined: Vec<PlatformCard> = [second_cards, first_cards]
-            .into_iter()
-            .flat_map(|cards| cards.into_iter().skip(BOX_ITEMS))
-            .collect();
+        let mut combined: Vec<PlatformCard> = Vec::new();
+        for c in [second_cards, first_cards].into_iter().flat_map(|cards| cards.into_iter().skip(BOX_ITEMS)) {
+            if !combined.iter().any(|x| x.id == c.id) {
+                combined.push(c);
+            }
+        }
         if !combined.is_empty() {
             y = draw_ne_heading(self, r, area, x0, y, w, "猜你喜欢", None, Some(UiAction::RefreshCurrentView));
             y = self.draw_ne_playlist_grid(r, win_h, x0, y, w, &combined, 12, false);

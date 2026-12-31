@@ -113,6 +113,16 @@ impl NetEaseInboxUiState {
                 })
     }
 
+    /// Takes a sent message out of the field. What was typed since then stays.
+    pub(in crate::app_ui) fn take_sent(&mut self, peer_uid: u64, text: &str) {
+        if self.composer_peer != peer_uid {
+            return;
+        }
+        if let Some(rest) = self.composer_text.trim_start().strip_prefix(text) {
+            self.composer_text = rest.trim_start().to_string();
+        }
+    }
+
     /// The answer for a list. One for a list that is no longer in view leaves its state alone, and
     /// a failed refresh keeps the rows that are there.
     pub(in crate::app_ui) fn finish_tab_fetch(&mut self, tab: u8, err: Option<String>) {
@@ -781,7 +791,8 @@ impl AppUi {
                                     r.draw_rounded_artwork(u, false, av_r, 20.0, 1.0)
                                 });
                             if !drew_av {
-                                r.fill_rounded_rect(av_r, 20.0, accent.with_alpha(0.24));
+                                r.fill_rounded_rect(av_r, 20.0, accent.with_alpha(0.28));
+                                r.draw_icon(SfIcon::PersonSquare, av_r.inset(11.0, 11.0), accent);
                             }
                             if it.is_verified {
                                 draw_verified_v_badge(r, av_r, panel_bg);
@@ -977,5 +988,22 @@ impl AppUi {
         if is_closing {
             self.hit_regions.truncate(hit_mark);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sending_takes_only_the_sent_words_out_of_the_field() {
+        let mut inbox = NetEaseInboxUiState { composer_peer: 7, ..Default::default() };
+        inbox.composer_text = " hello and more".to_string();
+        inbox.take_sent(7, "hello");
+        assert_eq!(inbox.composer_text, "and more");
+        inbox.take_sent(8, "and more");
+        assert_eq!(inbox.composer_text, "and more", "a draft for someone else");
+        inbox.take_sent(7, "and more");
+        assert_eq!(inbox.composer_text, "");
     }
 }

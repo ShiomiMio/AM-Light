@@ -3520,6 +3520,11 @@ impl AppUi {
             PageRoute::Browse => {
                 sp_guest_cta.hash(&mut ch);
                 self.browse_category_filter.hash(&mut ch);
+                page_netease::NE_BROWSE_TABS
+                    .get(self.browse_category_filter as usize)
+                    .and_then(|tab| self.ne_browse_cat_cards.get(*tab))
+                    .map(Vec::len)
+                    .hash(&mut ch);
                 self.expanded_shelves_rev.hash(&mut ch);
                 if !self.browse_sections.is_empty() {
                     self.browse_shelves_rev.hash(&mut ch);

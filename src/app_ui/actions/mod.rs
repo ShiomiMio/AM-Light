@@ -1842,6 +1842,8 @@ impl AppUi {
                 self.bump_sidebar_epoch();
                 self.save_settings();
                 self.netease_qr = None;
+                // The next account must not see the messages of this one.
+                self.ne_inbox = Default::default();
                 self.netease_account = netease_api::NetEaseAccountInfo {
                     logged_in: false,
                     message: "已退出登录".to_string(),
