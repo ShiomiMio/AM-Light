@@ -151,6 +151,8 @@ pub struct DetailPageUi {
     pub filter: String,
     pub filter_focused: bool,
     pub filter_rect: RectF,
+    /// Top of the filter field at scroll position 0.
+    pub filter_y: f32,
     /// Bottom of the title in the header, measured from the top of the page.
     pub title_end: f32,
     /// Top of the first row at scroll position 0, and the width of the list.
@@ -169,6 +171,7 @@ impl Default for DetailPageUi {
             filter: String::new(),
             filter_focused: false,
             filter_rect: RectF::default(),
+            filter_y: 0.0,
             title_end: 60.0,
             rows: (0.0, 0.0),
         }
@@ -891,8 +894,27 @@ impl AppUi {
                 && self.settings.playback_backend != PlaybackBackend::Bilibili)
     }
 
+    /// Typing brings the field back when it has scrolled away, as on the library pages.
+    pub(in crate::app_ui) fn reveal_detail_filter(&mut self) {
+        let view = self.scroll_state(key_focus::Scroller::Page).0;
+        let h = self.detail_ui.filter_rect.h.max(32.0);
+        let shown = |scroll: f32| {
+            let y = self.detail_ui.filter_y - scroll;
+            y >= view.y && y + h <= view.bottom()
+        };
+        if shown(self.scroll_y) && shown(self.scroll_target_y) {
+            return;
+        }
+        let to = if shown(0.0) { 0.0 } else { (self.detail_ui.filter_y - view.y - 12.0).max(0.0) };
+        self.scroll_restore = None;
+        self.scroll_y = to;
+        self.scroll_target_y = to;
+        self.scroll_vel_y = 0.0;
+    }
+
     pub(in crate::app_ui) fn draw_detail_filter(&mut self, r: &mut D2DRenderer, rect: RectF) {
         self.detail_ui.filter_rect = rect;
+        self.detail_ui.filter_y = rect.y + self.scroll_y;
         let focused = self.detail_ui.filter_focused;
         let has_text = !self.detail_ui.filter.is_empty();
         let hov = self.mouse_pos.1 >= TOP_BAR_GUARD_H

@@ -404,6 +404,19 @@ fn detail_page_rows_header_and_buttons_react_where_they_are_drawn() {
         assert_eq!(ui.detail_tracks_sorted().len(), 30);
         ui.step_and_render_ex(r, 0.016, false);
 
+        // Typing while the field has scrolled away brings it back.
+        for scroll in [ui.max_scroll_y, 0.0] {
+            ui.scroll_y = scroll;
+            ui.scroll_target_y = scroll;
+            ui.step_and_render_ex(r, 0.016, false);
+            assert_eq!(ui.detail_ui.filter_rect.y > 60.0, scroll == 0.0);
+            ui.on_char_input('s');
+            ui.step_and_render_ex(r, 0.016, false);
+            assert!(ui.detail_ui.filter_rect.y > 60.0);
+            ui.execute_action(UiAction::ClearDetailFilter);
+            ui.step_and_render_ex(r, 0.016, false);
+        }
+
         // Nothing to play: the header buttons don't pretend.
         let plays = |ui: &AppUi| {
             ui.hit_regions
