@@ -764,6 +764,7 @@ impl AppUi {
             anim_dt,
             rm,
         );
+        self.show_finished_transfer();
         if self.transfer_modal.is_some() {
             self.closing_transfer_modal = None;
         }

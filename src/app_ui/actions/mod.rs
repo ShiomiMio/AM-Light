@@ -805,6 +805,10 @@ impl AppUi {
             }
             UiAction::ToggleLyricsOverlay => {
                 self.show_lyrics_overlay = !self.show_lyrics_overlay;
+                if self.show_lyrics_overlay {
+                    // Opened by a shortcut, the page covers the field with the caret.
+                    self.search_focused = false;
+                }
                 if self.show_lyrics_overlay
                     && self.current_lyrics.is_none()
                     && !self.lyrics_loading
@@ -4391,6 +4395,7 @@ impl AppUi {
                     m.error_msg = None;
                     m.status_text = Some("正在下载更新安装包...".to_string());
                 }
+                self.update_in_background = false;
                 if self.wake_hwnd != 0 {
                     self.start_update_download_async(info, true);
                 }
@@ -5547,6 +5552,7 @@ impl AppUi {
                 self.close_bili_video_stage_ex(false);
                 if !self.show_lyrics_overlay {
                     self.show_lyrics_overlay = true;
+                    self.search_focused = false;
                     self.update_viz_subscription();
                 }
             }

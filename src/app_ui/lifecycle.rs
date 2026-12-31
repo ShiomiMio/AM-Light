@@ -1504,6 +1504,26 @@ impl AppUi {
         self.bg_playlist_transfer = None;
     }
 
+    /// Shows what a copy in the background has come to. It waits while the page does not show the
+    /// dialog or another one is open.
+    pub(in crate::app_ui) fn show_finished_transfer(&mut self) {
+        if self.show_lyrics_overlay
+            || self.minimal_mode
+            || self.bili_video_stage.open
+            || self.has_blocking_modal()
+        {
+            return;
+        }
+        if let Some(done) = self.bg_playlist_transfer.take_if(|t| t.done) {
+            self.closing_transfer_modal = None;
+            self.transfer_modal = Some(done);
+            Self::trigger_open_spring(
+                &mut self.transfer_modal_open_spring,
+                self.settings.reduce_motion,
+            );
+        }
+    }
+
     pub fn is_playlist_transfer_in_flight(&self) -> bool {
         self.playlist_transfer_abort.is_some()
     }
