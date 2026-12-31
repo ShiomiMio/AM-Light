@@ -470,6 +470,16 @@ impl AppUi {
                 let tab = self.ne_inbox.active_tab;
                 self.dispatch_netease_inbox_tab_fetch(tab);
             }
+            UiAction::EditText(key) => {
+                self.context_menu = None;
+                if key == 'V' {
+                    if let Some(text) = read_clipboard_unicode_text() {
+                        self.on_paste_text(&text);
+                    }
+                } else if let Some(text) = self.on_text_key_down(key as u16, true, false).1 {
+                    let _ = write_clipboard_unicode_text(&text);
+                }
+            }
             UiAction::FocusSearch => {
                 self.search_focused = true;
                 self.search_cursor = self.search_query.len();

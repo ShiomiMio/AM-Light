@@ -77,15 +77,6 @@ impl Default for NetEaseInboxUiState {
 }
 
 impl NetEaseInboxUiState {
-    /// The field of this window that takes the keyboard.
-    pub(in crate::app_ui) fn focused_text_field(&self) -> Option<TextFieldId> {
-        if self.create_playlist_open {
-            return Some(TextFieldId::NetEasePlaylistName);
-        }
-        (self.open && self.active_thread.is_some() && self.composer_focused)
-            .then_some(TextFieldId::NetEaseMessage)
-    }
-
     /// Open, or still on its way out.
     pub(in crate::app_ui) fn is_visible(&self) -> bool {
         self.open
@@ -507,7 +498,7 @@ impl AppUi {
                 r.stroke_rounded_rect_inset(input_r, 9.0, accent.with_alpha(0.65), 1.0);
             }
             let field = input_r.inset(12.0, 0.0);
-            if inbox.composer_text.is_empty() {
+            if inbox.composer_text.is_empty() && !(inbox.composer_focused && is_composing()) {
                 r.draw_text(
                     "输入私信内容，Enter 发送",
                     field,
@@ -930,9 +921,12 @@ impl AppUi {
             9.0,
             if is_light { Color::rgb(244, 245, 248) } else { Color::rgba(255, 255, 255, 0.08) },
         );
-        r.stroke_rounded_rect_inset(input_r, 9.0, accent.with_alpha(0.65), 1.0);
+        let typing = !self.key_focus.left_field;
+        if typing {
+            r.stroke_rounded_rect_inset(input_r, 9.0, accent.with_alpha(0.65), 1.0);
+        }
         let field = input_r.inset(12.0, 0.0);
-        if self.ne_inbox.create_playlist_name.is_empty() && !is_closing {
+        if self.ne_inbox.create_playlist_name.is_empty() && !is_closing && !is_composing() {
             r.draw_text("输入歌单名称", field, 14.0, 400, Theme::text_muted(), TextAlign::Left, true, false);
         }
         if !is_closing {
@@ -943,7 +937,12 @@ impl AppUi {
                 accent,
                 mono: false,
             };
-            self.draw_focused_text_field(r, TextFieldId::NetEasePlaylistName, field, style);
+            if typing {
+                self.draw_focused_text_field(r, TextFieldId::NetEasePlaylistName, field, style);
+            } else {
+                let name = &self.ne_inbox.create_playlist_name;
+                r.draw_text_raw(name, field, style.size, 400, style.color, TextAlign::Left, true, false);
+            }
         }
         let busy = self.ne_inbox.create_playlist_busy;
         let can_ok = !busy && !self.ne_inbox.create_playlist_name.trim().is_empty();

@@ -1091,12 +1091,15 @@ impl AppUi {
 
         let text_vp = RectF::new(sbox.x + 36.0, sbox.y, (sbox.w - 64.0).max(24.0), sbox.h);
         self.search_cursor = self.clamp_search_byte_idx(self.search_cursor);
-        if self.search_char_xs_query != self.search_query {
-            self.search_char_xs = r.compute_single_line_char_xs(&self.search_query, 14.0, 400);
-            self.search_char_xs_query = self.search_query.clone();
+        let composed = self.search_composed();
+        let query = composed.as_ref().map_or(self.search_query.as_str(), |c| c.text.as_str());
+        if self.search_char_xs_query != query {
+            self.search_char_xs = r.compute_single_line_char_xs(query, 14.0, 400);
+            self.search_char_xs_query = query.to_string();
         }
         let total_text_w = self.search_char_xs.last().map(|&(_, x)| x).unwrap_or(0.0);
-        let caret_rel_x = self.search_byte_to_x(self.search_cursor);
+        let caret = composed.as_ref().map_or(self.search_cursor, |c| c.caret);
+        let caret_rel_x = self.search_byte_to_x(caret);
         let max_scroll = (total_text_w - text_vp.w + 6.0).max(0.0);
         if total_text_w <= text_vp.w - 4.0 {
             self.search_scroll_x = 0.0;
@@ -1110,7 +1113,7 @@ impl AppUi {
         }
 
         r.push_clip(text_vp);
-        if self.search_query.is_empty() {
+        if query.is_empty() {
             r.draw_text(
                 "搜索视频、UP 主或 BV 号",
                 text_vp,
@@ -1126,7 +1129,13 @@ impl AppUi {
                 false,
             );
         } else {
-            if self.search_focused {
+            if let Some(c) = &composed {
+                let x0 = self.search_byte_to_x(c.mark.0);
+                let w = self.search_byte_to_x(c.mark.1) - x0;
+                let x = text_vp.x + x0 - self.search_scroll_x;
+                let line = RectF::new(x, sbox.center_y() + 9.0, w, 1.2);
+                r.fill_rounded_rect(line, 0.6, bili_text_primary(is_light));
+            } else if self.search_focused {
                 if let Some((s0, s1)) = self.search_selection_range() {
                     let sx0 = text_vp.x + self.search_byte_to_x(s0) - self.search_scroll_x;
                     let sx1 = text_vp.x + self.search_byte_to_x(s1) - self.search_scroll_x;
@@ -1141,7 +1150,7 @@ impl AppUi {
             }
             let draw_w = total_text_w.max(text_vp.w) + 12.0;
             r.draw_text(
-                &self.search_query,
+                query,
                 RectF::new(text_vp.x - self.search_scroll_x, text_vp.y, draw_w, text_vp.h),
                 14.0,
                 400,

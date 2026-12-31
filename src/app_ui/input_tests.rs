@@ -440,6 +440,13 @@ fn playback_shortcuts_follow_apple_music_and_stay_out_of_text_fields() {
         !ui.on_playback_shortcut(RIGHT, true, true, false, false),
         "Ctrl+Alt+Right is the global Next hotkey while those are on"
     );
+    ui.settings.set_global_hotkey_slot_enabled(GlobalHotkeySlot::NextTrack, false);
+    ui.set_test_playhead_sec(20.0);
+    assert!(
+        ui.on_playback_shortcut(RIGHT, true, true, false, false),
+        "one that is switched off leaves the keys to the window"
+    );
+    ui.set_test_playhead_sec(60.0);
     ui.settings.global_hotkeys_enabled = false;
     let before = ui.smtc.position_sec.max(60.0);
     assert!(ui.on_playback_shortcut(RIGHT, true, true, false, false));
@@ -1306,4 +1313,232 @@ fn right_click_on_back_leads_to_any_earlier_page() {
     assert!(ui.trigger_forward_navigation());
     assert_eq!(ui.route, PageRoute::LibArtists);
     assert!(!ui.trigger_forward_navigation());
+}
+
+fn key(ui: &mut AppUi, vk: u16) -> bool {
+    ui.on_key_press(KeyPress { vk, ..Default::default() }, || None).used
+}
+
+fn ctrl_key(ui: &mut AppUi, ch: char) -> bool {
+    ui.on_key_press(KeyPress { vk: ch as u16, ctrl: true, ..Default::default() }, || None).used
+}
+
+#[test]
+fn enter_stays_with_what_lies_in_front_of_cover_flow() {
+    let _sandbox = crate::paths::ScopedTestDataDir::temp_unique("key_cover_flow");
+    let mut ui = local_ui();
+    ui.route = PageRoute::LibAlbums;
+    ui.albums_cover_flow = true;
+    ui.show_queue_popover = true;
+    assert!(!key(&mut ui, 0x0D));
+    ui.show_queue_popover = false;
+    ui.handle_local_playlist_action(LocalPlaylistAction::New(Vec::new()));
+    assert!(!key(&mut ui, 0x0D));
+    assert_eq!(ui.route, PageRoute::LibAlbums);
+}
+
+#[test]
+fn shortcuts_act_once_and_not_below_a_dialog() {
+    let _sandbox = crate::paths::ScopedTestDataDir::temp_unique("key_once");
+    let mut ui = local_ui();
+    ui.smtc.title = "Song".into();
+    ui.smtc.status = "Playing".into();
+    assert!(ctrl_key(&mut ui, ' '));
+    assert!(ui.paused_by_user, "Ctrl+Space pauses");
+    let held = KeyPress { vk: 0x20, ctrl: true, repeat: true, ..Default::default() };
+    assert!(ui.on_key_press(held, || None).used);
+    assert!(ui.paused_by_user, "holding it does not play again");
+
+    ui.search_focused = true;
+    assert!(ctrl_key(&mut ui, 'N'));
+    assert!(ui.local_playlist_dialog.is_some() && !ui.search_focused);
+    assert!(!ctrl_key(&mut ui, 'M') && !ui.minimal_mode);
+    assert!(key(&mut ui, 0x1B));
+    assert!(ui.local_playlist_dialog.is_none());
+}
+
+#[test]
+fn tab_reaches_the_buttons_of_a_name_dialog_and_returns_to_its_field() {
+    let _sandbox = crate::paths::ScopedTestDataDir::temp_unique("key_name_dialog");
+    let (hwnd, com, mut r) = create_offscreen_test_renderer(w!("KeyNameDialog"));
+    r.resize(1200, 800, 1.0);
+    let mut ui = ui_with_songs();
+    for netease in [false, true] {
+        if netease {
+            ui.execute_action(UiAction::OpenNetEaseCreatePlaylist);
+        } else {
+            ui.handle_local_playlist_action(LocalPlaylistAction::New(Vec::new()));
+        }
+        frames(&mut ui, &mut r);
+        assert!(ui.text_input_active(), "the input method may type here");
+        for ch in "夜曲".chars() {
+            assert!(ui.on_char_input(ch));
+        }
+        key(&mut ui, LEFT);
+        assert!(ui.on_char_input('x'));
+        let name = |ui: &mut AppUi| {
+            if netease {
+                ui.ne_inbox.create_playlist_name.clone()
+            } else {
+                ui.local_playlist_dialog.as_mut().map(|d| d.name_mut().clone()).unwrap_or_default()
+            }
+        };
+        assert_eq!(name(&mut ui), "夜x曲");
+        settle(&mut ui, &mut r, &format!("name-dialog-{netease}"));
+        assert!(!ui.key_focus_visible(), "the caret is enough");
+        assert!(key(&mut ui, TAB));
+        settle(&mut ui, &mut r, &format!("name-dialog-{netease}-cancel"));
+        assert!(ui.key_focus_visible());
+        let cancel = focused(&ui);
+        assert!(cancel.contains("Cancel") || cancel.contains("Close"), "{cancel}");
+        ui.on_char_input('y');
+        assert_eq!(name(&mut ui), "夜x曲", "the field has no caret now");
+        key(&mut ui, TAB);
+        settle(&mut ui, &mut r, &format!("name-dialog-{netease}-ok"));
+        assert_ne!(focused(&ui), cancel);
+        key(&mut ui, TAB);
+        frames(&mut ui, &mut r);
+        assert!(!ui.key_focus_visible() && ui.on_char_input('z'));
+        assert_eq!(name(&mut ui), "夜xz曲");
+        key(&mut ui, TAB);
+        assert!(!key(&mut ui, 0x0D), "Enter acts with its character");
+        assert!(ui.on_char_input('\r'));
+        assert!(ui.local_playlist_dialog.is_none() && !ui.ne_inbox.create_playlist_open);
+        frames(&mut ui, &mut r);
+    }
+    drop(r);
+    destroy_offscreen_test_window(hwnd, com);
+}
+
+#[test]
+fn space_checks_the_song_with_the_ring_and_enter_plays_the_checked() {
+    let _sandbox = crate::paths::ScopedTestDataDir::temp_unique("key_check");
+    let (hwnd, com, mut r) = create_offscreen_test_renderer(w!("KeyCheck"));
+    r.resize(1200, 800, 1.0);
+    let mut ui = ui_with_songs();
+    ui.handle_local_enter_batch_mode();
+    frames(&mut ui, &mut r);
+    for _ in 0..40 {
+        if ui.focus_is_on_check_row() {
+            break;
+        }
+        key(&mut ui, TAB);
+        frames(&mut ui, &mut r);
+    }
+    assert!(ui.focus_is_on_check_row(), "{}", focused(&ui));
+    for n in 1..=2 {
+        key(&mut ui, 0x20);
+        assert!(ui.on_char_input(' '));
+        assert_eq!(ui.local_batch.selected_ids.len(), n);
+        key(&mut ui, DOWN);
+        frames(&mut ui, &mut r);
+    }
+    while !focused(&ui).starts_with("ExitLocalBatchMode") {
+        key(&mut ui, TAB);
+        frames(&mut ui, &mut r);
+    }
+    assert!(!key(&mut ui, 0x0D), "Enter belongs to the button");
+    assert!(ui.on_char_input('\r') && !ui.local_batch.active);
+    drop(r);
+    destroy_offscreen_test_window(hwnd, com);
+}
+
+#[test]
+fn delete_takes_the_song_with_the_ring_out_of_the_queue() {
+    let _sandbox = crate::paths::ScopedTestDataDir::temp_unique("key_queue_delete");
+    let (hwnd, com, mut r) = create_offscreen_test_renderer(w!("KeyQueueDelete"));
+    r.resize(1200, 800, 1.0);
+    let mut ui = ui_with_songs();
+    ui.hybrid_queue = ui.local_songs.clone();
+    ui.hybrid_queue_index = 0;
+    ui.hybrid_queue_active = true;
+    ui.execute_action(UiAction::ToggleQueuePopover);
+    frames(&mut ui, &mut r);
+    for _ in 0..40 {
+        if focused(&ui).starts_with("JumpQueueIndex") {
+            break;
+        }
+        key(&mut ui, TAB);
+        frames(&mut ui, &mut r);
+    }
+    key(&mut ui, DOWN);
+    frames(&mut ui, &mut r);
+    let row = focused(&ui);
+    let index: usize = row.trim_matches(|c: char| !c.is_ascii_digit()).parse().unwrap();
+    let before = ui.active_queue_tracks_with_offset().0;
+    assert!(key(&mut ui, DELETE));
+    let after = ui.active_queue_tracks_with_offset().0;
+    assert!(after.iter().all(|t| t.id != before[index].id));
+    assert_eq!(after[index].id, before[index + 1].id);
+    settle(&mut ui, &mut r, "queue-delete");
+    assert_eq!(focused(&ui), row, "the ring stays in place");
+    drop(r);
+    destroy_offscreen_test_window(hwnd, com);
+}
+
+#[test]
+fn composed_text_shows_in_the_search_box() {
+    let _sandbox = crate::paths::ScopedTestDataDir::temp_unique("ime_inline");
+    let (hwnd, com, mut r) = create_offscreen_test_renderer(w!("ImeInline"));
+    r.resize(1200, 800, 1.0);
+    let mut ui = ui_with_songs();
+    ui.search_from_shortcut();
+    frames(&mut ui, &mut r);
+    let empty = ui.search_caret_screen_x;
+    set_composing("qing't", 6);
+    settle(&mut ui, &mut r, "ime-search-empty");
+    let composing = ui.search_caret_screen_x;
+    assert!(composing > empty + 20.0, "the caret follows what is composed");
+    set_composing("", 0);
+    for ch in "晴天".chars() {
+        ui.on_char_input(ch);
+    }
+    set_composing("zhou", 4);
+    settle(&mut ui, &mut r, "ime-search");
+    set_composing("", 0);
+    frames(&mut ui, &mut r);
+    assert_eq!(ui.search_query, "晴天");
+    drop(r);
+    destroy_offscreen_test_window(hwnd, com);
+}
+
+#[test]
+fn a_text_field_has_a_menu_that_keeps_its_selection() {
+    let _sandbox = crate::paths::ScopedTestDataDir::temp_unique("text_menu");
+    let (hwnd, com, mut r) = create_offscreen_test_renderer(w!("TextMenu"));
+    r.resize(1200, 800, 1.0);
+    let mut ui = ui_with_songs();
+    frames(&mut ui, &mut r);
+    let field = ui.local_filter_rect;
+    let (x, y) = (field.x + 36.0, field.center_y());
+    assert!(ui.on_right_click(x, y));
+    assert!(ui.local_filter_focused && ui.active_drag.is_none());
+    settle(&mut ui, &mut r, "text-menu-empty");
+    let rows = |ui: &AppUi| {
+        let of = |h: &HitRegion| match h.action {
+            UiAction::EditText(key) => Some((key, h.rect)),
+            _ => None,
+        };
+        ui.hit_regions.iter().filter_map(of).collect::<Vec<_>>()
+    };
+    let keys = |ui: &AppUi| rows(ui).iter().map(|row| row.0).collect::<String>();
+    assert_eq!(keys(&ui), "V", "an empty field can only take text");
+    ui.context_menu = None;
+    for ch in "Song 0".chars() {
+        ui.on_char_input(ch);
+    }
+    ui.on_text_key_down(b'A' as u16, true, false);
+    frames(&mut ui, &mut r);
+    assert!(ui.on_right_click(x, y));
+    settle(&mut ui, &mut r, "text-menu");
+    assert_eq!(keys(&ui), "XCVA");
+    let copy = rows(&ui)[1].1;
+    ui.on_mouse_down(copy.center_x(), copy.center_y());
+    ui.on_mouse_up(copy.center_x(), copy.center_y());
+    assert!(ui.context_menu.is_none() && ui.local_filter_focused);
+    frames(&mut ui, &mut r);
+    ui.on_char_input('x');
+    assert_eq!(ui.local_filter_query, "x", "the text was still selected");
+    drop(r);
+    destroy_offscreen_test_window(hwnd, com);
 }

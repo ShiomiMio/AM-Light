@@ -619,7 +619,7 @@ impl AppUi {
             self.draw_focused_text_field(r, TextFieldId::DanmakuBlocklistInput, text_r, style);
         }
         let typed = &self.bili_video_stage.dm_block_input;
-        if typed.is_empty() {
+        if typed.is_empty() && !(focused && is_composing()) {
             let hint = Color::rgba(235, 235, 245, 0.44);
             r.draw_text("关键词 或 /正则/", text_r, 11.4, 400, hint, TextAlign::Left, true, false);
         } else if !focused {

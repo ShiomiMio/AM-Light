@@ -4844,7 +4844,7 @@ impl AppUi {
         );
         let text_r = input_r.inset(12.0, 0.0);
         r.push_clip(text_r);
-        let empty = self.bili_video_stage.danmaku_input.is_empty();
+        let empty = self.bili_video_stage.danmaku_input.is_empty() && !(focused && is_composing());
         if focused {
             self.draw_focused_text_field(
                 r,

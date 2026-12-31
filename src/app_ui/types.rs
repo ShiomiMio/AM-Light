@@ -96,6 +96,11 @@ pub enum ContextMenuTarget {
     LibrarySort,
     /// The pages Back leads to.
     BackHistory,
+    /// The text field with the caret.
+    TextField {
+        has_text: bool,
+        has_selection: bool,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -1694,6 +1699,8 @@ pub enum UiAction {
     CloseQrZoomModal,
     JumpQueueIndex(usize),
     RemoveQueueIndex(usize),
+    /// A row of a text field's menu; does what Ctrl with this letter does.
+    EditText(char),
     ClearUpcomingQueue,
     RefreshCurrentView,
     RefreshPlaylistsManual,

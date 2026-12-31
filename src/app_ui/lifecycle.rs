@@ -299,7 +299,8 @@ impl AppUi {
             search_char_xs: vec![(0, 0.0)],
             search_char_xs_query: String::new(),
             search_caret_screen_x: 0.0,
-            search_last_click_at: None,
+            search_pointer: Default::default(),
+            search_history: Default::default(),
             field_edit: Default::default(),
             search_filter: 0,
             last_search_typed: None,
@@ -613,6 +614,8 @@ impl AppUi {
             press_target: None,
             menu_press: false,
             wheel_h_left: 0.0,
+            pan: None,
+            caret_blink: Default::default(),
             key_focus: key_focus::KeyFocus::default(),
             active_drag: None,
             last_drag_ipc: now - std::time::Duration::from_secs(1),
@@ -2130,10 +2133,12 @@ impl AppUi {
                 let left = self.banner_duration_ms.max(1500) as u128;
                 left.saturating_sub(shown_at.elapsed().as_millis()) as u32 + 1
             });
+        let caret = self.caret_blink.wake_ms().filter(|_| !self.is_window_minimized);
         [
             self.marquee_next_wake_ms(),
             self.tooltip.wake_ms(),
             banner_ends,
+            caret,
             self.page_scrollbar.wake_ms(),
             self.sidebar_scrollbar.wake_ms(),
         ]
@@ -3277,6 +3282,8 @@ impl AppUi {
         self.search_query.hash(&mut h);
         self.search_cursor.hash(&mut h);
         self.search_sel_anchor.hash(&mut h);
+        self.caret_blink.hidden.hash(&mut h);
+        text_edit::hash_composing(&mut h);
         self.sidebar_edit_mode.hash(&mut h);
         self.sec_library_open.hash(&mut h);
         self.sec_playlists_open.hash(&mut h);

@@ -880,11 +880,12 @@ pub fn compute_fullscreen_restore_plan(
 
 #[cfg(all(feature = "full-app", target_os = "windows"))]
 mod win_app {
+    mod ime;
     mod settings;
     mod touch;
     use crate::am_agent;
     use crate::app_ui::{
-        AppThemeMode, AppUi, CloseWindowAction, GlobalHotkeyBinding, GlobalHotkeySlot, PageRoute,
+        AppThemeMode, AppUi, CloseWindowAction, GlobalHotkeyBinding, GlobalHotkeySlot, KeyPress,
         UiAction, WM_APP_GLOBAL_HOTKEY_FALLBACK, WM_APP_SYNC_FULLSCREEN_WINDOW,
         WM_APP_SYNC_GLOBAL_HOTKEYS, WM_APP_SYNC_MINIMAL_WINDOW, WM_APP_SYNC_WINDOW_THEME,
         WM_APP_TRAY_FORCE_EXIT, WM_APP_TRAY_HIDE_WINDOW, WM_APP_TRAY_POPUP_ACTION,
@@ -918,13 +919,12 @@ mod win_app {
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::System::Threading::{SetWaitableTimer, WaitForSingleObject};
     use windows::Win32::UI::Input::Ime::{
-        ImmAssociateContextEx, ImmGetContext, ImmReleaseContext, ImmSetCompositionWindow, CFS_POINT,
-        COMPOSITIONFORM, HIMC, IACE_DEFAULT,
+        ImmAssociateContextEx, HIMC, IACE_DEFAULT,
     };
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         GetKeyState, RegisterHotKey, ReleaseCapture, SetCapture, TrackMouseEvent, UnregisterHotKey,
-        HOT_KEY_MODIFIERS, TME_LEAVE, TME_NONCLIENT, TRACKMOUSEEVENT, VK_CONTROL, VK_ESCAPE, VK_F10, VK_F5,
-        VIRTUAL_KEY, VK_LCONTROL, VK_LMENU, VK_LWIN, VK_MENU, VK_OEM_COMMA, VK_RCONTROL,
+        HOT_KEY_MODIFIERS, TME_LEAVE, TME_NONCLIENT, TRACKMOUSEEVENT, VK_CONTROL, VK_ESCAPE, VK_F10,
+        VIRTUAL_KEY, VK_LCONTROL, VK_LMENU, VK_LWIN, VK_MENU, VK_RCONTROL,
         VK_RETURN, VK_RMENU, VK_RWIN, VK_SHIFT,
     };
     use crate::window_placement::{onto_a_monitor, WindowPlacement};
@@ -949,7 +949,8 @@ mod win_app {
         WINDOW_EX_STYLE, WM_ACTIVATE, WM_APP, WM_CANCELMODE, WM_CAPTURECHANGED, WM_CHAR, WM_CLOSE,
         WM_COMMAND, WM_DESTROY, WM_ENDSESSION,
         WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENTERMENULOOP, WM_ENTERSIZEMOVE, WM_ERASEBKGND,
-        WM_EXITMENULOOP, WM_EXITSIZEMOVE, WM_GETMINMAXINFO, WM_HOTKEY, WM_IME_STARTCOMPOSITION,
+        WM_EXITMENULOOP, WM_EXITSIZEMOVE, WM_GETMINMAXINFO, WM_HOTKEY, WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION,
+        WM_IME_SETCONTEXT, WM_IME_STARTCOMPOSITION,
         WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEMOVE,
         WM_MOUSEWHEEL, WM_NCCALCSIZE, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN,
         WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_NULL, WM_PAINT,
@@ -992,8 +993,6 @@ mod win_app {
         high_surrogate: Option<u16>,
         /// Whether the input method is attached to the window, which it is only for text boxes.
         ime_attached: bool,
-        /// Height of the panning finger on the last step, in DIP.
-        pan_y: Option<f32>,
         cached_hmon: isize,
         monitor_hz: u32,
         monitor_phys_size: (u32, u32),
@@ -1064,24 +1063,6 @@ mod win_app {
         )
     }
 
-    /// Puts the IME composition text at a client position given in pixels.
-    unsafe fn set_ime_position(hwnd: HWND, x: f32, y: f32) {
-        let himc = ImmGetContext(hwnd);
-        if himc.is_invalid() {
-            return;
-        }
-        let cf = COMPOSITIONFORM {
-            dwStyle: CFS_POINT,
-            ptCurrentPos: windows::Win32::Foundation::POINT {
-                x: x as i32,
-                y: y as i32,
-            },
-            rcArea: RECT::default(),
-        };
-        let _ = ImmSetCompositionWindow(himc, &cf);
-        let _ = ImmReleaseContext(hwnd, himc);
-    }
-
     /// Lets the input method take keys only while a text box has the focus. Otherwise it would
     /// swallow shortcuts such as `L` and open its own window for them.
     unsafe fn sync_ime(hwnd: HWND) {
@@ -1092,6 +1073,9 @@ mod win_app {
             (std::mem::replace(&mut ctx.ime_attached, want) != want).then_some(want)
         });
         if let Some(attach) = change {
+            if !attach {
+                crate::app_ui::set_composing("", 0);
+            }
             let flags = if attach { IACE_DEFAULT } else { 0 };
             let _ = ImmAssociateContextEx(hwnd, HIMC::default(), flags);
         }
@@ -3169,6 +3153,7 @@ mod win_app {
             }
 
             WM_LBUTTONDOWN => {
+                ime::finish_composing(hwnd);
                 let _ = SetCapture(hwnd);
                 let px = (lparam.0 as i16) as f32;
                 let py = ((lparam.0 >> 16) as i16) as f32;
@@ -3196,6 +3181,9 @@ mod win_app {
                             // A press that began elsewhere, or was cancelled, is no click.
                             if ctx.ui.mouse_down {
                                 ctx.ui.on_mouse_up(px / scale, py / scale);
+                                if touch::is_finger() {
+                                    ctx.ui.on_finger_up();
+                                }
                                 ctx.dirty = true;
                             }
                         }
@@ -3210,6 +3198,7 @@ mod win_app {
             // As on the Mac, the menu does not wait until the button is let go.
             WM_RBUTTONUP => LRESULT(0),
             WM_RBUTTONDOWN => {
+                ime::finish_composing(hwnd);
                 let px = (lparam.0 as i16) as f32;
                 let py = ((lparam.0 >> 16) as i16) as f32;
                 let scale = dpi_scale_for_hwnd(hwnd);
@@ -3222,6 +3211,7 @@ mod win_app {
                         }
                     }
                 });
+                sync_ime(hwnd);
                 LRESULT(0)
             }
 
@@ -3282,6 +3272,17 @@ mod win_app {
                 LRESULT(0)
             }
 
+            touch::WM_GESTURENOTIFY => {
+                let (x, y) = touch::finger_at(lparam);
+                let (x, y) = screen_to_dip(hwnd, x, y);
+                let sideways = WIN_CTX.with(|cell| {
+                    let borrow = cell.try_borrow().ok()?;
+                    Some(borrow.as_ref()?.ui.pans_sideways_at(x, y))
+                });
+                touch::ask_for_pans(hwnd, sideways.unwrap_or(false));
+                DefWindowProcW(hwnd, msg, wparam, lparam)
+            }
+
             touch::WM_GESTURE => {
                 let Some(pan) = touch::read_pan(lparam) else {
                     return DefWindowProcW(hwnd, msg, wparam, lparam);
@@ -3290,35 +3291,41 @@ mod win_app {
                 WIN_CTX.with(|cell| {
                     if let Ok(mut borrow) = cell.try_borrow_mut() {
                         if let Some(ctx) = borrow.as_mut() {
-                            let last = ctx.pan_y.take().filter(|_| !pan.begins);
-                            if let Some(last) = last {
-                                ctx.ui.on_pan(y - last, x, y);
-                                ctx.dirty = true;
-                            }
-                            ctx.pan_y = (!pan.ends).then_some(y);
+                            ctx.ui.on_pan(x, y, pan.begins, pan.ends);
+                            ctx.dirty = true;
                         }
                     }
                 });
                 LRESULT(0)
             }
 
-            WM_IME_STARTCOMPOSITION => {
-                let scale = dpi_scale_for_hwnd(hwnd);
-                let mut ime_pt = None;
+            WM_IME_SETCONTEXT | WM_IME_STARTCOMPOSITION | WM_IME_COMPOSITION
+            | WM_IME_ENDCOMPOSITION => {
+                let caret = || {
+                    WIN_CTX.with(|cell| {
+                        let borrow = cell.try_borrow().ok()?;
+                        let ui = &borrow.as_ref()?.ui;
+                        ui.local_playlist_ime_anchor().or_else(|| Some(ui.ime_caret_point()))
+                    })
+                };
+                let typed = |ch| {
+                    WIN_CTX.with(|cell| {
+                        if let Ok(mut borrow) = cell.try_borrow_mut() {
+                            if let Some(ctx) = borrow.as_mut() {
+                                ctx.ui.on_char_input(ch);
+                            }
+                        }
+                    });
+                };
+                let done = ime::on_message(hwnd, msg, wparam, lparam, caret, typed);
                 WIN_CTX.with(|cell| {
-                    if let Ok(borrow) = cell.try_borrow() {
-                        if let Some(ctx) = borrow.as_ref() {
-                            ime_pt = ctx
-                                .ui
-                                .local_playlist_ime_anchor()
-                                .or_else(|| Some(ctx.ui.ime_caret_point()));
+                    if let Ok(mut borrow) = cell.try_borrow_mut() {
+                        if let Some(ctx) = borrow.as_mut() {
+                            ctx.dirty = true;
                         }
                     }
                 });
-                if let Some((ix, iy)) = ime_pt {
-                    set_ime_position(hwnd, ix * scale, iy * scale);
-                }
-                DefWindowProcW(hwnd, msg, wparam, lparam)
+                done
             }
 
             WM_SYSKEYDOWN => {
@@ -3443,77 +3450,11 @@ mod win_app {
                                         vk, raw_ctrl, raw_alt, shift, win_down,
                                     );
                                 }
-                            } else if vk == VK_ESCAPE.0 {
-                                handled = ctx.ui.handle_escape_key();
-                            } else if !ctrl && !alt && ctx.ui.on_menu_key_down(vk) {
-                                handled = true;
-                            } else if ctx.ui.local_playlist_dialog.is_some()
-                                && !(ctrl && vk == b'V' as u16)
-                            {
-                                // Text reaches the dialog through WM_CHAR; only editing keys
-                                // work here, app shortcuts stay off.
-                                (handled, clip_to_write) = ctx.ui.on_text_key_down(vk, ctrl, shift);
-                            } else if crate::is_f11_fullscreen_shortcut(vk, alt, ctrl, shift)
-                                || crate::is_alt_enter_fullscreen_shortcut(vk, alt, ctrl, shift)
-                            {
-                                suppress_default = true;
-                                if !is_repeat && ctx.ui.toggle_fullscreen_from_shortcut() {
-                                    handled = true;
-                                }
-                            } else if crate::is_alt_left_back_shortcut(vk, alt, ctrl, shift) {
-                                suppress_default = true;
-                                if ctx.ui.trigger_back_navigation() {
-                                    handled = true;
-                                }
-                            } else if ctrl && vk == b'M' as u16 {
-                                ctx.ui.execute_action(UiAction::ToggleMinimalMode);
-                                handled = true;
-                            } else if ctx.ui.on_bili_video_key_down(vk, ctrl, alt, shift, is_repeat) {
-                                suppress_default = true;
-                                handled = true;
-                            } else if ctx.ui.on_playback_shortcut(vk, ctrl, alt, shift, is_repeat)
-                                || ctx.ui.on_app_shortcut(vk, ctrl, alt, shift, is_repeat)
-                            {
-                                handled = true;
-                            } else if ctx.ui.on_local_music_key(vk, ctrl, alt, shift) {
-                                handled = true;
-                            } else if !ctx.ui.search_focused
-                                && !ctx.ui.key_focus_visible()
-                                && !ctx.ui.show_settings_overlay
-                                && !ctx.ui.show_lyrics_overlay
-                                && ((ctx.ui.route == PageRoute::LibAlbums
-                                    && ctx.ui.albums_cover_flow)
-                                    || (ctx.ui.route == PageRoute::LibPlaylists
-                                        && ctx.ui.playlists_cover_flow))
-                                && (vk == 0x25 || vk == 0x27 || vk == 0x0D)
-                            {
-                                // Left (0x25), Right (0x27), Enter (0x0D) navigation in Cover Flow Easter Egg!
-                                handled = ctx.ui.on_cover_flow_key(vk);
-                            } else if ctrl && !shift && vk == b'F' as u16 {
-                                ctx.ui.search_from_shortcut();
-                                handled = true;
-                            } else if ctrl && vk == VK_OEM_COMMA.0 {
-                                ctx.ui.settings_from_shortcut();
-                                handled = true;
-                            } else if ctrl && vk == b'V' as u16 {
-                                if let Some(txt) = read_clip_quick() {
-                                    if ctx.ui.on_paste_text(&txt) {
-                                        handled = true;
-                                    }
-                                }
-                            } else if vk == VK_F5.0 && !ctrl && !alt && !shift {
-                                if !is_repeat {
-                                    handled = ctx.ui.on_key_down(vk);
-                                }
                             } else {
-                                let (k_ok, clip_opt) = ctx.ui.on_text_key_down(vk, ctrl, shift);
-                                if k_ok {
-                                    handled = true;
-                                    clip_to_write = clip_opt;
-                                } else {
-                                    handled =
-                                        ctx.ui.on_focus_key(vk, ctrl, alt, shift, is_repeat);
-                                }
+                                let key = KeyPress { vk, ctrl, alt, shift, repeat: is_repeat };
+                                let done = ctx.ui.on_key_press(key, read_clip_quick);
+                                handled = done.used;
+                                clip_to_write = done.copied;
                             }
                             if handled {
                                 ctx.ui.note_user_interaction();
@@ -3529,6 +3470,10 @@ mod win_app {
                 sync_ime(hwnd);
 
                 if handled || suppress_default {
+                    // `TranslateMessage` has already posted the character of this key. Left in the
+                    // queue, one Esc would empty a search field and then leave it as well.
+                    let mut typed = MSG::default();
+                    let _ = PeekMessageW(&mut typed, Some(hwnd), WM_CHAR, WM_CHAR, PM_REMOVE);
                     LRESULT(0)
                 } else {
                     DefWindowProcW(hwnd, msg, wparam, lparam)
@@ -4821,7 +4766,6 @@ mod win_app {
                     last_modal_render: Instant::now(),
                     high_surrogate: None,
                     ime_attached: true,
-                    pan_y: None,
                     cached_hmon: init_hmon,
                     monitor_hz: init_mon_hz,
                     monitor_phys_size: init_mon_phys,

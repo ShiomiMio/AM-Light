@@ -3141,6 +3141,20 @@ impl AppUi {
                     },
                 ));
             }
+            ContextMenuTarget::TextField { has_text, has_selection } => {
+                let rows = [
+                    ("剪切", 'X', *has_selection),
+                    ("复制", 'C', *has_selection),
+                    ("粘贴", 'V', true),
+                    ("全选", 'A', *has_text),
+                ];
+                for (label, key, _) in rows.into_iter().filter(|row| row.2) {
+                    items.push(CtxMenuItem::Action {
+                        label: i18n::ui_label(label).into_owned(),
+                        action: UiAction::EditText(key),
+                    });
+                }
+            }
         }
 
         if crate::plugins::bridge::has_extension_hooks() {
@@ -3193,7 +3207,8 @@ impl AppUi {
                 ContextMenuTarget::LyricsTranslate
                 | ContextMenuTarget::MinimalNowPlaying
                 | ContextMenuTarget::LibrarySort
-                | ContextMenuTarget::BackHistory => None,
+                | ContextMenuTarget::BackHistory
+                | ContextMenuTarget::TextField { .. } => None,
             };
             if let Some((target, payload)) = plugin_ctx {
                 let plugin_items = crate::plugins::bridge::cached_menu_items(target);
@@ -3220,7 +3235,9 @@ impl AppUi {
         let fixed_order = sort_menu
             || matches!(
                 cm.target,
-                ContextMenuTarget::MinimalNowPlaying | ContextMenuTarget::BackHistory
+                ContextMenuTarget::MinimalNowPlaying
+                    | ContextMenuTarget::BackHistory
+                    | ContextMenuTarget::TextField { .. }
             );
         if !is_now_playing && !fixed_order {
             let mut grouped: Vec<(u8, CtxMenuItem)> = items

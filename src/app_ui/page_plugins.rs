@@ -2595,7 +2595,8 @@ impl AppUi {
                     .unwrap_or(stored);
                 let ph = placeholder.as_deref().unwrap_or("按 Enter 保存");
                 let (display, fg) = if focused && *multiline {
-                    (format!("{active_val}|"), Theme::text_primary())
+                    let composing = text_edit::composing_text();
+                    (format!("{active_val}{composing}|"), Theme::text_primary())
                 } else if active_val.is_empty() {
                     (ph.to_string(), Theme::text_muted())
                 } else {

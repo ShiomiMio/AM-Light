@@ -3414,7 +3414,7 @@ impl AppUi {
             let hov = self.mouse_pos.1 >= self.settings_top_guard_y()
                 && fr.contains(self.mouse_pos.0, self.mouse_pos.1);
             self.draw_settings_field_box(r, fr, focused);
-            if val.is_empty() || !focused {
+            if !focused || (val.is_empty() && !is_composing()) {
                 let shown = if val.is_empty() {
                     placeholder.to_string()
                 } else if is_secret {
