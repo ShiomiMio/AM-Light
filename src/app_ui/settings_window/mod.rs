@@ -732,6 +732,7 @@ struct MainDialogs {
     comments: bool,
     inbox: bool,
     new_netease_playlist: bool,
+    qr_code: bool,
 }
 
 impl MainDialogs {
@@ -744,6 +745,7 @@ impl MainDialogs {
             comments: take(&mut ui.comments_modal.open),
             inbox: take(&mut ui.ne_inbox.open),
             new_netease_playlist: take(&mut ui.ne_inbox.create_playlist_open),
+            qr_code: take(&mut ui.qr_zoom_open),
         }
     }
 
@@ -760,6 +762,7 @@ impl MainDialogs {
         ui.comments_modal.open |= self.comments;
         ui.ne_inbox.open |= self.inbox;
         ui.ne_inbox.create_playlist_open |= self.new_netease_playlist;
+        ui.qr_zoom_open |= self.qr_code && ui.has_active_account_qr();
     }
 }
 
