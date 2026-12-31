@@ -637,8 +637,17 @@ impl AppUi {
                     !u.is_empty() && am_api::artwork_canonical_stem_ref(u) == stem
                 }));
         let epoch_cancellable = !is_pinned_hero;
-        if self.failed_art.get(&req_key).is_some_and(|again| again.is_none_or(|t| Instant::now() < t)) {
-            return;
+        if let Some(failed) = self.failed_art.get(&req_key) {
+            match failed.again {
+                Some(at) if at <= Instant::now() => {}
+                Some(at) => {
+                    if visible_priority && failed.times <= FailedArt::WAKES {
+                        self.art_retry_at = Some(self.art_retry_at.map_or(at, |t| t.min(at)));
+                    }
+                    return;
+                }
+                None => return,
+            }
         }
         let req_epoch = self.art_epoch.load(std::sync::atomic::Ordering::Acquire);
         let rank = self.art_ranks.next(visible_priority);

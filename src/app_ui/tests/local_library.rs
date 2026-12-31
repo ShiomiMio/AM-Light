@@ -587,8 +587,8 @@ fn a_scan_lets_failed_local_covers_load_again() {
     let (hwnd, com_init, mut renderer) =
         create_offscreen_test_renderer(windows::core::w!("AMLightFailedCoverTest"));
     let mut ui = ui_with_local_source();
-    ui.failed_art.insert("false:128:local-art://emb-1.img".to_string(), None);
-    ui.failed_art.insert("false:128:https://example.com/a".to_string(), None);
+    ui.failed_art.insert("false:128:local-art://emb-1.img".to_string(), FailedArt::default());
+    ui.failed_art.insert("false:128:https://example.com/a".to_string(), FailedArt::default());
     let _ = ui.tx.send(AsyncMsg::LocalHomeLoaded(Default::default()));
     ui.drain_messages(&mut renderer);
     let left: Vec<&String> = ui.failed_art.keys().collect();

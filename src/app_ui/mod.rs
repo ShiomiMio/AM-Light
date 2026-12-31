@@ -274,6 +274,7 @@ mod lifecycle;
 mod live_tick;
 mod menu_nav;
 use live_tick::MiniProgress;
+use messages::FailedArt;
 mod local_playlists;
 mod messages;
 mod modals;
@@ -691,7 +692,9 @@ pub struct AppUi {
     pending_art: HashMap<String, std::sync::Arc<crate::artwork_turns::Ticket>>,
     art_ranks: crate::artwork_turns::Ranks,
     /// Covers that did not load, and when to ask for them again.
-    failed_art: HashMap<String, Option<Instant>>,
+    failed_art: HashMap<String, FailedArt>,
+    /// When a cover on screen that did not load may be asked for again; nothing else would draw then.
+    art_retry_at: Option<Instant>,
     art_attempted_dims: HashMap<String, u32>,
     art_epoch: std::sync::Arc<std::sync::atomic::AtomicU64>,
     pending_art_uploads: std::collections::VecDeque<(

@@ -105,9 +105,31 @@ fn going_back_gives_failed_covers_another_chance() {
     let _data = crate::paths::ScopedTestDataDir::temp_unique("covers");
     let mut ui = AppUi::new(0);
     ui.navigate_to(PageRoute::LibAlbums);
-    ui.failed_art.insert("false:384:https://example.invalid/a.jpg".into(), None);
+    ui.failed_art.insert("false:384:https://example.invalid/a.jpg".into(), FailedArt::default());
     ui.handle_action_navigate_back();
     assert!(ui.failed_art.is_empty());
+}
+
+#[test]
+fn an_offline_page_asks_for_its_covers_ever_more_rarely_and_then_rests() {
+    let pauses: Vec<u64> = (1..=8).map(|n| FailedArt::pause(n).as_secs()).collect();
+    assert_eq!(pauses, [10, 20, 40, 60, 60, 60, 60, 60]);
+
+    let (hwnd, com_init, r) =
+        create_offscreen_test_renderer(windows::core::w!("AMLightCoverRest"));
+    let mut ui = AppUi::new(0);
+    ui.settings.aggressive_memory_release = false;
+    let url = "https://example.invalid/a.jpg";
+    let key = format!("false:384:{}", am_api::artwork_canonical_stem_ref(url));
+    let again = Some(Instant::now() + std::time::Duration::from_secs(30));
+    for (times, wakes) in [(FailedArt::WAKES, true), (FailedArt::WAKES + 1, false)] {
+        ui.art_retry_at = None;
+        ui.failed_art.insert(key.clone(), FailedArt { again, times });
+        ui.request_artwork(&r, url, false);
+        assert_eq!(ui.next_idle_wake_ms().is_some(), wakes, "{times}");
+    }
+    drop(r);
+    destroy_offscreen_test_window(hwnd, com_init);
 }
 
 #[test]
@@ -126,7 +148,9 @@ fn a_cover_the_network_did_not_deliver_is_asked_for_again_on_the_same_page() {
         }
         ui.request_artwork(&r, url, false);
         assert!(ui.pending_art.is_empty(), "asked again at once");
-        if let Some(Some(at)) = ui.failed_art.get_mut(&key) {
+        assert_eq!(ui.next_idle_wake_ms().is_some_and(|ms| ms <= 10_001), for_now);
+        ui.art_retry_at = None;
+        if let Some(at) = ui.failed_art.get_mut(&key).and_then(|f| f.again.as_mut()) {
             *at = Instant::now();
         }
         ui.request_artwork(&r, url, false);

@@ -38,8 +38,24 @@ pub(crate) fn should_refetch_lyrics_on_duration_update(
     !is_id_verified_ttml && !is_local_syllable
 }
 
-/// A page that stays open asks again for covers the network did not deliver.
-const ARTWORK_RETRY_AFTER: std::time::Duration = std::time::Duration::from_secs(10);
+/// A cover that did not load.
+#[derive(Clone, Copy, Default)]
+pub(in crate::app_ui) struct FailedArt {
+    /// When to ask again. `None`: never, it is not a picture.
+    pub again: Option<Instant>,
+    pub times: u32,
+}
+
+impl FailedArt {
+    /// A page that stays open wakes up this often for a cover, about 4 minutes in all. After that
+    /// only a frame drawn for another reason, or the network coming back, asks again.
+    pub const WAKES: u32 = 6;
+
+    /// How long to wait after the network did not deliver a cover for the `times`th time in a row.
+    pub fn pause(times: u32) -> std::time::Duration {
+        std::time::Duration::from_secs((10 << times.saturating_sub(1).min(3)).min(60))
+    }
+}
 
 impl AppUi {
     fn apply_sidebar_playlists_loaded(
@@ -2403,11 +2419,12 @@ impl AppUi {
                 }
                 AsyncMsg::ArtworkFailed { req_key, for_now } => {
                     self.pending_art.remove(&req_key);
+                    let times = self.failed_art.get(&req_key).map_or(0, |f| f.times) + 1;
                     if self.failed_art.len() >= 256 {
                         self.failed_art.clear();
                     }
-                    let again = for_now.then(|| Instant::now() + ARTWORK_RETRY_AFTER);
-                    self.failed_art.insert(req_key, again);
+                    let again = for_now.then(|| Instant::now() + FailedArt::pause(times));
+                    self.failed_art.insert(req_key, FailedArt { again, times });
                 }
                 AsyncMsg::ArtworkCancelled { req_key } => {
                     self.pending_art.remove(&req_key);
