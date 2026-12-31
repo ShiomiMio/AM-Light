@@ -1306,4 +1306,20 @@ fn right_click_on_back_leads_to_any_earlier_page() {
     assert!(ui.trigger_forward_navigation());
     assert_eq!(ui.route, PageRoute::LibArtists);
     assert!(!ui.trigger_forward_navigation());
+
+    // The cover of an album flies back to its card only on the page that has the card.
+    for (steps, flies) in [(2, false), (1, true)] {
+        ui.execute_action(UiAction::OpenContainerFromCard {
+            kind: "library-albums".to_string(),
+            id: "7".to_string(),
+            title_hint: String::new(),
+            artwork_url: None,
+            motion_video_url: None,
+            card_rect: RectF::new(400.0, 300.0, 180.0, 180.0),
+            card_radius: 8.0,
+        });
+        ui.album_bg_expand_spring.snap(1.0);
+        ui.execute_action(UiAction::NavigateBackBy(steps));
+        assert_eq!(ui.cover_return_anim.is_some(), flies, "{steps}");
+    }
 }

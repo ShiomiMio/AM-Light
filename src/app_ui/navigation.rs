@@ -3441,6 +3441,10 @@ impl AppUi {
             return;
         }
         let skipped = self.nav_history.split_off(len - (steps - 1));
+        if let Some(ab) = self.album_bg_expand.as_mut().filter(|_| steps > 1) {
+            // The card the cover came from is on a page that is passed over.
+            ab.origin_from_card = false;
+        }
         let from = self.nav_history.len();
         self.handle_action_navigate_back();
         if self.nav_history.len() == from {
