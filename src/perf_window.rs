@@ -1234,6 +1234,32 @@ mod win_impl {
         }
     }
 
+    /// Redraws the window for a screen of another scale, at `to` unless it is being dragged.
+    unsafe fn change_scale(st: &mut WinState, scale: f32, to: Option<(i32, i32)>) {
+        let mut pt = POINT::default();
+        if st.dragging && GetCursorPos(&mut pt).is_ok() {
+            // The same spot of the window stays under the pointer.
+            let k = scale / st.dpi_scale;
+            let at = |v: i32| (v as f32 * k).round() as i32;
+            st.drag_offset = (at(st.drag_offset.0), at(st.drag_offset.1));
+            st.pos = Some((pt.x - st.drag_offset.0, pt.y - st.drag_offset.1));
+        } else if to.is_some() {
+            st.pos = to;
+        }
+        st.dpi_scale = scale;
+        keep_on_screen(st);
+        render_if_needed(st, true);
+    }
+
+    /// A move of our own to another screen sends `WM_DPICHANGED` while `st` is in use, and the
+    /// handler cannot get at it. So look after such a move.
+    unsafe fn follow_scale(st: &mut WinState) {
+        let scale = window_dpi_scale(st.hwnd);
+        if (scale - st.dpi_scale).abs() > 0.01 {
+            change_scale(st, scale, None);
+        }
+    }
+
     unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         match msg {
             WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
@@ -1284,6 +1310,7 @@ mod win_impl {
                                     );
                                     st.pos = Some(next);
                                     st.surface.present_layered(hwnd, next);
+                                    follow_scale(st);
                                 }
                             } else {
                                 let hit = hit_test_header_button(px / st.dpi_scale, py / st.dpi_scale)
@@ -1414,6 +1441,7 @@ mod win_impl {
                                 keep_on_screen(st);
                                 st.dirty = true;
                                 render_if_needed(st, false);
+                                follow_scale(st);
                             }
                         }
                     }
@@ -1426,21 +1454,9 @@ mod win_impl {
                     TL_WIN.with(|cell| {
                         if let Ok(mut b) = cell.try_borrow_mut() {
                             if let Some(st) = b.as_mut() {
-                                let scale = (new_dpi / 96.0).clamp(1.0, 3.0);
-                                let mut pt = POINT::default();
                                 let wanted = lp.0 as *const RECT;
-                                if st.dragging && GetCursorPos(&mut pt).is_ok() {
-                                    // The same spot of the window stays under the pointer.
-                                    let k = scale / st.dpi_scale;
-                                    let at = |v: i32| (v as f32 * k).round() as i32;
-                                    st.drag_offset = (at(st.drag_offset.0), at(st.drag_offset.1));
-                                    st.pos = Some((pt.x - st.drag_offset.0, pt.y - st.drag_offset.1));
-                                } else if !wanted.is_null() {
-                                    st.pos = Some(((*wanted).left, (*wanted).top));
-                                }
-                                st.dpi_scale = scale;
-                                st.dirty = true;
-                                render_if_needed(st, true);
+                                let to = (!wanted.is_null()).then(|| ((*wanted).left, (*wanted).top));
+                                change_scale(st, (new_dpi / 96.0).clamp(1.0, 3.0), to);
                             }
                         }
                     });
@@ -1456,6 +1472,7 @@ mod win_impl {
                                 keep_on_screen(st);
                                 st.dirty = true;
                                 render_if_needed(st, true);
+                                follow_scale(st);
                                 apply_topmost(hwnd, st.pinned);
                                 let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
                             } else {
