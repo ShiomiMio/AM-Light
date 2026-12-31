@@ -1,0 +1,216 @@
+===== custom_sources::
+    Finished `test` profile [unoptimized] target(s) in 0.16s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 20 tests
+test app_ui::page_custom_sources::tests::custom_sources_panel_renders_dark_and_light_offscreen_d2d_proofs_with_zero_errors ... ok
+test custom_sources::downloader::tests::a_song_declared_as_a_page_is_saved_whole ... ok
+test custom_sources::downloader::tests::broken_connection_is_continued_from_the_bytes_on_disk ... ok
+test custom_sources::downloader::tests::cancelling_does_not_wait_for_a_silent_server ... ok
+test custom_sources::downloader::tests::container_is_read_from_the_first_bytes ... ok
+test custom_sources::downloader::tests::error_page_is_not_saved_as_a_song ... ok
+test custom_sources::downloader::tests::long_names_stay_within_the_file_system_limit ... ok
+test custom_sources::downloader::tests::server_without_ranges_restarts_the_file_instead_of_appending ... ok
+test custom_sources::downloader::tests::staging_names_are_claimed_once_and_reused_after_a_crash ... ok
+test custom_sources::tests::downloader_streams_with_progress_sanitizes_filename_and_atomically_renames_part ... ok
+test custom_sources::tests::lx_music_script_validates_inited_and_resolves_url_via_local_mock_http ... ok
+test custom_sources::tests::metadata_search_reports_a_failure_only_when_nothing_was_found ... ok
+test custom_sources::tests::musicfree_script_validates_searches_resolves_media_and_lyrics_via_axios ... ok
+test custom_sources::tests::quality_follows_what_the_source_offers ... ok
+test custom_sources::tests::quickjs_sandbox_rejects_infinite_loop_malformed_js_and_non_http_urls ... ok
+test custom_sources::tests::registry_edits_do_not_undo_each_other_or_replace_a_damaged_file ... ok
+test custom_sources::tests::registry_url_import_local_import_and_sandbox_isolation ... ok
+test custom_sources::tests::song_missing_in_the_wanted_quality_plays_in_the_next_one ... ok
+test custom_sources::tests::song_saved_before_a_restart_gets_its_script_data_back ... ok
+test custom_sources::tests::track_data_of_a_song_in_use_outlasts_later_searches ... ok
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 1624 filtered out; finished in 3.07s
+
+===== local_media::
+    Finished `test` profile [unoptimized] target(s) in 0.18s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 53 tests
+test local_media::cover_matching::cover_cache_flush_tests::test_cover_cache_generation_guard_rejects_older_snapshot_and_races_never_lose_entries ... ok
+test local_media::cover_matching::cover_cache_flush_tests::test_debounced_cover_cache_coalesces_concurrent_puts_into_one_latest_flush ... ok
+test local_media::cue::tests::cue_sheet_text_is_parsed ... ok
+test local_media::cue::tests::scan_lists_the_songs_of_a_cue_sheet_instead_of_the_whole_file ... ok
+test local_media::embedded_lyrics::local_art_scan_tests::gbk_encoded_m3u_playlist_is_loaded ... ok
+test local_media::embedded_lyrics::local_art_scan_tests::test_scan_uses_local_art_key_snapshot_self_heals_and_prunes_retired_covers ... ok
+test local_media::tests::a_compilation_is_one_album ... ok
+test local_media::tests::a_compilation_stays_one_album_whatever_its_album_artists_say ... ok
+test local_media::tests::a_server_is_not_asked_about_local_files_and_keeps_its_songs_while_it_is_away ... ok
+test local_media::tests::a_server_that_goes_away_during_the_scan_is_not_taken_for_a_small_one ... ok
+test local_media::tests::a_song_by_two_artists_is_listed_under_both ... ok
+test local_media::tests::albums_with_the_same_name_by_two_artists_stay_apart ... ok
+test local_media::tests::damaged_files_are_read_without_a_panic ... ok
+test local_media::tests::discs_of_an_album_follow_each_other ... ok
+test local_media::tests::embedded_lyrics_behind_a_large_cover_are_found ... ok
+test local_media::tests::every_artist_field_of_a_flac_is_kept ... ok
+test local_media::tests::id3_reads_disc_album_artist_and_every_artist ... ok
+test local_media::tests::id3v24_with_plain_frame_sizes_keeps_the_frames_after_a_long_one ... ok
+test local_media::tests::local_media_file_size_formatting_and_bundle_metadata_exposure ... ok
+test local_media::tests::playlist_paths_through_a_parent_folder_lead_to_the_scanned_song ... ok
+test local_media::tests::shift_jis_tags_are_readable_and_others_stay_as_they_are ... ok
+test local_media::tests::songs_of_an_unplugged_drive_stay_and_those_of_a_deleted_folder_go ... ok
+test local_media::tests::sources_are_found_by_the_drive_they_are_on ... ok
+test local_media::tests::test_check_path_exists_with_timeout_offloads_off_async_worker ... ok
+test local_media::tests::test_dir_image_inventory_corrupt_fallback_and_multidisc_parent_cover ... ok
+test local_media::tests::test_embedded_lyrics_flac_ogg_vorbis_and_mp4_lyr_and_size_cap ... ok
+test local_media::tests::test_embedded_lyrics_id3v2_uslt_sylt_and_wav ... ok
+test local_media::tests::test_empty_sources_home_bundle ... ok
+test local_media::tests::test_filename_fallback_variants ... ok
+test local_media::tests::test_flac_streaminfo_vorbis_comment_and_picture ... ok
+test local_media::tests::test_id3_gbk_vs_latin1_and_compact_filename_parsing ... ok
+test local_media::tests::test_id3v22_pic_and_ogg_opus_multipage_embedded_picture ... ok
+test local_media::tests::test_id3v23_utf16_and_apic_and_mp3_xing_duration ... ok
+test local_media::tests::test_id3v24_utf8_and_utf16be_synchsafe ... ok
+test local_media::tests::test_local_folder_scan_search_detail_radio_and_stream ... ok
+test local_media::tests::test_mp4_mvhd_ilst_and_alac_detection ... ok
+test local_media::tests::test_native_directory_watcher_detects_audio_and_lyrics_and_stops_cleanly ... ok
+test local_media::tests::test_nested_local_folders_stay_out_of_playlists_and_search_playlists ... ok
+test local_media::tests::test_numeric_titles_preserved_and_explicit_track_separators_stripped ... ok
+test local_media::tests::test_online_cover_key_isolation_trad_simp_scoring_and_cache_clearing ... ok
+test local_media::tests::test_online_cover_scoring_url_upscaling_dedup_and_disk_cache ... ok
+test local_media::tests::test_rescan_prunes_deleted_and_renamed_tracks_from_disk_index_and_caches ... ok
+test local_media::tests::test_resolve_webdav_and_subsonic_streams ... ok
+test local_media::tests::test_single_image_folder_cover_fallback_and_generic_dir_rejection ... ok
+test local_media::tests::test_stem_sidecar_cover_priority_and_album_sibling_inheritance ... ok
+test local_media::tests::test_subsonic_auth_url_and_json_parsing ... ok
+test local_media::tests::test_sylt_word_level_vs_line_level_and_syllable_frame_priority ... ok
+test local_media::tests::test_tracks_from_local_file_paths_and_sandbox_isolation ... ok
+test local_media::tests::test_wav_duration_bit_depth_and_list_info ... ok
+test local_media::tests::test_webdav_propfind_xml_namespaces_and_entities ... ok
+test local_media::tests::text_without_a_byte_order_mark_is_read_in_the_right_order ... ok
+test local_media::tests::watch_events_cover_dotted_folders_and_cover_images ... ok
+test local_media::tests::western_apostrophes_are_not_read_as_kanji ... ok
+
+test result: ok. 53 passed; 0 failed; 0 ignored; 0 measured; 1591 filtered out; finished in 1.26s
+
+===== plugins::
+    Finished `test` profile [unoptimized] target(s) in 0.16s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 108 tests
+test app_ui::page_plugins::tests::dynamic_plugin_toggles_converge_within_45_frames_without_oscillation ... ok
+test app_ui::page_plugins::tests::offscreen_d2d_plugin_detail_drawer_and_layout_card_proof ... ok
+test app_ui::page_plugins::tests::offscreen_d2d_plugins_page_proof_renders_cleanly ... ok
+test app_ui::page_plugins::tests::plugin_jump_target_maps_all_plugin_kinds ... ok
+test app_ui::page_plugins::tests::plugins_page_is_under_advanced_and_listed_once ... ok
+test app_ui::page_plugins::tests::plugins_ui_persists_through_isolated_registry_without_leaking_secrets ... ok
+test plugins::audio_dsp::tests::autoeq_node_preamp_low_shelf_and_smooth_param_update ... ok
+test plugins::audio_dsp::tests::autoeq_parse_text_handles_standard_features_and_rejects_garbage ... ok
+test plugins::audio_dsp::tests::bus_processor_sanitizes_sums_latency_routes_params_and_retires_off_audio_thread ... ok
+test plugins::audio_dsp::tests::dsp_host_safe_mode_and_boot_crash_guard_bypass_chains ... ok
+test plugins::audio_dsp::tests::real_compiled_clap_cdylib_gates_audio_param_and_clean_unload ... ok
+test plugins::audio_dsp::tests::spsc_param_queue_fifo_full_wrap_and_concurrent ... ok
+test plugins::bridge::tests::desktop_lyrics_renders_romaji_with_zero_d2d_errors ... ok
+test plugins::bridge::tests::five_in_one_js_plugin_end_to_end_and_safe_mode ... ok
+test plugins::bridge::tests::offline_failures_are_told_apart_from_plugin_faults ... ok
+test plugins::bridge::tests::romaji_line_parsing_and_qrc_conversion_and_comments_modal_plugin_select ... ok
+test plugins::clock_shm::tests::extra_dsp_latency_increases_acoustic_latency_us_accurately ... ok
+test plugins::clock_shm::tests::named_shm_dacl_allows_read_and_denies_write ... ok
+test plugins::clock_shm::tests::playback_clock_advances_and_freezes_acoustic_latency_on_pause ... ok
+test plugins::clock_shm::tests::seqlock_concurrent_writer_and_reader_never_observe_torn_snapshot ... ok
+test plugins::companion_gateway::tests::companion_viz_lease_preserves_user_visualizer_subscription ... ok
+test plugins::companion_gateway::tests::default_gateway_is_stopped_and_idle ... ok
+test plugins::companion_gateway::tests::global_gateway_start_stop_updates_bound_addr_and_status ... ok
+test plugins::companion_gateway::tests::host_and_origin_validation_enforces_exact_boundaries ... ok
+test plugins::companion_gateway::tests::http_auth_security_headers_and_token_reset ... ok
+test plugins::companion_gateway::tests::monitor_speaks_for_sources_without_their_own_clock_and_for_the_end_of_playback ... ok
+test plugins::companion_gateway::tests::rfc6455_accept_and_token_generation_and_dpapi_roundtrip ... ok
+test plugins::companion_gateway::tests::telemetry_frame_encode_decode_roundtrip_is_256_bytes ... ok
+test plugins::companion_gateway::tests::ws_upgrade_acquires_lease_streams_256b_binary_and_releases_on_close ... ok
+test plugins::crash_guard::tests::cli_flag_activates_safe_mode_immediately ... ok
+test plugins::crash_guard::tests::corrupt_boot_guard_json_recovers_safely ... ok
+test plugins::crash_guard::tests::two_unclean_starts_within_10s_triggers_and_clean_shutdown_resets ... ok
+test plugins::crash_guard::tests::unclean_starts_more_than_10s_apart_stay_normal ... ok
+test plugins::discovery::tests::import_url_rejects_disallowed_schemes_and_extensions ... ok
+test plugins::discovery::tests::plugin_id_validation_rules ... ok
+test plugins::discovery::tests::scan_handles_missing_root_and_rejects_invalid_plugins ... Junction created for C:\Users\RUNNER~1\AppData\Local\Temp\amlight_paths_sandbox_disc_scan_8836_1798676540542515800\plugins\com.example.junction <<===>> C:\Users\RUNNER~1\AppData\Local\Temp\amlight_paths_sandbox_disc_scan_8836_1798676540542515800\outside_secret_plugin
+ok
+test plugins::full_app_impl::tests::files_named_in_chinese_do_not_replace_each_other ... ok
+test plugins::full_app_impl::tests::importing_other_native_code_over_a_trusted_plugin_asks_again ... ok
+test plugins::full_app_impl::tests::manifest_roundtrip_preserves_extra_fields_and_settings_schema ... ok
+test plugins::full_app_impl::tests::registry_circuit_breaker_trips_at_three_and_resets ... ok
+test plugins::full_app_impl::tests::registry_enable_persists_and_safe_mode_does_not_clear_enabled_ids ... ok
+test plugins::full_app_impl::tests::registry_import_local_single_js_and_directory ... Junction created for C:\Users\RUNNER~1\AppData\Local\Temp\amlight_paths_sandbox_reg_import_8836_1798676540703024200\evil_import\linked <<===>> C:\Users\RUNNER~1\AppData\Local\Temp\amlight_paths_sandbox_reg_import_8836_1798676540703024200\outside_for_import
+ok
+test plugins::full_app_impl::tests::registry_rejects_secret_in_plaintext_config_and_routes_to_vault ... ok
+test plugins::full_app_impl::tests::registry_secret_edits_keep_what_a_running_plugin_stored ... ok
+test plugins::full_app_impl::tests::registry_trust_gate_and_remove_plugin ... ok
+test plugins::js_host::tests::am_crypto_roundtrip_and_sandbox_surface ... ok
+test plugins::js_host::tests::am_fetch_enforces_allow_hosts_from_js ... ok
+test plugins::js_host::tests::am_storage_secrets_and_config_isolation ... ok
+test plugins::js_host::tests::backward_compat_lx_and_musicfree_on_resident_worker ... ok
+test plugins::js_host::tests::canvas_frame_is_skipped_while_a_plugin_request_is_in_flight ... ok
+test plugins::js_host::tests::dropped_custom_source_call_frees_the_thread_for_the_next_one ... ok
+test plugins::js_host::tests::dropped_plugin_search_frees_the_thread_for_the_next_one ... ok
+test plugins::js_host::tests::full_five_in_one_plugin_and_two_plugin_lyrics_chain ... ok
+test plugins::js_host::tests::host_matches_allowlist_edge_cases ... ok
+test plugins::js_host::tests::hot_budget_holds_when_each_loop_iteration_is_expensive ... ok
+test plugins::js_host::tests::infinite_loop_interrupted_under_hot_budget_and_sibling_stays_healthy ... ok
+test plugins::js_host::tests::memory_cap_stops_runaway_allocation_without_affecting_sibling ... ok
+test plugins::js_host::tests::plugins_share_one_resident_thread_and_custom_sources_another ... ok
+test plugins::js_host::tests::sync_from_registry_respects_safe_mode ... ok
+test plugins::js_host::tests::time_spent_writing_is_not_charged_to_the_script ... ok
+test plugins::lyrics_canvas::tests::a_script_that_never_keeps_its_budget_is_tried_less_often ... ok
+test plugins::lyrics_canvas::tests::clicking_lyric_hit_region_dispatches_seek_sec ... ok
+test plugins::lyrics_canvas::tests::measure_text_lru_cache_hits_and_evicts ... ok
+test plugins::lyrics_canvas::tests::offscreen_d2d_proof_vinyl_canvas_liquid_glass_and_switcher ... ok
+test plugins::lyrics_canvas::tests::overrun_budget_interrupts_and_reuses_front_frame ... ok
+test plugins::lyrics_canvas::tests::running_plugin_is_not_read_from_disk_every_frame ... ok
+test plugins::lyrics_canvas::tests::safe_mode_falls_back_to_builtin_without_mutating_setting ... ok
+test plugins::lyrics_canvas::tests::script_colours_keep_their_shade ... ok
+test plugins::lyrics_canvas::tests::unbalanced_clips_and_blur_layers_keep_d2d_end_draw_errors_zero ... ok
+test plugins::lyrics_canvas::tests::viz_backdrop_hears_the_music ... ok
+test plugins::lyrics_canvas::tests::webview_stage_mounted_skips_placeholder_card ... ok
+test plugins::lyrics_webview::tests::bridge_http_security_csp_cover_and_traversal_gates ... ok
+test plugins::lyrics_webview::tests::bridge_ws_protocol_binary_frame_commands_and_full_teardown ... ok
+test plugins::lyrics_webview::tests::detect_system_webview2_never_panics_and_logs_variant ... ok
+test plugins::lyrics_webview::tests::lyrics_payload_preserves_syllables_translation_romaji_duet_and_bg ... ok
+test plugins::lyrics_webview::tests::null_hwnd_falls_back_cleanly_without_leaks ... ok
+test plugins::lyrics_webview::tests::real_webview2_mount_and_unmount_when_available ... ok
+test plugins::lyrics_webview::tests::rfc6455_sha1_and_showcase_manifest_valid ... ok
+test plugins::lyrics_webview::tests::stale_profile_dir_names_carry_their_owner ... ok
+test plugins::lyrics_webview::tests::zero_idle_invariant_and_safe_mode_bypass ... ok
+test plugins::rpc_adapter::tests::frame_codec_roundtrips_and_rejects_empty_and_oversized ... ok
+test plugins::rpc_adapter::tests::subprocess_tests::hot_calls_allow_for_startup_and_events_survive_a_cold_launch ... ok
+test plugins::rpc_adapter::tests::subprocess_tests::idle_auto_sleep_reclaims_child_and_respawns_on_next_call ... ok
+test plugins::rpc_adapter::tests::subprocess_tests::job_object_teardown_kills_child_and_grandchild ... ok
+test plugins::rpc_adapter::tests::subprocess_tests::music_backend_adapter_resolve_stream_forwards_full_track_record ... ok
+test plugins::rpc_adapter::tests::subprocess_tests::out_of_order_multiplexing_has_no_hol_blocking ... ok
+test plugins::rpc_adapter::tests::subprocess_tests::per_call_timeout_cleans_pending_map_and_keeps_session_healthy ... ok
+test plugins::rpc_adapter::tests::subprocess_tests::receives_unsolicited_server_notification ... ok
+test plugins::rpc_adapter::tests::subprocess_tests::remote_jsonrpc_error_maps_to_rpc_error_remote ... ok
+test plugins::rpc_adapter::tests::subprocess_tests::safe_mode_refuses_to_spawn ... ok
+test plugins::rpc_adapter::tests::subprocess_tests::untrusted_client_refuses_to_spawn ... ok
+test plugins::rpc_adapter::tests::subprocess_tests::windows_cmdline_quotes_spaces_and_escapes_backslashes ... ok
+test plugins::secret_store::tests::plugin_config_store_rejects_invalid_ids ... ok
+test plugins::secret_store::tests::secret_store_cross_plugin_isolation_and_tamper_rejection ... ok
+test plugins::secret_store::tests::secret_store_roundtrip_reload_and_delete ... ok
+test plugins::theme_and_presets::tests::dark_light_switch_activates_matching_pack_and_modal_tokens ... ok
+test plugins::theme_and_presets::tests::lyrics_preset_round_trip_and_safe_font_resolution ... ok
+test plugins::theme_and_presets::tests::offscreen_d2d_proof_theme_v2_dual_appearance_and_comments_modal ... ok
+test plugins::theme_and_presets::tests::theme_pack_v2_round_trip_and_version_migration ... ok
+test plugins::theme_and_presets::tests::wcag_contrast_checker_is_exact_and_never_mutates_author_colors ... ok
+test plugins::ui_layout::tests::default_template_round_trips_with_exact_builtin_orders ... ok
+test plugins::ui_layout::tests::hot_reload_watcher_detects_disk_save ... ok
+test plugins::ui_layout::tests::invalid_schema_version_and_safe_mode_fallback_preserve_file ... ok
+test plugins::ui_layout::tests::reorder_hide_dedup_append_omitted_and_plugin_injection ... ok
+test plugins::viz_plugin::tests::guard_lock_quarantines_stale_crash_and_clears_after_three_stable_frames ... ok
+test plugins::viz_plugin::tests::hot_reload_watcher_detects_edit_and_drops_fast ... ok
+test plugins::viz_plugin::tests::manifest_caps_20_params_to_16_and_rejects_escaping_shader_path ... ok
+test plugins::viz_plugin::tests::standalone_amviz_json_wrapper_and_discover_work ... ok
+
+test result: ok. 108 passed; 0 failed; 0 ignored; 0 measured; 1536 filtered out; finished in 18.05s
+
+===== a_damaged_listening_history
+    Finished `test` profile [unoptimized] target(s) in 0.16s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 1 test
+test app_ui::tests::a_damaged_listening_history_loses_only_what_is_damaged ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1643 filtered out; finished in 0.01s
+
