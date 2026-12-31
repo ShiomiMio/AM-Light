@@ -3122,6 +3122,9 @@ impl AppUi {
         self.local_anim.search_w_init = false;
         self.local_anim.sort_reveal_t = 1.0;
         self.detail_ui.filter_focused = false;
+        if next != PageRoute::Search {
+            self.leave_search_field();
+        }
         if next != PageRoute::LocalMusic {
             self.local_more_menu_open = false;
             self.local_batch.active = false;
@@ -3370,7 +3373,7 @@ impl AppUi {
                     self.fetch_bili_favorite_tracks(fid);
                 }
             }
-            PageRoute::Search => {}
+            PageRoute::Search => self.search_again_at_new_source(),
         }
     }
 

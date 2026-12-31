@@ -999,6 +999,7 @@ impl AppUi {
             self.last_dispatched_query.clear();
         }
         set_active_playback_backend_id(id);
+        self.forget_custom_source_searches();
         if !self.has_active_playback() && !self.playback_loading {
             set_active_playing_backend_id(id);
         }
@@ -1006,6 +1007,7 @@ impl AppUi {
         if self.wake_hwnd != 0 {
             self.fetch_home_charts();
         }
+        self.search_again_at_new_source();
     }
 
     /// Hands over an active NetEase / QQ Music / KuGou playback queue to Custom Source without
@@ -1071,6 +1073,7 @@ impl AppUi {
 
     pub fn switch_playback_backend(&mut self, next: PlaybackBackend) {
         self.switch_playback_backend_inner(next, false);
+        self.search_again_at_new_source();
     }
 
     fn switch_playback_backend_inner(&mut self, next: PlaybackBackend, for_plugin: bool) {
@@ -1274,7 +1277,7 @@ impl AppUi {
         self.search_songs.clear();
         self.search_local_cards.clear();
         self.search_local_songs.clear();
-        self.search_suggest = Default::default();
+        self.forget_custom_source_searches();
         self.search_results_rev = self.search_results_rev.wrapping_add(1);
         self.search_completed_query.clear();
         self.search_error = None;
@@ -2984,9 +2987,31 @@ impl AppUi {
             return;
         }
         if self.route != PageRoute::Search {
+            self.last_dispatched_query = query.trim().to_string();
             self.navigate_to(PageRoute::Search);
         }
         self.start_search(query, page, force_refresh);
+    }
+
+    /// All plugins and imported sources share one name in the cache, though each finds other songs.
+    fn forget_custom_source_searches(&mut self) {
+        self.search_cache.retain(|key, _| !key.starts_with("CustomSource:"));
+        self.search_suggest = Default::default();
+    }
+
+    /// Text left in the field from before another source was chosen, whose results are gone.
+    pub(in crate::app_ui) fn search_needs_answer(&self) -> bool {
+        self.route == PageRoute::Search
+            && !self.search_query.trim().is_empty()
+            && self.last_dispatched_query.is_empty()
+            && self.last_search_typed.is_none()
+    }
+
+    /// Without this the page would say that the new source has no results.
+    pub(in crate::app_ui) fn search_again_at_new_source(&mut self) {
+        if self.wake_hwnd != 0 && self.search_needs_answer() {
+            self.start_search(self.search_query.clone(), 1, false);
+        }
     }
 
     fn start_search(&mut self, query: String, page: u32, force_refresh: bool) {

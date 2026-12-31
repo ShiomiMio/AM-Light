@@ -16329,6 +16329,8 @@ fn album_open_and_close_backdrop_zorder_and_proof_shots() {
     // Pin spring at exact mid-transition `expand_t = 0.45` (zero dt advance)
     ui.album_bg_expand_spring.snap(0.45);
     ui.album_bg_expand_spring.target = 0.45;
+    // The old page, which fades out above all of this, is left out.
+    ui.page_fade_pending = false;
     ui.step_and_render_ex(&mut renderer, 0.001, false);
     assert_eq!(renderer.total_d2d_end_draw_errors(), 0);
     let (_, _, open_mid_px) = renderer.readback_backbuffer_bgra().expect("readback open mid");

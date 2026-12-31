@@ -253,6 +253,9 @@ impl AppUi {
             self.local_anim.search_focus_t = 0.0;
             self.local_anim.search_w_init = false;
             self.local_anim.sort_reveal_t = 1.0;
+            if entry.route != PageRoute::Search {
+                self.leave_search_field();
+            }
             if entry.route != PageRoute::LocalMusic {
                 self.local_more_menu_open = false;
             }
@@ -301,6 +304,7 @@ impl AppUi {
                     self.reload_detail_for_route(&entry.route);
                 }
             }
+            self.search_again_at_new_source();
             self.sync_fullscreen_eligibility();
             self.update_viz_subscription();
         }
@@ -1738,7 +1742,8 @@ impl AppUi {
     }
 
     pub(in crate::app_ui) fn handle_action_go_to_album_by_name(&mut self, album_name: String, artist_name: String) {
-        let is_local_ctx = self.is_current_nav_context_local();
+        let is_local_ctx =
+            self.is_current_nav_context_local() && !self.is_album_of_online_song(&album_name, &artist_name);
         self.context_menu = None;
         self.show_more_popover = false;
         let clean_alb = album_name.trim().to_string();
