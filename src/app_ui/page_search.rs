@@ -804,7 +804,11 @@ impl AppUi {
             RectF::new(tx, rect.y + 16.0, tw, 20.0),
             14.0,
             600,
-            if tile.current.is_some() { Theme::accent() } else { Theme::text_primary() },
+            if tile.current.is_some() {
+                Theme::accent_ink_over(Theme::bg_primary(), Theme::ink(0.095))
+            } else {
+                Theme::text_primary()
+            },
             TextAlign::Left,
             true,
             false,

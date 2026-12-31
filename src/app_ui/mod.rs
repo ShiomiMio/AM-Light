@@ -52,7 +52,8 @@ use crate::smtc::{self, SmtcSessionFilter, SmtcState};
 use crate::spotify_api;
 use crate::spotify_player;
 use crate::theme::{
-    Color, CustomThemePalette, RectF, ScopedDarkTheme, Theme, ThemeColorRole, THEME_PRESETS,
+    ensure_contrast, Color, CustomThemePalette, RectF, ScopedDarkTheme, Theme, ThemeColorRole,
+    TEXT_MIN_CONTRAST, THEME_PRESETS,
 };
 use crate::updater::{self, PendingUpdateManifest, PostUpdateSummary, ReleaseUpdateInfo};
 use crate::visualizers::{VizHitAction, VizStyle, VisualizerState};

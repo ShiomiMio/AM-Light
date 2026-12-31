@@ -254,12 +254,21 @@ impl AppUi {
         }
     }
 
-    /// The accent colour as text. Behind dark glass, clear or frosted, a cover of the same colour may
-    /// lie.
+    /// The accent colour as text, readable on the row of the playing song.
     fn queue_accent_ink(&self) -> Color {
-        let plain = self.surface_style() == UiSurfaceStyle::Solid;
-        let lift = if plain || Theme::is_light() { 0.0 } else { 0.3 };
-        Theme::accent().lerp(Color::rgb(255, 255, 255), lift)
+        Theme::accent_ink_over(self.popover_ground(), Theme::row_active())
+    }
+
+    /// What small coloured text on a popover has to stand out from. Through glass, clear or frosted,
+    /// a cover shines: a middling one makes it this dark in light mode and this bright in dark mode.
+    pub(in crate::app_ui) fn popover_ground(&self) -> Color {
+        if self.surface_style() == UiSurfaceStyle::Solid {
+            Theme::popover_surface().with_alpha(1.0)
+        } else if Theme::is_light() {
+            Color::rgb(204, 206, 214)
+        } else {
+            Color::rgb(60, 64, 92)
+        }
     }
 
     fn draw_queue_header(&mut self, r: &mut D2DRenderer, pop: RectF, q: &[AgentTrackInput]) {

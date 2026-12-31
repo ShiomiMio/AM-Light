@@ -443,7 +443,7 @@ impl AppUi {
             && title == self.smtc.title
             && subtitle == self.smtc.artist
         {
-            Theme::accent()
+            Theme::accent_ink()
         } else {
             Theme::text_primary()
         };
@@ -786,7 +786,7 @@ impl AppUi {
                 13.0,
                 600,
                 if active {
-                    Theme::accent()
+                    Theme::accent_ink_over(Theme::bg_primary(), Theme::accent_soft())
                 } else {
                     Theme::text_secondary()
                 },

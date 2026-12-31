@@ -3954,7 +3954,7 @@ impl AppUi {
                         11.2,
                         500,
                         if has_mid {
-                            Theme::accent()
+                            Theme::accent_ink_over(Theme::bg_elevated(), Theme::accent_soft())
                         } else {
                             Theme::text_secondary()
                         },
@@ -6968,7 +6968,11 @@ impl AppUi {
                 1.0,
             );
         }
-        let rgb_ink = if rgb_expanded { Theme::accent() } else { Theme::text_secondary() };
+        let rgb_ink = if rgb_expanded {
+            Theme::accent_ink_over(Theme::bg_elevated(), Theme::accent_soft())
+        } else {
+            Theme::text_secondary()
+        };
         r.draw_text_raw(
             "RGB",
             RectF::new(rgb_r.x + 10.0, rgb_r.y, 28.0, rgb_r.h),
