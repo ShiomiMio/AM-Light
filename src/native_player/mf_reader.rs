@@ -29,12 +29,13 @@ struct CutState {
     next_frame: Option<u64>,
     /// Off when `next_frame` is too vague to tell the last notes from the silence behind them.
     end_known: bool,
+    /// What was taken off before the song, until its first notes show that it was silence.
+    before_start: Vec<f32>,
     /// What came behind the end of the song so far.
     behind_end: Vec<f32>,
     src_ch: usize,
 }
 
-/// Louder than this it is not the encoder's silence, which has some noise of the song in it.
 const SILENCE: f32 = 0.05;
 
 // SAFETY: the reader is created in the multithreaded apartment, whose objects may be called from
@@ -62,7 +63,14 @@ impl Drop for MfThread {
 
 impl CutState {
     fn new(gaps: Option<EncoderGaps>, src_ch: usize) -> Self {
-        Self { gaps, next_frame: Some(0), end_known: true, behind_end: Vec::new(), src_ch }
+        Self {
+            gaps,
+            next_frame: Some(0),
+            end_known: true,
+            before_start: Vec::new(),
+            behind_end: Vec::new(),
+            src_ch,
+        }
     }
 
     /// After a seek to `target_sec` of the song.
@@ -70,6 +78,7 @@ impl CutState {
         let from_start = target_sec <= 0.0;
         self.next_frame = from_start.then_some(0);
         self.end_known = from_start || self.gaps.is_some_and(|g| g.exact_seeks);
+        self.before_start.clear();
         self.behind_end.clear();
     }
 
@@ -93,13 +102,6 @@ impl CutState {
         let song_end = if self.end_known { gaps.lead + gaps.valid } else { u64::MAX };
         let end = song_end.saturating_sub(start).min(frames) as usize;
         let lead = gaps.lead.saturating_sub(start).min(end as u64) as usize;
-        // Right before a loud start the encoder's silence is not silent any more.
-        let quiet = (gaps.lead * 2 / 3).saturating_sub(start).min(lead as u64) as usize;
-        if out[..quiet * ch].iter().any(|s| s.abs() > SILENCE) {
-            // Not what the file says: play it as it is.
-            self.gaps = None;
-            return Some(start_sec);
-        }
         self.behind_end.extend_from_slice(&out[end * ch..]);
         out.truncate(end * ch);
         let mut at = start + lead as u64;
@@ -109,8 +111,28 @@ impl CutState {
             at = at.min(song_end);
             out.append(&mut self.behind_end);
         }
-        out.drain(..lead * ch);
-        (!out.is_empty()).then(|| at.saturating_sub(gaps.lead) as f64 / f64::from(gaps.rate))
+        self.before_start.extend(out.drain(..lead * ch));
+        if out.is_empty() {
+            return None;
+        }
+        let mut before = std::mem::take(&mut self.before_start);
+        if !Self::is_silence(&before, out, gaps.lead as usize * ch) {
+            // Not what the file says: play it as it is.
+            self.gaps = None;
+            let at = at.saturating_sub((before.len() / ch) as u64);
+            before.append(out);
+            *out = before;
+            return Some(at as f64 / f64::from(gaps.rate));
+        }
+        Some(at.saturating_sub(gaps.lead) as f64 / f64::from(gaps.rate))
+    }
+
+    /// Whether `before` is silence of the encoder's, `lead` samples in full, and not the start of
+    /// `song`. A loud start is heard faintly in the last part of it, which is not looked at.
+    fn is_silence(before: &[f32], song: &[f32], lead: usize) -> bool {
+        let peak = |part: &[f32]| part.iter().fold(0.0f32, |p, s| p.max(s.abs()));
+        let loudest = peak(&before[..before.len().saturating_sub(lead - lead / 2)]);
+        loudest < SILENCE || loudest < peak(song) / 2.0
     }
 }
 
@@ -185,6 +207,7 @@ impl MfPcmReader {
             self.cut.gaps = None;
         }
         self.cut.src_ch = ch;
+        self.cut.before_start.clear();
         self.cut.behind_end.clear();
         (self.src_sr, self.src_ch) = (sr, ch);
         self.ch_positions.clear();
@@ -429,6 +452,9 @@ mod tests {
         assert_eq!(cut(&mut state(), 8_000.0, 0, &whole), (0.0, vec![1.0; 1_000]));
         // The song starts much sooner than the header says.
         assert_eq!(cut(&mut state(), 8_000.0, 0, &file(20, 1_000, 0)).1.len(), 1_020);
+        // A loud start is heard faintly before it.
+        let faint = [vec![0.2; 100], whole[100..].to_vec()].concat();
+        assert_eq!(cut(&mut state(), 8_000.0, 0, &faint), (0.0, vec![1.0; 1_000]));
         // Much more follows than the header knows of.
         let joined = file(150, 5_000, 0);
         assert_eq!(cut(&mut state(), 8_000.0, 0, &joined), (0.0, vec![1.0; 5_000]));
@@ -496,6 +522,9 @@ mod tests {
             opened.reader.seek_to(0.1).unwrap();
             let (first, all) = rest(&mut opened.reader);
             let off = off(&all, first, 2_500..5_000);
+            if kind == "m4a" {
+                assert!(first + all.len() == FRAMES && off < 0.1, "{first} {} {off}", all.len());
+            }
             println!("{kind}: a seek to 4410 gives {first}, {} frames, off by {off}", all.len());
             assert!(first <= 4_410 && first + all.len() >= FRAMES, "{kind}");
             opened.reader.seek_to(0.0).unwrap();
