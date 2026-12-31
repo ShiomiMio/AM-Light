@@ -1,0 +1,24 @@
+===== dev_051_menus
+    Finished `test` profile [unoptimized] target(s) in 0.20s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 1 test
+test app_ui::tests::dev_051_menus_backdrop_audiolink_perf_hud_proof ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1643 filtered out; finished in 4.09s
+
+===== background_work
+    Finished `test` profile [unoptimized] target(s) in 0.18s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 7 tests
+test app_ui::tests::background_work::a_bilibili_page_that_loads_only_animates_itself ... ok
+test app_ui::tests::background_work::a_library_sync_only_animates_the_pages_with_its_button ... ok
+test app_ui::tests::background_work::a_menu_row_on_the_lyrics_page_lights_up_and_comes_to_rest ... ok
+test app_ui::tests::background_work::a_playlist_transfer_animates_until_its_ring_shows_progress ... ok
+test app_ui::tests::background_work::a_scan_or_cover_search_does_not_animate_the_small_window ... ok
+test app_ui::tests::background_work::the_icon_in_the_queue_and_a_sync_never_stutter ... ok
+test app_ui::tests::background_work::the_small_window_does_not_keep_the_rate_of_the_page_before ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 1637 filtered out; finished in 2.34s
+
