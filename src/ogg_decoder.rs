@@ -862,7 +862,7 @@ impl OggAudioReader {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::io::Cursor;
 
@@ -1301,7 +1301,7 @@ mod tests {
     /// metadata block (the exact shape Windows Media Foundation fails to seek and resets to 0:00).
     /// Each frame carries a distinct constant amplitude (`frame_idx`) so post-seek audio identity
     /// is verified to the exact frame.
-    fn synthesize_seektableless_flac(num_frames: usize, prepend_id3v2: bool) -> Vec<u8> {
+    pub(crate) fn synthesize_seektableless_flac(num_frames: usize, prepend_id3v2: bool) -> Vec<u8> {
         let block_size: u16 = 4096;
         let sample_rate: u32 = 44_100;
         let total_samples: u64 = (num_frames as u64) * (block_size as u64);
