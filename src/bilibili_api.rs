@@ -2020,6 +2020,14 @@ async fn ensure_buvid() -> Option<CachedBuvid> {
     fetched
 }
 
+/// Has the next request ask for device ids at once, although that failed a moment ago.
+pub fn retry_device_ids() {
+    // While it is held they are being asked for anyway.
+    if let Ok(mut failed_at) = BUVID_FETCH_LOCK.try_lock() {
+        *failed_at = None;
+    }
+}
+
 async fn fetch_buvid() -> Option<CachedBuvid> {
     let resp = BILI_HTTP
         .get("https://api.bilibili.com/x/frontend/finger/spi")
