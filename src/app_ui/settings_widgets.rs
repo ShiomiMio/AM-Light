@@ -628,13 +628,15 @@ impl AppUi {
         Self::draw_ipad_card_box(r, card, true);
         let icon_r = RectF::new(card.center_x() - 11.0, card.y + 18.0, 22.0, 22.0);
         r.draw_icon(icon, icon_r, Theme::ink(0.32));
+        let note = i18n::translate_ui_text(note);
+        let note_size = Self::fitting_size(r, &note, 12.0, 400, card.w - 32.0, 10.0);
         for (text, dy, size, weight, color) in [
             (title, 44.0, 13.8, 600, Theme::text_primary()),
-            (note, 65.0, 12.0, 400, Self::settings_note_color()),
+            (&*note, 65.0, note_size, 400, Self::settings_note_color()),
         ] {
             r.draw_text(
                 text,
-                RectF::new(card.x + 24.0, card.y + dy, card.w - 48.0, 20.0),
+                RectF::new(card.x + 14.0, card.y + dy, card.w - 28.0, 20.0),
                 size,
                 weight,
                 color,

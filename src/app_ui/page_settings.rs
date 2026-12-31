@@ -490,13 +490,28 @@ impl AppUi {
                     r.stroke_rounded_rect_inset(kr, 7.0, border, if is_selected_key { 1.6 } else { 0.8 });
                 }
 
-                if let Some((_, slot, _)) = bound {
+                // The whole name where the key is wide enough for it ("下一首"), a shorter one ("Next")
+                // where it is not, and none rather than its first letter.
+                let name = bound.and_then(|(_, slot, _)| {
+                    let whole = i18n::translate_ui_text(slot.label());
+                    let short = i18n::ui_label(slot.short_label());
+                    let fits = |r: &mut D2DRenderer, name: &str, size: f32| {
+                        r.measure_single_line_text_width(name, size, 500) <= kr.w - 5.0
+                    };
+                    if fits(r, &whole, 10.0) {
+                        return Some((whole, 10.0));
+                    }
+                    let size = Self::fitting_size(r, &short, 10.0, 500, kr.w - 5.0, 8.5);
+                    fits(r, &short, size).then_some((short, size))
+                });
+                if let Some((name, size)) = name {
                     let top_r = RectF::new(kr.x + 1.0, kr.y + 4.0, kr.w - 2.0, 16.0);
                     let bot_r = RectF::new(kr.x + 1.0, kr.y + 20.0, kr.w - 2.0, 15.0);
                     r.draw_text(key.label, top_r, 11.2, 600, fg, TextAlign::Center, true, false);
-                    r.draw_text_raw(&i18n::ui_label(slot.short_label()), bot_r, 10.0, 500, sub_fg, TextAlign::Center, true, false);
+                    r.draw_text_raw(&name, bot_r, size, 500, sub_fg, TextAlign::Center, true, false);
                 } else {
-                    r.draw_text(key.label, kr, 11.2, 500, fg, TextAlign::Center, true, false);
+                    let weight = if bound.is_some() { 600 } else { 500 };
+                    r.draw_text(key.label, kr, 11.2, weight, fg, TextAlign::Center, true, false);
                 }
 
                 if key.vk != 0 {
