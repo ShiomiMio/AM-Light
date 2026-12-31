@@ -8929,7 +8929,8 @@ fn settings_card_dividers_stop_at_the_edge_and_separate_proxy_from_update_rows()
         ui.execute_action(page);
         ui.banner_text = None;
         ui.banner_toast_spring.snap(0.0);
-        for _ in 0..4 {
+        // A sub-page slides in first.
+        for _ in 0..40 {
             ui.step_and_render_ex(&mut renderer, 0.016, false);
         }
         renderer.readback_backbuffer_bgra().expect("readback settings page")
