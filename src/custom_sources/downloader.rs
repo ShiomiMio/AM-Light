@@ -363,9 +363,9 @@ fn sniff_audio_ext(head: &[u8]) -> Option<&'static str> {
     }
 }
 
-/// Whether a successful answer is a page or an error object instead of audio. Sources and CDNs
-/// report expired links and missing rights this way.
-fn is_text_answer(resp: &reqwest::Response) -> bool {
+/// Whether an answer is declared as a page or an error object. Sources and CDNs report expired
+/// links and missing rights this way.
+fn is_declared_as_text(resp: &reqwest::Response) -> bool {
     resp.headers()
         .get(reqwest::header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
@@ -376,6 +376,13 @@ fn is_text_answer(resp: &reqwest::Response) -> bool {
                 || v.starts_with("application/xml")
                 || v.starts_with("text/xml")
         })
+}
+
+/// Whether an answer declared as text is one. A script that passes a song on without naming its
+/// type sends it as `text/html`.
+fn begins_like_text(head: &[u8]) -> bool {
+    let head = head.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(head);
+    matches!(head.trim_ascii_start().first(), None | Some(b'<' | b'{' | b'['))
 }
 
 /// `(first byte, total size)` of a `Content-Range: bytes a-b/total` header.
@@ -639,12 +646,13 @@ fn build_request(
     req
 }
 
-/// Connects to `url`, falling back to a fresh TLS 1.2 connection when the pooled one fails.
+/// Connects to `url`, falling back to a fresh TLS 1.2 connection when the pooled one fails. The
+/// first bytes come along if they had to be looked at.
 async fn open_audio_response(
     stream: &ResolvedAudioStream,
     url: &reqwest::Url,
     from: u64,
-) -> Result<reqwest::Response, String> {
+) -> Result<(reqwest::Response, Option<Vec<u8>>), String> {
     let is_loopback = url
         .host_str()
         .is_some_and(|h| h.eq_ignore_ascii_case("localhost") || h == "127.0.0.1" || h == "[::1]");
@@ -661,12 +669,13 @@ async fn open_audio_response(
         let req = build_request(&client, stream, url, from);
         async move {
             match tokio::time::timeout(STALL_TIMEOUT, req.send()).await {
-                Ok(res) => res.map_err(|e| e.to_string()),
+                // The address may carry a key, and the text ends up in the log.
+                Ok(res) => res.map_err(|e| e.without_url().to_string()),
                 Err(_) => Err("timed out".to_string()),
             }
         }
     };
-    let resp = if is_loopback {
+    let mut resp = if is_loopback {
         send(crate::http_client::local_cdp()).await
     } else {
         match send(crate::http_client::long_transfer()).await {
@@ -684,10 +693,18 @@ async fn open_audio_response(
     if !resp.status().is_success() {
         return Err(format!("下载失败：HTTP {}", resp.status().as_u16()));
     }
-    if is_text_answer(&resp) {
+    if from > 0 || !is_declared_as_text(&resp) {
+        return Ok((resp, None));
+    }
+    let head = match tokio::time::timeout(STALL_TIMEOUT, resp.chunk()).await {
+        Ok(Ok(chunk)) => chunk.unwrap_or_default().to_vec(),
+        Ok(Err(e)) => return Err(format!("下载数据中断: {}", e.without_url())),
+        Err(_) => return Err("下载数据中断: no data".to_string()),
+    };
+    if begins_like_text(&head) {
         return Err("下载失败：服务器返回的不是音频".to_string());
     }
-    Ok(resp)
+    Ok((resp, Some(head)))
 }
 
 /// Streams `stream` into a `.part` staging file inside `target_dir`, so callers can perform
@@ -726,12 +743,12 @@ where
     for url in candidate_urls {
         opened = unless_cancelled(cancel, open_audio_response(stream, &url, 0))
             .await?
-            .map(|resp| (resp, url));
+            .map(|(resp, head)| (resp, head, url));
         if opened.is_ok() {
             break;
         }
     }
-    let (mut resp, url) = opened?;
+    let (mut resp, mut head, url) = opened?;
     let mut total_bytes = resp.content_length().filter(|n| *n > 0);
     // A server that compresses on the fly counts other bytes than those that arrive here.
     let mut resumable = total_bytes.is_some();
@@ -742,7 +759,13 @@ where
     let mut received: u64 = 0;
     let mut fruitless_resumes = 0u32;
     loop {
-        let next = unless_cancelled(cancel, tokio::time::timeout(STALL_TIMEOUT, resp.chunk())).await?;
+        let next = match head.take() {
+            Some(head) => Ok(Ok(Some(head.into()))),
+            None => {
+                let chunk = tokio::time::timeout(STALL_TIMEOUT, resp.chunk());
+                unless_cancelled(cancel, chunk).await?
+            }
+        };
         let failure = match next {
             Ok(Ok(Some(chunk))) => {
                 if chunk.is_empty() {
@@ -768,7 +791,7 @@ where
             }
             Ok(Ok(None)) if total_bytes.is_none_or(|t| received >= t) => break,
             Ok(Ok(None)) => "connection closed early".to_string(),
-            Ok(Err(e)) => e.to_string(),
+            Ok(Err(e)) => e.without_url().to_string(),
             Err(_) => "no data".to_string(),
         };
 
@@ -785,7 +808,7 @@ where
             fruitless_resumes += 1;
             unless_cancelled(cancel, tokio::time::sleep(pause)).await?;
             match unless_cancelled(cancel, open_audio_response(stream, &url, received)).await? {
-                Ok(next) => {
+                Ok((next, next_head)) => {
                     let continues = received == 0
                         || (next.status() == reqwest::StatusCode::PARTIAL_CONTENT
                             && next
@@ -809,6 +832,7 @@ where
                         total_bytes = next.content_length().filter(|n| *n > 0);
                     }
                     resp = next;
+                    head = next_head;
                     break;
                 }
                 // Refused for good, like an expired link; a server error may pass.
@@ -1221,6 +1245,16 @@ mod tests {
         assert_eq!(fs::read_dir(sandbox.root()).unwrap().filter(|e| {
             e.as_ref().unwrap().file_name().to_string_lossy().starts_with("Artist")
         }).count(), 0);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_song_declared_as_a_page_is_saved_whole() {
+        let sandbox = crate::paths::ScopedTestDataDir::temp_unique("dl_untyped");
+        let body = flac_body(20_000);
+        let headers = "Content-Type: text/html; charset=UTF-8\r\nContent-Length: 20000\r\n";
+        let (base, _server) = serve(vec![(answer("200 OK", headers, &body), false)]).await;
+        let path = download(format!("{base}/song.php"), sandbox.root()).await.unwrap();
+        assert_eq!(fs::read(&path).unwrap(), body);
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

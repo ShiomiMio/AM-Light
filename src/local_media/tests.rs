@@ -2559,6 +2559,14 @@ fn sources_are_found_by_the_drive_they_are_on() {
 async fn webdav_test_server(
     folders: usize,
 ) -> (String, Arc<AtomicBool>, Arc<std::sync::atomic::AtomicUsize>) {
+    webdav_test_server_lasting(folders, usize::MAX).await
+}
+
+/// Breaks off by itself after `lasts` answers.
+async fn webdav_test_server_lasting(
+    folders: usize,
+    lasts: usize,
+) -> (String, Arc<AtomicBool>, Arc<std::sync::atomic::AtomicUsize>) {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}/dav", listener.local_addr().unwrap());
@@ -2567,8 +2575,8 @@ async fn webdav_test_server(
     let (is_down, count) = (down.clone(), asked.clone());
     tokio::spawn(async move {
         while let Ok((mut socket, _)) = listener.accept().await {
-            count.fetch_add(1, Ordering::Relaxed);
-            let is_down = is_down.load(Ordering::Relaxed);
+            let is_down =
+                count.fetch_add(1, Ordering::Relaxed) >= lasts || is_down.load(Ordering::Relaxed);
             tokio::spawn(async move {
                 let mut buf = vec![0u8; 8192];
                 let n = socket.read(&mut buf).await.unwrap_or(0);
@@ -2620,6 +2628,14 @@ async fn a_server_is_not_asked_about_local_files_and_keeps_its_songs_while_it_is
     let before = asked.load(Ordering::Relaxed);
     assert_eq!(songs(ensure_snapshot(&sources, LocalScan::Folders).await.unwrap()), 9);
     assert!(asked.load(Ordering::Relaxed) > before);
+}
+
+#[tokio::test]
+async fn a_server_that_goes_away_during_the_scan_is_not_taken_for_a_small_one() {
+    let (url, _, asked) = webdav_test_server_lasting(200, 6).await;
+    let src = test_source(LocalSourceKind::WebDav, &url);
+    assert!(scan_webdav_source(&src).await.is_err());
+    assert!(asked.load(Ordering::Relaxed) < 30, "gives up instead of asking for every folder");
 }
 
 #[test]
