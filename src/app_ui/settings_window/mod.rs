@@ -1189,7 +1189,7 @@ impl SettingsSurface {
         {
             return self.scoped(ui, |_, ui| ui.handle_escape_key());
         }
-        if ui.settings_nav.active_detail.is_some() {
+        if ui.settings_nav.active_detail.is_some() && (!self.one_column || self.page_open) {
             self.navigate(ui, UiAction::CloseSettingsDetail);
             return true;
         }
@@ -1637,6 +1637,10 @@ impl SettingsSurface {
         if !one_column && self.slide.as_ref().is_some_and(|slide| slide.page.is_none()) {
             self.slide = None;
         }
+        if !one_column {
+            // The page is in view, so it stays when the window gets narrow.
+            self.page_open = true;
+        }
         let on_list = one_column && !self.page_open;
         let top = if on_list && searching { 108. } else { page_top(detail) };
         let frame = RectF::new(0., 0., w, h);
@@ -1662,7 +1666,7 @@ impl SettingsSurface {
         if embedded_overlay {
             r.fill_rect(frame, bg);
         }
-        let has_back = detail.is_some() || one_column && !on_list;
+        let has_back = !on_list && (detail.is_some() || one_column);
         let (section_alpha, section_dy) = self.page_transition(ui, searching);
         self.step_slide(ui, dt, searching);
         let slide = self.slide.take();
@@ -1767,7 +1771,7 @@ impl SettingsSurface {
         clip_hit_regions_below_topbar(&mut ui.hit_regions, top);
         // Rows fade out below the title instead of being cut.
         let under = (ui.scroll_y / 3.).round().clamp(0., 8.) / 8.;
-        if under > 0. {
+        if under > 0. && (!on_list || over_list || searching) {
             r.fill_linear_gradient_rect(
                 RectF::new(sidebar + list_dx, top, w - sidebar, 20.),
                 0.,
@@ -2812,6 +2816,18 @@ mod tests {
         draw(&mut s, &mut ui, &mut r, 960.);
         assert_eq!(sections(&s).len(), Section::COUNT);
         assert!(back(&s).is_none());
+
+        // The sub-page in use stays when the window gets narrow.
+        s.navigate(&mut ui, UiAction::OpenSettingsDetail(Detail::Proxy));
+        draw(&mut s, &mut ui, &mut r, 960.);
+        draw(&mut s, &mut ui, &mut r, 388.);
+        assert!(sections(&s).is_empty() && back(&s).is_some());
+        // From the list it is left behind: Esc closes the settings.
+        s.focus_search(&mut ui);
+        draw(&mut s, &mut ui, &mut r, 388.);
+        assert_eq!(sections(&s).len(), Section::COUNT);
+        s.escape(&mut ui);
+        assert!(!s.escape(&mut ui));
         assert_eq!(r.total_d2d_end_draw_errors(), 0);
         drop(r);
         unsafe {

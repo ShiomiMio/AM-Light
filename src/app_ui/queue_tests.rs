@@ -256,6 +256,18 @@ fn songs_removed_from_the_players_own_list_go_back_to_their_place() {
     ui.execute_action(UiAction::ClearUpcomingQueue);
     ui.execute_action(UiAction::RestoreClearedQueue);
     assert_eq!(ids(&now()), list, "a song that is twice in the list comes back as well");
+
+    // Shuffled: the order from before comes back too.
+    native_player::set_shuffle(true);
+    ui.shuffle_on = true;
+    let was = native_player::queue_state().unwrap();
+    assert_eq!(ids(&was.original_queue), list);
+    ui.execute_action(UiAction::ClearUpcomingQueue);
+    ui.execute_action(UiAction::RestoreClearedQueue);
+    let is = native_player::queue_state().unwrap();
+    assert_eq!((ids(&is.queue), ids(&is.original_queue)), (ids(&was.queue), ids(&was.original_queue)));
+    native_player::set_shuffle(false);
+    ui.shuffle_on = false;
     let _ = native_player::stop_and_clear_timed(std::time::Duration::from_millis(400));
 
     // The mixed list, shuffled.

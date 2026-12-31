@@ -698,6 +698,8 @@ impl AppUi {
             below: list.get(row + count).cloned(),
             unshuffled: if self.hybrid_queue_active {
                 self.hybrid_original_queue.clone()
+            } else if self.effective_playing_backend().uses_native_stream_player() {
+                native_player::queue_state().map(|s| s.original_queue).unwrap_or_default()
             } else {
                 Vec::new()
             },
@@ -738,11 +740,16 @@ impl AppUi {
         if !self.can_restore_queue(&list) {
             return;
         }
-        let Some(gone) = self.queue_undo.pop() else {
+        let Some(mut gone) = self.queue_undo.pop() else {
             return;
         };
         let row = gone.row;
         let at = row - self.play_next_queue.len().min(row);
+        if !self.shuffle_on && gone.listed.len() > 1 {
+            // Shuffle was switched off since.
+            let order = &gone.unshuffled;
+            gone.listed.sort_by_cached_key(|t| order.iter().position(|o| same_queue_song(o, t)));
+        }
         if !gone.listed.is_empty() && !self.insert_in_base_queue(at, &gone.listed, &gone.unshuffled)
         {
             self.queue_undo.push(gone);
@@ -773,7 +780,9 @@ impl AppUi {
         if self.hybrid_queue_active {
             let at = at.min(self.hybrid_queue.len());
             self.hybrid_queue.splice(at..at, songs.iter().cloned());
-            if unshuffled.len() == self.hybrid_original_queue.len() + songs.len() {
+            if unshuffled.len() == self.hybrid_original_queue.len() + songs.len()
+                && self.hybrid_original_queue.iter().all(|t| unshuffled.contains(t))
+            {
                 self.hybrid_original_queue = unshuffled.to_vec();
             } else if !self.hybrid_original_queue.is_empty() {
                 self.hybrid_original_queue.extend_from_slice(songs);
@@ -806,6 +815,7 @@ impl AppUi {
             }
             there.insert(place.min(there.len()), song.clone());
         }
+        native_player::restore_unshuffled_order(unshuffled);
         true
     }
 
