@@ -16,6 +16,12 @@ const REFILL_BELOW: Duration = Duration::from_millis(1800);
 /// How often a wait for audio looks whether it is still wanted.
 const INTERRUPT_POLL: Duration = Duration::from_millis(20);
 const SPARE_BUFFERS: usize = 4;
+/// Pause between two attempts to open a source again; doubles up to the maximum.
+const REOPEN_PAUSE: Duration = Duration::from_millis(250);
+const REOPEN_PAUSE_MAX: Duration = Duration::from_secs(2);
+/// How far before the break a reopened source starts: lossy codecs need a few packets until their
+/// output is that of the uninterrupted song again.
+const REJOIN_LEAD_SEC: f64 = 0.25;
 
 /// A decoder of interleaved `f32` samples.
 pub(super) trait PcmReader: Send {
@@ -53,6 +59,67 @@ impl PcmReader for WavAudioReader {
     }
 }
 
+/// Opens the source of a reader once more, from its beginning.
+type Reopen<R> = Box<dyn FnMut() -> Option<R> + Send>;
+
+/// Where the sample after the last one that was read belongs.
+#[derive(Clone, Copy)]
+struct Joint {
+    sec: f64,
+    src_sr: u32,
+    src_ch: usize,
+}
+
+impl Joint {
+    /// The joint after `chunk`, which followed `before`. `None` when its position can't be relied on.
+    fn after(before: Option<Joint>, chunk: &OggReadChunk) -> Option<Joint> {
+        let OggReadChunk::Data { frames, src_sr, src_ch, sample_start_sec } = *chunk else {
+            return None;
+        };
+        let rate = f64::from(src_sr);
+        let follows =
+            before.is_none_or(|j| ((sample_start_sec - j.sec) * rate).abs() < 0.5);
+        follows.then_some(Joint { sec: sample_start_sec + frames as f64 / rate, src_sr, src_ch })
+    }
+
+    /// The first part of a reopened `reader` that goes on exactly here.
+    fn resume(self, reader: &mut impl PcmReader, out: &mut Vec<f32>) -> Option<OggReadChunk> {
+        reader.seek((self.sec - REJOIN_LEAD_SEC).max(0.0)).ok()?;
+        let rate = f64::from(self.src_sr);
+        let mut before: Option<Joint> = None;
+        loop {
+            let chunk = reader.read(out).ok()?;
+            if matches!(chunk, OggReadChunk::EndOfStream) {
+                // The source failed after the last sample of the song.
+                let ends_here = before.is_some_and(|b| ((b.sec - self.sec) * rate).abs() < 0.5);
+                return ends_here.then_some(chunk);
+            }
+            let next = Joint::after(before, &chunk)?;
+            if (next.src_sr, next.src_ch) != (self.src_sr, self.src_ch) {
+                return None;
+            }
+            let OggReadChunk::Data { frames, src_sr, src_ch, sample_start_sec } = chunk else {
+                return None;
+            };
+            let skip = ((self.sec - sample_start_sec) * rate).round();
+            if skip < 0.0 {
+                return None;
+            }
+            let skip = skip as usize;
+            if skip < frames {
+                out.drain(..skip * src_ch);
+                return Some(OggReadChunk::Data {
+                    frames: frames - skip,
+                    src_sr,
+                    src_ch,
+                    sample_start_sec: sample_start_sec + skip as f64 / rate,
+                });
+            }
+            before = Some(next);
+        }
+    }
+}
+
 struct Entry {
     chunk: Result<OggReadChunk, String>,
     pcm: Vec<f32>,
@@ -72,9 +139,18 @@ struct State {
     started: bool,
     /// The last entry is the end of the song or an error.
     ended: bool,
+    /// The output has used up everything and waits.
+    starved: bool,
     quit: bool,
     worker_attached: bool,
     worker_gone: bool,
+}
+
+impl State {
+    /// Whether an attempt to get a failed source going again has to end.
+    fn needs_answer(&self) -> bool {
+        self.quit || self.seek.is_some() || self.starved
+    }
 }
 
 #[derive(Default)]
@@ -100,6 +176,23 @@ pub(super) struct DecodeAhead {
 
 impl DecodeAhead {
     pub(super) fn new(reader: impl PcmReader + 'static) -> Result<Self, String> {
+        Self::start(reader, None)
+    }
+
+    /// Like [`Self::new`]. When the source fails, it is opened again while what is decoded already
+    /// plays; the error is only reported when that runs out first. The reader must seek and report
+    /// positions exactly.
+    pub(super) fn with_reopen<R: PcmReader + 'static>(
+        reader: R,
+        reopen: impl FnMut() -> Option<R> + Send + 'static,
+    ) -> Result<Self, String> {
+        Self::start(reader, Some(Box::new(reopen)))
+    }
+
+    fn start<R: PcmReader + 'static>(
+        reader: R,
+        reopen: Option<Reopen<R>>,
+    ) -> Result<Self, String> {
         let shared = Arc::new(Shared::default());
         let ch_positions = reader.ch_positions().to_vec();
         let worker = Arc::clone(&shared);
@@ -111,7 +204,7 @@ impl DecodeAhead {
                 let _attached = reader.attach_thread();
                 worker.lock().worker_attached = true;
                 worker.changed.notify_all();
-                decode(reader, &worker);
+                decode(reader, reopen, &worker);
             })
             .map_err(|e| format!("无法启动解码线程: {e}"))?;
         // Until then the caller's thread is all that keeps the reader's environment alive.
@@ -159,9 +252,10 @@ impl DecodeAhead {
             if g.worker_gone {
                 return Some(Err("音频解码线程已退出".to_string()));
             }
-            if !g.started || g.ended {
+            if !g.started || g.ended || !g.starved {
                 g.started = true;
                 g.ended = false;
+                g.starved = true;
                 self.shared.changed.notify_all();
             }
             if !wanted() {
@@ -202,7 +296,33 @@ impl Drop for DecodeAhead {
     }
 }
 
-fn decode(mut reader: impl PcmReader, shared: &Shared) {
+/// Opens the source again until it goes on at `joint`; `None` once the output needs an answer.
+fn recover<R: PcmReader>(
+    reopen: &mut Reopen<R>,
+    joint: Joint,
+    pcm: &mut Vec<f32>,
+    shared: &Shared,
+) -> Option<(R, OggReadChunk)> {
+    let mut pause = REOPEN_PAUSE;
+    while !shared.lock().needs_answer() {
+        if let Some(mut reader) = reopen() {
+            if let Some(chunk) = joint.resume(&mut reader, pcm) {
+                return Some((reader, chunk));
+            }
+        }
+        let g = shared.lock();
+        drop(
+            shared
+                .changed
+                .wait_timeout_while(g, pause, |g| !g.needs_answer())
+                .unwrap_or_else(|e| e.into_inner()),
+        );
+        pause = (pause * 2).min(REOPEN_PAUSE_MAX);
+    }
+    None
+}
+
+fn decode<R: PcmReader>(mut reader: R, mut reopen: Option<Reopen<R>>, shared: &Shared) {
     /// Also when a damaged file makes the decoder panic: nobody must wait for it then.
     struct Gone<'a>(&'a Shared);
     impl Drop for Gone<'_> {
@@ -214,6 +334,8 @@ fn decode(mut reader: impl PcmReader, shared: &Shared) {
     let _gone = Gone(shared);
     let mut ch_positions = reader.ch_positions().to_vec();
     let mut filling = true;
+    let mut joint: Option<Joint> = None;
+    let mut joint_lost = false;
     let mut g = shared.lock();
     loop {
         if g.quit {
@@ -222,6 +344,7 @@ fn decode(mut reader: impl PcmReader, shared: &Shared) {
         if let Some(target_sec) = g.seek.take() {
             drop(g);
             let done = reader.seek(target_sec);
+            (joint, joint_lost) = (None, false);
             g = shared.lock();
             if done.is_ok() {
                 g.ready.clear();
@@ -245,7 +368,26 @@ fn decode(mut reader: impl PcmReader, shared: &Shared) {
         }
         let mut pcm = g.spare.pop().unwrap_or_default();
         drop(g);
-        let chunk = reader.read(&mut pcm);
+        let mut chunk = reader.read(&mut pcm);
+        if let (Err(e), Some(at), Some(reopen)) = (&chunk, joint, reopen.as_mut()) {
+            let sec = at.sec;
+            if !shared.lock().needs_answer() {
+                crate::logger::warn(
+                    "native_player",
+                    &format!("{e} at {sec:.2}s; reopening the source while the music goes on"),
+                );
+            }
+            if let Some((again, first)) = recover(reopen, at, &mut pcm, shared) {
+                crate::logger::info("native_player", &format!("source is back at {sec:.2}s"));
+                reader = again;
+                chunk = Ok(first);
+            }
+        }
+        if let Ok(read) = &chunk {
+            let next = if joint_lost { None } else { Joint::after(joint, read) };
+            joint_lost |= next.is_none();
+            joint = next;
+        }
         let length = match &chunk {
             Ok(OggReadChunk::Data { frames, src_sr, .. }) => {
                 Duration::from_secs_f64(*frames as f64 / f64::from((*src_sr).max(1)))
@@ -258,6 +400,7 @@ fn decode(mut reader: impl PcmReader, shared: &Shared) {
         });
         g = shared.lock();
         g.length += length;
+        g.starved = false;
         g.ended = matches!(chunk, Err(_) | Ok(OggReadChunk::EndOfStream));
         g.ready.push_back(Entry { chunk, pcm, length, ch_positions: positions });
         shared.changed.notify_all();
@@ -381,6 +524,230 @@ mod tests {
         while g.length < AHEAD {
             g = shared.wait(g);
         }
+    }
+
+    /// Fails for good once it gets to `breaks_at`; starts up to 70 frames before where it is sent.
+    struct Fragile {
+        song: Counter,
+        breaks_at: usize,
+    }
+
+    impl PcmReader for Fragile {
+        fn read(&mut self, out: &mut Vec<f32>) -> Result<OggReadChunk, String> {
+            if self.song.at >= self.breaks_at {
+                return Err("gone".to_string());
+            }
+            self.song.read(out)
+        }
+        fn seek(&mut self, target_sec: f64) -> Result<(), String> {
+            self.song.seek(target_sec)?;
+            self.song.at -= self.song.at % 71;
+            Ok(())
+        }
+        fn ch_positions(&self) -> &[u32] {
+            &[4]
+        }
+    }
+
+    fn fragile(breaks_at: usize) -> Fragile {
+        Fragile { song: counter(20_000), breaks_at }
+    }
+
+    /// Everything up to the end, for an output that never runs dry: it only takes what is ready.
+    fn all_that_is_ready(ahead: &mut DecodeAhead) -> Vec<f32> {
+        let (mut all, mut buf) = (Vec::new(), Vec::new());
+        while let OggReadChunk::Data { frames, src_ch, src_sr, sample_start_sec } =
+            ahead.read(&mut buf, || true).unwrap().unwrap()
+        {
+            let at = (sample_start_sec * f64::from(src_sr)).round() as usize * src_ch;
+            assert_eq!((at, buf.len()), (all.len(), frames * src_ch));
+            all.extend_from_slice(&buf);
+            while !ahead.is_ready() {
+                thread::sleep(Duration::from_millis(1));
+            }
+        }
+        all
+    }
+
+    #[test]
+    fn a_source_that_fails_again_and_again_is_not_heard() {
+        let mut opened = 0;
+        let ahead = DecodeAhead::with_reopen(fragile(3_000), move || {
+            opened += 1;
+            // Every other attempt finds nothing or gets nowhere.
+            match opened % 4 {
+                1 => None,
+                2 => Some(fragile(0)),
+                _ => Some(fragile(3_000 + opened * 1_000)),
+            }
+        });
+        assert!(all_that_is_ready(&mut ahead.unwrap()) == numbers(0..20_000));
+    }
+
+    #[test]
+    fn an_output_that_runs_dry_gets_the_error_once_and_at_the_right_place() {
+        let (tried, tries) = mpsc::channel();
+        let mut ahead = DecodeAhead::with_reopen(fragile(1_000), move || {
+            tried.send(()).unwrap();
+            None
+        })
+        .unwrap();
+        let (mut all, mut buf) = (Vec::new(), Vec::new());
+        assert!(ahead.read(&mut buf, || true).unwrap().is_ok());
+        all.extend_from_slice(&buf);
+        tries.recv().unwrap();
+        let error = loop {
+            match ahead.read(&mut buf, || true).unwrap() {
+                Ok(_) => all.extend_from_slice(&buf),
+                Err(e) => break e,
+            }
+        };
+        assert_eq!(error, "gone");
+        assert!(all == numbers(0..1_000));
+        // The reader goes on from a seek as before.
+        ahead.seek_to(0.0).unwrap();
+        assert!(ahead.read(&mut buf, || true).unwrap().is_ok());
+    }
+
+    #[test]
+    fn a_seek_or_the_end_of_the_song_does_not_wait_for_a_source_to_come_back() {
+        let (tried, tries) = mpsc::channel();
+        let mut ahead = DecodeAhead::with_reopen(fragile(1_000), move || {
+            tried.send(()).unwrap();
+            None
+        })
+        .unwrap();
+        let mut buf = Vec::new();
+        assert!(ahead.read(&mut buf, || true).unwrap().is_ok());
+        // Up to the pause of two seconds.
+        for _ in 0..4 {
+            tries.recv().unwrap();
+        }
+        let asked = std::time::Instant::now();
+        ahead.seek_to(0.5).unwrap();
+        assert!(asked.elapsed() < Duration::from_secs(1));
+        assert!(ahead.read(&mut buf, || true).unwrap().is_ok());
+        assert_eq!(buf[0], 497.0);
+        while tries.recv_timeout(Duration::from_millis(1)).is_err() {}
+        drop(ahead);
+        // The thread and its sender are gone.
+        while tries.recv().is_ok() {}
+    }
+
+    #[test]
+    fn real_songs_join_to_the_sample() {
+        use crate::backends::AudioClip;
+        use crate::ogg_decoder::tests::synthesize_seektableless_flac;
+        use std::io::{Cursor, Error, Read, Result as IoResult, Seek, SeekFrom};
+        use symphonia::core::{formats::probe::Hint, io::MediaSource};
+
+        /// A share that is gone after `left` more bytes.
+        struct Share {
+            data: Cursor<Vec<u8>>,
+            left: usize,
+        }
+        impl Read for Share {
+            fn read(&mut self, out: &mut [u8]) -> IoResult<usize> {
+                let n = out.len().min(4096).min(self.left);
+                if n == 0 && !out.is_empty() {
+                    return Err(Error::other("the network name is no longer available"));
+                }
+                self.left -= n;
+                self.data.read(&mut out[..n])
+            }
+        }
+        impl Seek for Share {
+            fn seek(&mut self, to: SeekFrom) -> IoResult<u64> {
+                self.data.seek(to)
+            }
+        }
+        impl MediaSource for Share {
+            fn is_seekable(&self) -> bool {
+                true
+            }
+            fn byte_len(&self) -> Option<u64> {
+                Some(self.data.get_ref().len() as u64)
+            }
+        }
+
+        fn check<R: PcmReader + 'static>(mut open: impl FnMut(usize) -> Option<R> + Send + 'static, step: usize) {
+            let mut whole = DecodeAhead::new(open(usize::MAX).unwrap()).unwrap();
+            let whole = all_that_is_ready(&mut whole);
+            let opened = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let count = Arc::clone(&opened);
+            let mut ahead = DecodeAhead::with_reopen(open(step).unwrap(), move || {
+                let n = count.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 2;
+                open(n * step)
+            })
+            .unwrap();
+            let all = all_that_is_ready(&mut ahead);
+            assert!(opened.load(std::sync::atomic::Ordering::Relaxed) > 0);
+            assert_eq!(all.len(), whole.len());
+            assert!(all == whole);
+        }
+
+        let share = |data: &Vec<u8>, left| Share { data: Cursor::new(data.clone()), left };
+        let clip = AudioClip { start_sec: 40.0 / 75.0, end_sec: Some(2.0 + 7.0 / 75.0), file_dur_sec: 3.0 };
+        for clip in [None, Some(clip)] {
+            let wav = crate::local_media::numbered_test_wav();
+            let len = Some(wav.len() as u64);
+            check(
+                move |left| {
+                    let wav = WavAudioReader::from_reader(Box::new(share(&wav, left)), len).ok()?;
+                    match clip {
+                        Some(clip) => wav.with_clip(clip).ok(),
+                        None => Some(wav),
+                    }
+                },
+                60_000,
+            );
+            let flac = synthesize_seektableless_flac(2_500, false);
+            check(
+                move |left| {
+                    let source = Box::new(share(&flac, left));
+                    let ogg = OggAudioReader::from_media_source(source, &Hint::new(), None).ok()?;
+                    match clip {
+                        Some(clip) => ogg.with_clip(AudioClip { end_sec: Some(200.0), ..clip }).ok(),
+                        None => Some(ogg),
+                    }
+                },
+                12_000,
+            );
+        }
+    }
+
+    #[test]
+    fn a_source_that_would_leave_a_gap_or_changed_its_format_is_not_joined() {
+        /// Starts 500 frames after where it is sent, or has another rate.
+        struct Other(Counter, u32);
+        impl PcmReader for Other {
+            fn read(&mut self, out: &mut Vec<f32>) -> Result<OggReadChunk, String> {
+                let chunk = self.0.read(out)?;
+                Ok(match chunk {
+                    OggReadChunk::Data { frames, src_ch, sample_start_sec, .. } => {
+                        OggReadChunk::Data { frames, src_sr: self.1, src_ch, sample_start_sec }
+                    }
+                    end => end,
+                })
+            }
+            fn seek(&mut self, target_sec: f64) -> Result<(), String> {
+                self.0.seek(target_sec + if self.1 == RATE { 0.5 } else { 0.0 })
+            }
+            fn ch_positions(&self) -> &[u32] {
+                &[4]
+            }
+        }
+        let joint = Joint { sec: 1.0, src_sr: RATE, src_ch: 1 };
+        let mut buf = Vec::new();
+        assert!(joint.resume(&mut Other(counter(5_000), RATE), &mut buf).is_none());
+        assert!(joint.resume(&mut Other(counter(5_000), 2 * RATE), &mut buf).is_none());
+        assert!(joint.resume(&mut counter(900), &mut buf).is_none());
+        assert!(matches!(
+            joint.resume(&mut counter(1_000), &mut buf),
+            Some(OggReadChunk::EndOfStream)
+        ));
+        assert!(joint.resume(&mut counter(5_000), &mut buf).is_some());
+        assert_eq!(buf[0], 1_000.0);
     }
 
     #[test]

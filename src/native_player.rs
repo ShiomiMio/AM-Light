@@ -8208,10 +8208,16 @@ fn open_builtin_ogg_reader(
     source_url_or_path: &str,
     stream: &ResolvedAudioStream,
 ) -> Result<OpenedMfReader, String> {
-    let mut ogg = crate::ogg_decoder::OggAudioReader::open(source_url_or_path, &stream.file_ext)?;
-    if let Some(clip) = stream.clip {
-        ogg = ogg.with_clip(clip)?;
-    }
+    let (source, ext, clip) =
+        (source_url_or_path.to_string(), stream.file_ext.clone(), stream.clip);
+    let open = move || {
+        let ogg = crate::ogg_decoder::OggAudioReader::open(&source, &ext)?;
+        match clip {
+            Some(clip) => ogg.with_clip(clip),
+            None => Ok(ogg),
+        }
+    };
+    let ogg = open()?;
     let src_sr = ogg.src_sr;
     let src_ch = ogg.src_ch;
     let ch_positions = ogg.src_ch_positions.clone();
@@ -8220,7 +8226,10 @@ fn open_builtin_ogg_reader(
     let native_bps = ogg.native_bps;
     let file_dur_sec = ogg.file_dur_sec;
     Ok(OpenedMfReader {
-        reader: DecodeAhead::new(ogg)?,
+        reader: DecodeAhead::with_reopen(ogg, move || {
+            // Not a file that has taken this one's place.
+            open().ok().filter(|again| again.file_dur_sec == file_dur_sec)
+        })?,
         seeks_may_drift: false,
         src_sr,
         src_ch,
@@ -8236,12 +8245,17 @@ fn open_builtin_wav_reader(
     source_url_or_path: &str,
     stream: &ResolvedAudioStream,
 ) -> Result<OpenedMfReader, crate::wav_decoder::WavOpenError> {
-    let mut wav = crate::wav_decoder::WavAudioReader::open(source_url_or_path, &stream.file_ext)?;
-    if let Some(clip) = stream.clip {
-        wav = wav
-            .with_clip(clip)
-            .map_err(crate::wav_decoder::WavOpenError::Failed)?;
-    }
+    use crate::wav_decoder::{WavAudioReader, WavOpenError};
+    let (source, ext, clip) =
+        (source_url_or_path.to_string(), stream.file_ext.clone(), stream.clip);
+    let open = move || {
+        let wav = WavAudioReader::open(&source, &ext)?;
+        match clip {
+            Some(clip) => wav.with_clip(clip).map_err(WavOpenError::Failed),
+            None => Ok(wav),
+        }
+    };
+    let wav = open()?;
     let src_sr = wav.src_sr;
     let src_ch = wav.src_ch;
     let ch_positions = wav.src_ch_positions.clone();
@@ -8250,7 +8264,11 @@ fn open_builtin_wav_reader(
     let native_bps = wav.native_bps;
     let file_dur_sec = wav.file_dur_sec;
     Ok(OpenedMfReader {
-        reader: DecodeAhead::new(wav).map_err(crate::wav_decoder::WavOpenError::Failed)?,
+        reader: DecodeAhead::with_reopen(wav, move || {
+            // Not a file that has taken this one's place.
+            open().ok().filter(|again| again.file_dur_sec == file_dur_sec)
+        })
+        .map_err(WavOpenError::Failed)?,
         seeks_may_drift: false,
         src_sr,
         src_ch,
