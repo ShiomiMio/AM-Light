@@ -1,0 +1,935 @@
+===== secret_store
+    Finished `test` profile [unoptimized] target(s) in 0.20s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 7 tests
+test plugins::secret_store::tests::a_damaged_vault_is_kept_when_a_secret_is_saved ... ok
+test plugins::secret_store::tests::a_file_that_was_never_read_is_moved_before_a_write_replaces_it ... ok
+test plugins::secret_store::tests::a_write_waits_for_a_reader_that_holds_the_file_for_a_moment ... ok
+test plugins::secret_store::tests::changing_a_setting_never_discards_a_file_it_cannot_use ... ok
+test plugins::secret_store::tests::plugin_config_store_rejects_invalid_ids ... ok
+test plugins::secret_store::tests::secret_store_cross_plugin_isolation_and_tamper_rejection ... ok
+test plugins::secret_store::tests::secret_store_roundtrip_reload_and_delete ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 1696 filtered out; finished in 0.75s
+
+===== discovery
+    Finished `test` profile [unoptimized] target(s) in 0.19s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 4 tests
+test plugins::discovery::tests::an_update_that_was_cut_short_keeps_the_plugin ... ok
+test plugins::discovery::tests::import_url_rejects_disallowed_schemes_and_extensions ... ok
+test plugins::discovery::tests::plugin_id_validation_rules ... ok
+test plugins::discovery::tests::scan_handles_missing_root_and_rejects_invalid_plugins ... Junction created for C:\Users\RUNNER~1\AppData\Local\Temp\amlight_paths_sandbox_disc_scan_8628_1798680881881267000\plugins\com.example.junction <<===>> C:\Users\RUNNER~1\AppData\Local\Temp\amlight_paths_sandbox_disc_scan_8628_1798680881881267000\outside_secret_plugin
+ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 1699 filtered out; finished in 0.04s
+
+===== viz_plugin
+    Finished `test` profile [unoptimized] target(s) in 0.19s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 5 tests
+test plugins::viz_plugin::tests::a_broken_plugin_is_reported_once_until_it_changes ... ok
+test plugins::viz_plugin::tests::guard_lock_quarantines_stale_crash_and_clears_after_three_stable_frames ... ok
+test plugins::viz_plugin::tests::hot_reload_watcher_detects_edit_and_drops_fast ... ok
+test plugins::viz_plugin::tests::manifest_caps_20_params_to_16_and_rejects_escaping_shader_path ... ok
+test plugins::viz_plugin::tests::standalone_amviz_json_wrapper_and_discover_work ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 1698 filtered out; finished in 0.11s
+
+===== plugins::
+    Finished `test` profile [unoptimized] target(s) in 0.21s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 118 tests
+test app_ui::page_plugins::tests::dynamic_plugin_toggles_converge_within_45_frames_without_oscillation ... ok
+test app_ui::page_plugins::tests::import_failures_say_what_to_do_in_every_language ... ok
+test app_ui::page_plugins::tests::offscreen_d2d_plugin_detail_drawer_and_layout_card_proof ... ok
+test app_ui::page_plugins::tests::offscreen_d2d_plugins_page_proof_renders_cleanly ... ok
+test app_ui::page_plugins::tests::plugin_jump_target_maps_all_plugin_kinds ... ok
+test app_ui::page_plugins::tests::plugin_text_fields_edit_at_the_caret_and_start_from_the_suggested_value ... ok
+test app_ui::page_plugins::tests::plugins_page_is_under_advanced_and_listed_once ... ok
+test app_ui::page_plugins::tests::plugins_ui_persists_through_isolated_registry_without_leaking_secrets ... ok
+test plugins::audio_dsp::tests::autoeq_node_preamp_low_shelf_and_smooth_param_update ... ok
+test plugins::audio_dsp::tests::autoeq_parse_text_handles_standard_features_and_rejects_garbage ... ok
+test plugins::audio_dsp::tests::bus_processor_sanitizes_sums_latency_routes_params_and_retires_off_audio_thread ... ok
+test plugins::audio_dsp::tests::dsp_host_safe_mode_and_boot_crash_guard_bypass_chains ... ok
+test plugins::audio_dsp::tests::real_compiled_clap_cdylib_gates_audio_param_and_clean_unload ... ok
+test plugins::audio_dsp::tests::spsc_param_queue_fifo_full_wrap_and_concurrent ... ok
+test plugins::bridge::tests::desktop_lyrics_renders_romaji_with_zero_d2d_errors ... ok
+test plugins::bridge::tests::five_in_one_js_plugin_end_to_end_and_safe_mode ... ok
+test plugins::bridge::tests::offline_failures_are_told_apart_from_plugin_faults ... ok
+test plugins::bridge::tests::romaji_line_parsing_and_qrc_conversion_and_comments_modal_plugin_select ... ok
+test plugins::clock_shm::tests::extra_dsp_latency_increases_acoustic_latency_us_accurately ... ok
+test plugins::clock_shm::tests::named_shm_dacl_allows_read_and_denies_write ... ok
+test plugins::clock_shm::tests::playback_clock_advances_and_freezes_acoustic_latency_on_pause ... ok
+test plugins::clock_shm::tests::seqlock_concurrent_writer_and_reader_never_observe_torn_snapshot ... ok
+test plugins::companion_gateway::tests::companion_viz_lease_preserves_user_visualizer_subscription ... ok
+test plugins::companion_gateway::tests::default_gateway_is_stopped_and_idle ... ok
+test plugins::companion_gateway::tests::global_gateway_start_stop_updates_bound_addr_and_status ... ok
+test plugins::companion_gateway::tests::host_and_origin_validation_enforces_exact_boundaries ... ok
+test plugins::companion_gateway::tests::http_auth_security_headers_and_token_reset ... ok
+test plugins::companion_gateway::tests::monitor_speaks_for_sources_without_their_own_clock_and_for_the_end_of_playback ... ok
+test plugins::companion_gateway::tests::rfc6455_accept_and_token_generation_and_dpapi_roundtrip ... ok
+test plugins::companion_gateway::tests::telemetry_frame_encode_decode_roundtrip_is_256_bytes ... ok
+test plugins::companion_gateway::tests::ws_upgrade_acquires_lease_streams_256b_binary_and_releases_on_close ... ok
+test plugins::crash_guard::tests::cli_flag_activates_safe_mode_immediately ... ok
+test plugins::crash_guard::tests::corrupt_boot_guard_json_recovers_safely ... ok
+test plugins::crash_guard::tests::two_unclean_starts_within_10s_triggers_and_clean_shutdown_resets ... ok
+test plugins::crash_guard::tests::unclean_starts_more_than_10s_apart_stay_normal ... ok
+test plugins::discovery::tests::an_update_that_was_cut_short_keeps_the_plugin ... ok
+test plugins::discovery::tests::import_url_rejects_disallowed_schemes_and_extensions ... ok
+test plugins::discovery::tests::plugin_id_validation_rules ... ok
+test plugins::discovery::tests::scan_handles_missing_root_and_rejects_invalid_plugins ... Junction created for C:\Users\RUNNER~1\AppData\Local\Temp\amlight_paths_sandbox_disc_scan_7872_1798680885749669200\plugins\com.example.junction <<===>> C:\Users\RUNNER~1\AppData\Local\Temp\amlight_paths_sandbox_disc_scan_7872_1798680885749669200\outside_secret_plugin
+ok
+test plugins::full_app_impl::tests::files_named_in_chinese_do_not_replace_each_other ... ok
+test plugins::full_app_impl::tests::importing_other_native_code_over_a_trusted_plugin_asks_again ... ok
+test plugins::full_app_impl::tests::manifest_roundtrip_preserves_extra_fields_and_settings_schema ... ok
+test plugins::full_app_impl::tests::registry_circuit_breaker_trips_at_three_and_resets ... ok
+test plugins::full_app_impl::tests::registry_enable_persists_and_safe_mode_does_not_clear_enabled_ids ... ok
+test plugins::full_app_impl::tests::registry_import_local_single_js_and_directory ... Junction created for C:\Users\RUNNER~1\AppData\Local\Temp\amlight_paths_sandbox_reg_import_7872_1798680885888278200\evil_import\linked <<===>> C:\Users\RUNNER~1\AppData\Local\Temp\amlight_paths_sandbox_reg_import_7872_1798680885888278200\outside_for_import
+ok
+test plugins::full_app_impl::tests::registry_rejects_secret_in_plaintext_config_and_routes_to_vault ... ok
+test plugins::full_app_impl::tests::registry_secret_edits_keep_what_a_running_plugin_stored ... ok
+test plugins::full_app_impl::tests::registry_trust_gate_and_remove_plugin ... ok
+test plugins::js_host::tests::am_crypto_roundtrip_and_sandbox_surface ... ok
+test plugins::js_host::tests::am_fetch_enforces_allow_hosts_from_js ... ok
+test plugins::js_host::tests::am_storage_secrets_and_config_isolation ... ok
+test plugins::js_host::tests::backward_compat_lx_and_musicfree_on_resident_worker ... ok
+test plugins::js_host::tests::canvas_frame_is_skipped_while_a_plugin_request_is_in_flight ... ok
+test plugins::js_host::tests::dropped_custom_source_call_frees_the_thread_for_the_next_one ... ok
+test plugins::js_host::tests::dropped_plugin_search_frees_the_thread_for_the_next_one ... ok
+test plugins::js_host::tests::full_five_in_one_plugin_and_two_plugin_lyrics_chain ... ok
+test plugins::js_host::tests::host_matches_allowlist_edge_cases ... ok
+test plugins::js_host::tests::hot_budget_holds_when_each_loop_iteration_is_expensive ... ok
+test plugins::js_host::tests::infinite_loop_interrupted_under_hot_budget_and_sibling_stays_healthy ... ok
+test plugins::js_host::tests::memory_cap_stops_runaway_allocation_without_affecting_sibling ... ok
+test plugins::js_host::tests::plugins_share_one_resident_thread_and_custom_sources_another ... ok
+test plugins::js_host::tests::sync_from_registry_respects_safe_mode ... ok
+test plugins::js_host::tests::time_spent_writing_is_not_charged_to_the_script ... ok
+test plugins::js_host::tests::timers_fire_in_order_and_only_when_nothing_else_is_left ... ok
+test plugins::lyrics_canvas::tests::a_script_that_never_keeps_its_budget_is_tried_less_often ... ok
+test plugins::lyrics_canvas::tests::clicking_lyric_hit_region_dispatches_seek_sec ... ok
+test plugins::lyrics_canvas::tests::measure_text_lru_cache_hits_and_evicts ... ok
+test plugins::lyrics_canvas::tests::offscreen_d2d_proof_vinyl_canvas_liquid_glass_and_switcher ... ok
+test plugins::lyrics_canvas::tests::overrun_budget_interrupts_and_reuses_front_frame ... ok
+test plugins::lyrics_canvas::tests::running_plugin_is_not_read_from_disk_every_frame ... ok
+test plugins::lyrics_canvas::tests::safe_mode_falls_back_to_builtin_without_mutating_setting ... ok
+test plugins::lyrics_canvas::tests::script_colours_keep_their_shade ... ok
+test plugins::lyrics_canvas::tests::unbalanced_clips_and_blur_layers_keep_d2d_end_draw_errors_zero ... ok
+test plugins::lyrics_canvas::tests::viz_backdrop_hears_the_music ... ok
+test plugins::lyrics_canvas::tests::webview_stage_mounted_skips_placeholder_card ... ok
+test plugins::lyrics_webview::tests::bridge_http_security_csp_cover_and_traversal_gates ... ok
+test plugins::lyrics_webview::tests::bridge_ws_protocol_binary_frame_commands_and_full_teardown ... ok
+test plugins::lyrics_webview::tests::detect_system_webview2_never_panics_and_logs_variant ... ok
+test plugins::lyrics_webview::tests::lyrics_payload_preserves_syllables_translation_romaji_duet_and_bg ... ok
+test plugins::lyrics_webview::tests::null_hwnd_falls_back_cleanly_without_leaks ... ok
+test plugins::lyrics_webview::tests::real_webview2_mount_and_unmount_when_available ... ok
+test plugins::lyrics_webview::tests::rfc6455_sha1_and_showcase_manifest_valid ... ok
+test plugins::lyrics_webview::tests::stale_profile_dir_names_carry_their_owner ... ok
+test plugins::lyrics_webview::tests::zero_idle_invariant_and_safe_mode_bypass ... ok
+test plugins::rpc_adapter::tests::a_request_of_the_plugin_does_not_answer_a_call_with_the_same_id ... ok
+test plugins::rpc_adapter::tests::frame_codec_roundtrips_and_rejects_empty_and_oversized ... ok
+test plugins::rpc_adapter::tests::subprocess_tests::hot_calls_allow_for_startup_and_events_survive_a_cold_launch ... ok
+test plugins::rpc_adapter::tests::subprocess_tests::idle_auto_sleep_reclaims_child_and_respawns_on_next_call ... ok
+test plugins::rpc_adapter::tests::subprocess_tests::job_object_teardown_kills_child_and_grandchild ... ok
+test plugins::rpc_adapter::tests::subprocess_tests::music_backend_adapter_resolve_stream_forwards_full_track_record ... ok
+test plugins::rpc_adapter::tests::subprocess_tests::out_of_order_multiplexing_has_no_hol_blocking ... ok
+test plugins::rpc_adapter::tests::subprocess_tests::per_call_timeout_cleans_pending_map_and_keeps_session_healthy ... ok
+test plugins::rpc_adapter::tests::subprocess_tests::receives_unsolicited_server_notification ... ok
+test plugins::rpc_adapter::tests::subprocess_tests::remote_jsonrpc_error_maps_to_rpc_error_remote ... ok
+test plugins::rpc_adapter::tests::subprocess_tests::safe_mode_refuses_to_spawn ... ok
+test plugins::rpc_adapter::tests::subprocess_tests::untrusted_client_refuses_to_spawn ... ok
+test plugins::rpc_adapter::tests::subprocess_tests::windows_cmdline_quotes_spaces_and_escapes_backslashes ... ok
+test plugins::secret_store::tests::a_damaged_vault_is_kept_when_a_secret_is_saved ... ok
+test plugins::secret_store::tests::a_file_that_was_never_read_is_moved_before_a_write_replaces_it ... ok
+test plugins::secret_store::tests::a_write_waits_for_a_reader_that_holds_the_file_for_a_moment ... ok
+test plugins::secret_store::tests::changing_a_setting_never_discards_a_file_it_cannot_use ... ok
+test plugins::secret_store::tests::plugin_config_store_rejects_invalid_ids ... ok
+test plugins::secret_store::tests::secret_store_cross_plugin_isolation_and_tamper_rejection ... ok
+test plugins::secret_store::tests::secret_store_roundtrip_reload_and_delete ... ok
+test plugins::theme_and_presets::tests::dark_light_switch_activates_matching_pack_and_modal_tokens ... ok
+test plugins::theme_and_presets::tests::lyrics_preset_round_trip_and_safe_font_resolution ... ok
+test plugins::theme_and_presets::tests::offscreen_d2d_proof_theme_v2_dual_appearance_and_comments_modal ... ok
+test plugins::theme_and_presets::tests::theme_pack_v2_round_trip_and_version_migration ... ok
+test plugins::theme_and_presets::tests::wcag_contrast_checker_is_exact_and_never_mutates_author_colors ... ok
+test plugins::ui_layout::tests::default_template_round_trips_with_exact_builtin_orders ... ok
+test plugins::ui_layout::tests::hot_reload_watcher_detects_disk_save ... ok
+test plugins::ui_layout::tests::invalid_schema_version_and_safe_mode_fallback_preserve_file ... ok
+test plugins::ui_layout::tests::reorder_hide_dedup_append_omitted_and_plugin_injection ... ok
+test plugins::viz_plugin::tests::a_broken_plugin_is_reported_once_until_it_changes ... ok
+test plugins::viz_plugin::tests::guard_lock_quarantines_stale_crash_and_clears_after_three_stable_frames ... ok
+test plugins::viz_plugin::tests::hot_reload_watcher_detects_edit_and_drops_fast ... ok
+test plugins::viz_plugin::tests::manifest_caps_20_params_to_16_and_rejects_escaping_shader_path ... ok
+test plugins::viz_plugin::tests::standalone_amviz_json_wrapper_and_discover_work ... ok
+
+test result: ok. 118 passed; 0 failed; 0 ignored; 0 measured; 1585 filtered out; finished in 21.10s
+
+===== settings_model
+    Finished `test` profile [unoptimized] target(s) in 0.20s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 7 tests
+test app_ui::settings_model::lenient_settings_load_tests::a_byte_order_mark_does_not_reset_settings ... ok
+test app_ui::settings_model::lenient_settings_load_tests::a_debounced_save_waits_for_the_one_before_it ... ok
+test app_ui::settings_model::lenient_settings_load_tests::a_file_that_is_not_json_is_copied_and_copies_stay_limited ... ok
+test app_ui::settings_model::lenient_settings_load_tests::one_unknown_value_only_resets_its_own_field ... ok
+test app_ui::settings_model::visual_render_tier_settings_tests::app_settings_round_trips_all_three_visual_render_tiers ... ok
+test app_ui::settings_model::visual_render_tier_settings_tests::legacy_settings_v2_json_defaults_visual_render_tier_to_eco ... ok
+test app_ui::settings_model::visual_render_tier_settings_tests::legacy_settings_with_auto_emphasis_enabled_preserves_full_effects ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 1696 filtered out; finished in 0.14s
+
+===== listening_history
+    Finished `test` profile [unoptimized] target(s) in 0.19s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 2 tests
+test app_ui::tests::a_damaged_listening_history_loses_only_what_is_damaged ... ok
+test app_ui::tests::a_listening_history_that_could_not_be_read_is_not_replaced ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1701 filtered out; finished in 0.34s
+
+===== queue_tests
+    Finished `test` profile [unoptimized] target(s) in 0.20s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 35 tests
+test app_ui::queue_tests::a_hidden_visualizer_control_asks_for_no_frames ... ok
+test app_ui::queue_tests::a_list_cleared_by_a_source_switch_does_not_return_when_its_start_fails ... ok
+test app_ui::queue_tests::a_pause_is_not_listening ... ok
+test app_ui::queue_tests::a_repeated_song_is_played_again_in_the_history ... ok
+test app_ui::queue_tests::a_search_typed_before_leaving_the_page_does_not_pull_the_user_back ... ok
+test app_ui::queue_tests::a_song_of_another_player_cannot_be_queued ... ok
+test app_ui::queue_tests::a_song_queued_later_joins_the_ones_already_waiting ... ok
+test app_ui::queue_tests::apple_music_client_switches_show_only_for_that_client ... ok
+test app_ui::queue_tests::apple_music_songs_keep_their_engine_in_a_mixed_list ... ok
+test app_ui::queue_tests::choosing_a_waiting_song_skips_the_ones_before_it_and_keeps_the_shuffled_order ... ok
+test app_ui::queue_tests::covers_already_shown_survive_a_refresh_without_them ... ok
+test app_ui::queue_tests::every_native_queue_tag_counts_as_the_native_player ... ok
+test app_ui::queue_tests::failed_songs_are_skipped_only_on_auto_advance_and_only_so_many_times ... ok
+test app_ui::queue_tests::netease_hears_of_a_play_when_it_starts_and_when_it_ends ... ok
+test app_ui::queue_tests::next_passes_over_a_song_that_fails_but_a_chosen_song_does_not ... ok
+test app_ui::queue_tests::only_a_list_without_files_is_given_up_when_offline ... ok
+test app_ui::queue_tests::only_the_newest_start_is_heard ... ok
+test app_ui::queue_tests::opened_file_outside_the_library_can_be_resumed_after_a_restart_and_a_scan ... ok
+test app_ui::queue_tests::play_after_the_sleep_timer_ended_a_song_starts_the_next_one ... ok
+test app_ui::queue_tests::playing_again_outside_the_app_ends_the_pause ... ok
+test app_ui::queue_tests::previous_and_the_ends_of_the_list_work_the_same_on_spotify ... ok
+test app_ui::queue_tests::previous_right_after_next_is_not_lost ... ok
+test app_ui::queue_tests::queue_popover_offers_editing_only_where_the_list_is_ours ... ok
+test app_ui::queue_tests::queue_rows_can_be_removed_moved_and_cleared ... ok
+test app_ui::queue_tests::queued_song_starts_when_an_engine_moves_on_by_itself ... ok
+test app_ui::queue_tests::queued_songs_of_other_sources_play_in_order_and_the_list_goes_on ... ok
+test app_ui::queue_tests::quick_play_and_pause_presses_end_in_the_last_one ... ok
+test app_ui::queue_tests::restored_list_of_another_player_waits_for_play ... ok
+test app_ui::queue_tests::resume_position_belongs_to_the_restored_song_only ... ok
+test app_ui::queue_tests::saved_queue_survives_a_restart_paused_and_without_credentials ... ok
+test app_ui::queue_tests::the_play_button_of_a_list_passes_over_songs_that_cannot_be_played ... ok
+test app_ui::queue_tests::the_sleep_timer_ends_a_song_on_repeat_one ... ok
+test app_ui::queue_tests::the_song_being_replaced_does_not_come_back_while_the_next_one_loads ... ok
+test app_ui::queue_tests::unmuting_goes_back_to_the_volume_that_was_chosen ... ok
+test app_ui::queue_tests::unsupported_bitperfect_format_goes_on_to_the_next_song ... ok
+
+test result: ok. 35 passed; 0 failed; 0 ignored; 0 measured; 1668 filtered out; finished in 3.58s
+
+===== queue_session
+    Finished `test` profile [unoptimized] target(s) in 0.20s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 1 test
+test app_ui::queue_session::tests::a_save_that_met_a_busy_player_is_tried_again ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1702 filtered out; finished in 0.13s
+
+===== next_and_prev
+    Finished `test` profile [unoptimized] target(s) in 0.20s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 3 tests
+test am_agent::tests::issue4_repeat_one_manual_next_and_prev_bypass_bare_skip_and_preserve_semantics ... ok
+test native_player::tests::control_next_and_prev_on_empty_queue_never_deadlock_and_return_idle ... ok
+test native_player::tests::next_and_prev_stop_at_queue_ends_when_repeat_is_off ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 1700 filtered out; finished in 0.00s
+
+===== manual_skip
+    Finished `test` profile [unoptimized] target(s) in 0.20s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 2 tests
+test app_ui::messages::lyrics_duration_refetch_tests::local_line_only_allows_duration_refetch_while_local_syllable_and_manual_skip ... ok
+test spotify_player::tests::manual_skip_restarts_and_stops_at_queue_ends_without_repeat ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1701 filtered out; finished in 0.02s
+
+===== lyrics::
+    Finished `test` profile [unoptimized] target(s) in 0.19s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 93 tests
+test d2d_renderer::text_and_lyrics::active_glow_tier_tests::active_lyrics_glow_three_tiers_bake_and_composite_cleanly ... ok
+test d2d_renderer::text_and_lyrics::lyric_line_bitmap_tests::a_lyric_line_bitmap_keeps_the_shape_of_its_line ... ok
+test desktop_lyrics::tests::desktop_lyrics_above_taskbar_clamping_and_zero_cpu_sleep ... ok
+test desktop_lyrics::tests::desktop_lyrics_bridge_tracks_pushes_without_spawning_in_tests ... ok
+test desktop_lyrics::tests::desktop_lyrics_buttons_hit_test_by_center_and_miss_gaps ... ok
+test desktop_lyrics::tests::desktop_lyrics_clamp_math_handles_multi_monitor_and_unplugged_displays ... ok
+test desktop_lyrics::tests::desktop_lyrics_clamps_font_size_and_opacity ... ok
+test desktop_lyrics::tests::desktop_lyrics_continuous_squircle_hygiene_and_rollup_promotion ... ok
+test desktop_lyrics::tests::desktop_lyrics_custom_chinese_and_latin_fonts_load_and_render_mixed_line ... ok
+test desktop_lyrics::tests::desktop_lyrics_drag_delta_resize_anchor_and_lparam_packing ... ok
+test desktop_lyrics::tests::desktop_lyrics_glide_and_fades_end_exactly ... ok
+test desktop_lyrics::tests::desktop_lyrics_glyph_cluster_float_kerning_rtl_emoji_proof ... ok
+test desktop_lyrics::tests::desktop_lyrics_line_transition_kinematics_and_midframe_render ... ok
+test desktop_lyrics::tests::desktop_lyrics_multi_vocal_duet_bg_vocal_and_single_line_resolution ... ok
+test desktop_lyrics::tests::desktop_lyrics_promoted_line_grows_from_the_second_row_without_a_jump ... ok
+test desktop_lyrics::tests::desktop_lyrics_real_offscreen_render_resting_and_hover_on_dark_and_light ... ok
+test desktop_lyrics::tests::desktop_lyrics_resolves_title_intro_words_translation_and_preview ... ok
+test desktop_lyrics::tests::desktop_lyrics_second_line_change_leaves_the_main_line_alone ... ok
+test desktop_lyrics::tests::desktop_lyrics_sleeps_when_static_and_frames_only_while_sweeping ... ok
+test desktop_lyrics::tests::desktop_lyrics_snapshot_diff_skips_same_clock_and_pushes_real_changes ... ok
+test desktop_lyrics::tests::desktop_lyrics_spring_engine_aligns_with_lyrics_page_lift_and_cascade ... ok
+test desktop_lyrics::tests::desktop_lyrics_track_conversion_keeps_word_ranges_and_rejects_bad_ones ... ok
+test desktop_lyrics::tests::desktop_lyrics_v2_effects_float_glow_multi_vocal_real_offscreen_proof ... ok
+test desktop_lyrics::tests::desktop_lyrics_window_fits_the_monitor_and_snaps_while_dragged ... ok
+test desktop_lyrics::tests::desktop_lyrics_word_float_lift_curve_bounds_and_smooth_return ... ok
+test desktop_lyrics::tests::lyrics_with_every_line_stamped_zero_leave_the_title_up ... ok
+test local_media::embedded_lyrics::local_art_scan_tests::gbk_encoded_m3u_playlist_is_loaded ... ok
+test local_media::embedded_lyrics::local_art_scan_tests::test_scan_uses_local_art_key_snapshot_self_heals_and_prunes_retired_covers ... ok
+test lyrics::bg_vocal_blur_regression_tests::animator_step_pause_jitter_preserves_word_clamps_and_anchor_while_explicit_seek_jumps ... ok
+test lyrics::bg_vocal_blur_regression_tests::bg_vocal_prevents_premature_interlude_and_preserves_click_to_seek_and_single_part_blur ... ok
+test lyrics::bg_vocal_blur_regression_tests::bg_vocal_stays_unblurred_under_three_way_overlap_and_legacy_unextended_end_sec ... ok
+test lyrics::bg_vocal_blur_regression_tests::ttml_bg_vocal_extends_end_sec_and_stays_unblurred_after_main_finishes ... ok
+test lyrics::bg_vocal_blur_regression_tests::ttml_direct_timed_xbg_multiple_xbg_and_relative_bg_timestamps ... ok
+test lyrics::bg_vocal_blur_regression_tests::ttml_direct_xbg_without_end_or_dur_respects_p_relative_and_absolute_frames ... ok
+test lyrics::bg_vocal_blur_regression_tests::ttml_p_relative_xbg_small_p_begin_shifts_atomically_without_double_shifting_absolute ... ok
+test lyrics::bind_lyrics_hash_tests::lyrics_bind_with_hash_matches_bind_lyrics_and_skips_rebind ... ok
+test lyrics::column_motion_tests::a_far_seek_fades_over_instead_of_flying_past_the_song ... ok
+test lyrics::column_motion_tests::a_line_change_eases_the_opacity_of_every_line ... ok
+test lyrics::column_motion_tests::a_new_song_fades_its_lines_in_and_the_first_one_does_not ... ok
+test lyrics::column_motion_tests::interlude_dots_fill_up_then_swell_and_shrink_away ... ok
+test lyrics::column_motion_tests::reduce_motion_puts_lines_in_place_at_once ... ok
+test lyrics::column_motion_tests::text_stays_put_under_the_wheel_while_the_song_goes_on ... ok
+test lyrics::column_motion_tests::the_wheel_stops_at_the_first_and_last_line ... ok
+test lyrics::column_motion_tests::to_lrc_string_round_trips_synced_dual_language_and_plain_lyrics ... ok
+test lyrics::column_motion_tests::untimed_lyrics_are_evenly_lit_and_stay_where_they_are_scrolled ... ok
+test lyrics::local_and_bili_lyrics_tests::bili_non_music_audio_filter_matches_asmr_and_allows_songs ... ok
+test lyrics::local_and_bili_lyrics_tests::sidecar_lyrics_reads_lrc_and_prefers_ttml_and_registers_path ... ok
+test lyrics::manual_lyrics_tests::import_made_before_the_track_id_is_known_still_applies ... ok
+test lyrics::manual_lyrics_tests::imported_lyrics_win_until_they_are_given_up ... ok
+test lyrics::tests::a_line_without_a_translation_does_not_take_the_next_one ... ok
+test lyrics::tests::a_slow_line_of_an_lrc_stays_lit_until_the_next_one ... ok
+test lyrics::tests::a_title_inside_another_one_is_not_the_same_song ... ok
+test lyrics::tests::another_version_brings_translation_and_pronunciation ... ok
+test lyrics::tests::bracket_word_tags_become_syllables_and_repeated_timestamps_still_repeat ... ok
+test lyrics::tests::enhanced_lrc_voices_set_the_side_of_a_duet ... ok
+test lyrics::tests::fetch_lyrics_local_track_pipeline_sidecar_then_library_then_embedded ... ok
+test lyrics::tests::gbk_and_bom_sidecar_lrc_decode_cleanly_without_mojibake ... ok
+test lyrics::tests::line_end_time_tag_keeps_lrc_line_synced ... ok
+test lyrics::tests::lines_sharing_a_timestamp_become_one_line_with_romaji_and_translation ... ok
+test lyrics::tests::local_music_matches_netease_eapi_yrc_parity_translation_and_romaji ... ok
+test lyrics::tests::local_sidecar_yrc_ttml_precedence_and_lrc_strict_2s_upgrade_or_fallback ... ok
+test lyrics::tests::local_track_paths_cache_evicts_oldest_entries_at_cap ... ok
+test lyrics::tests::local_track_prefers_netease_eapi_first_even_with_am_token_for_cjk_and_non_cjk ... ok
+test lyrics::tests::lrc_supports_100_plus_minutes_and_clearing_end_timestamps ... ok
+test lyrics::tests::lyrics_come_back_from_the_cache_as_they_were ... ok
+test lyrics::tests::lyrics_files_in_big5_shift_jis_and_western_code_pages_are_readable ... ok
+test lyrics::tests::lyrics_library_index_matching_priority_persistence_and_cache_invalidation ... ok
+test lyrics::tests::non_finite_and_negative_timestamps_are_rejected_without_sort_panic ... ok
+test lyrics::tests::numeric_titles_preserved_in_query_sanitization_and_stem_stripping ... ok
+test lyrics::tests::offset_tag_shifts_yrc_and_lrc_timestamps_with_zero_clamp ... ok
+test lyrics::tests::one_visible_character_is_one_unit ... ok
+test lyrics::tests::parse_any_lyrics_file_accepts_lrc_lines_starting_with_paren_and_falls_through ... ok
+test lyrics::tests::saved_lyrics_outlive_a_search_that_could_not_be_made ... ok
+test lyrics::tests::saved_lyrics_without_a_pronunciation_are_outdated_once ... ok
+test lyrics::tests::saved_translations_from_before_version_3_are_fetched_again ... ok
+test lyrics::tests::single_word_enhanced_lrc_keeps_word_sync_and_never_leaks_inline_tags ... ok
+test lyrics::tests::songs_of_the_same_file_name_take_the_lyrics_of_their_own_album ... ok
+test lyrics::tests::stale_line_only_local_disk_cache_upgrades_once_without_refetch_loop ... ok
+test lyrics::tests::test_local_lyrics_query_sanitization_sibling_sidecar_and_trad_simp_index ... ok
+test lyrics::tests::test_tiered_duration_tolerance_edition_guard_unsynced_fallback_and_disk_cache ... ok
+test lyrics::tests::trad_to_simp_table_integrity_and_hybrid_conversion ... ok
+test lyrics::tests::trad_zh_mixed_language_partial_trad_and_per_line_precision ... ok
+test lyrics::tests::trad_zh_redundant_translation_detector_precision_and_recall ... ok
+test lyrics::tests::translations_keep_their_order_and_reach ... ok
+test lyrics::tests::ttml_entities_are_decoded_once ... ok
+test lyrics::tests::ttml_group_agent_stands_with_the_first_voice ... ok
+test lyrics::tests::ttml_line_with_background_vocals_alone_is_kept ... ok
+test lyrics::tests::ttml_preserves_source_translation_and_inline_language_ranges ... ok
+test lyrics::tests::ttml_pretty_printed_indentation_collapses_to_single_space ... ok
+test lyrics::tests::ttml_transliterations_become_the_pronunciation ... ok
+test lyrics::tests::untimed_lrc_stamped_all_zero_keeps_every_line ... ok
+test lyrics::tests::word_timed_lines_take_translations_from_the_line_timed_version ... ok
+test lyrics::tests::yrc_extends_end_sec_to_last_syllable_and_sorts_out_of_order_lines ... ok
+
+test result: ok. 93 passed; 0 failed; 0 ignored; 0 measured; 1610 filtered out; finished in 2.89s
+
+===== artwork_requests
+    Finished `test` profile [unoptimized] target(s) in 0.21s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 5 tests
+test app_ui::tests::artwork_requests::a_cover_that_waits_for_its_upload_is_not_loaded_twice ... ok
+test app_ui::tests::artwork_requests::a_cover_the_network_did_not_deliver_is_asked_for_again_on_the_same_page ... ok
+test app_ui::tests::artwork_requests::an_offline_page_asks_for_its_covers_ever_more_rarely_and_then_rests ... ok
+test app_ui::tests::artwork_requests::covers_on_screen_load_after_scrolling_changing_pages_and_a_full_queue ... ok
+test app_ui::tests::artwork_requests::going_back_gives_failed_covers_another_chance ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 1698 filtered out; finished in 1.75s
+
+===== local_library
+    Finished `test` profile [unoptimized] target(s) in 0.19s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 24 tests
+test app_ui::tests::local_library::a_locked_playlist_file_is_read_again_before_it_is_replaced ... ok
+test app_ui::tests::local_library::a_restored_list_that_did_not_start_can_be_started_again ... ok
+test app_ui::tests::local_library::a_scan_lets_failed_local_covers_load_again ... ok
+test app_ui::tests::local_library::a_song_that_fails_after_pause_does_not_start_the_next_one ... ok
+test app_ui::tests::local_library::cache_rows_that_name_kept_data_translate_in_all_languages ... ok
+test app_ui::tests::local_library::downloads_page_buttons_fit_their_labels_in_every_language ... ok
+test app_ui::tests::local_library::every_local_playlist_is_reachable_from_the_more_menu ... ok
+test app_ui::tests::local_library::every_playlist_is_reachable_from_the_batch_menu ... ok
+test app_ui::tests::local_library::file_changes_during_a_scan_queue_exactly_one_more_scan ... ok
+test app_ui::tests::local_library::imported_lyrics_reach_only_the_song_they_were_chosen_for ... ok
+test app_ui::tests::local_library::library_filter_takes_the_keys_and_belongs_to_its_page ... ok
+test app_ui::tests::local_library::library_pages_sort_and_filter ... ok
+test app_ui::tests::local_library::library_view_is_kept_until_something_changes ... ok
+test app_ui::tests::local_library::local_playlist_dialogs_draw_and_block_the_page_below ... ok
+test app_ui::tests::local_library::local_playlist_messages_translate_in_all_languages ... ok
+test app_ui::tests::local_library::local_playlists_are_created_edited_and_kept_after_restart ... ok
+test app_ui::tests::local_library::lyrics_offset_comes_back_with_its_song ... ok
+test app_ui::tests::local_library::names_inside_a_letter_follow_pinyin_order ... ok
+test app_ui::tests::local_library::playlist_file_holds_no_server_login ... ok
+test app_ui::tests::local_library::removed_local_songs_stay_removed_after_a_scan_until_restored ... ok
+test app_ui::tests::local_library::searching_a_sorted_library_gives_the_same_list_as_sorting_the_matches ... ok
+test app_ui::tests::local_library::sorting_a_large_library_stays_fast ... ok
+test app_ui::tests::local_library::switching_the_lyrics_source_keeps_imported_lyrics ... ok
+test app_ui::tests::local_library::the_link_field_of_a_page_that_was_left_takes_no_clicks ... ok
+
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 1679 filtered out; finished in 5.43s
+
+===== plain_motion
+    Finished `test` profile [unoptimized] target(s) in 0.19s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 3 tests
+test app_ui::tests::plain_motion::a_page_without_a_cover_lets_the_colour_before_it_go ... ok
+test app_ui::tests::plain_motion::buttons_and_tabs_neither_swell_nor_bounce_without_glass ... ok
+test app_ui::tests::plain_motion::dialogs_only_grow_out_of_their_button_in_liquid_glass ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 1700 filtered out; finished in 2.96s
+
+===== large_library
+    Finished `test` profile [unoptimized] target(s) in 0.21s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 5 tests
+test app_ui::tests::large_library::a_list_in_use_elsewhere_still_gets_its_covers ... ok
+test app_ui::tests::large_library::found_covers_reach_every_kept_list_without_working_it_out_again ... ok
+test app_ui::tests::large_library::songs_on_screen_get_their_covers_looked_up_before_those_scrolled_away ... ok
+test app_ui::tests::large_library::typing_in_the_filter_keeps_the_sorted_library ... ok
+test app_ui::tests::local_library::sorting_a_large_library_stays_fast ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 1698 filtered out; finished in 0.20s
+
+===== i18n
+    Finished `test` profile [unoptimized] target(s) in 0.20s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 29 tests
+test i18n::tests::am_upload_virtual_playlist_and_sync_strings_translate_in_all_five_locales ... ok
+test i18n::tests::artist_release_categories_and_tabs_translate_in_all_five_locales ... ok
+test i18n::tests::audit_ui_docs_five_locale_translations ... ok
+test i18n::tests::bilibili_page_strings_translate_in_all_five_locales ... ok
+test i18n::tests::community_feedback_wave_five_locale_translations ... ok
+test i18n::tests::compat_and_mismatch_ui_strings_translate_in_all_five_locales ... ok
+test i18n::tests::desktop_lyrics_strings_translate_in_all_five_locales ... ok
+test i18n::tests::freeze_guard_idle_timeout_and_diag_banners_translate_in_all_five_locales ... ok
+test i18n::tests::local_nas_bilibili_and_sleep_timer_translate_in_all_five_locales ... ok
+test i18n::tests::lyrics_cover_clarity_strings_translate_in_all_five_locales ... ok
+test i18n::tests::manual_playlist_refresh_strings_translate_in_all_five_locales ... ok
+test i18n::tests::multi_artist_picker_and_submenu_strings_translate_in_all_five_locales ... ok
+test i18n::tests::native_player_device_and_ogg_errors_translate_in_all_five_locales ... ok
+test i18n::tests::one_item_is_named_in_the_singular ... ok
+test i18n::tests::phase2b_multiplatform_ui_strings_translate_in_all_five_locales ... ok
+test i18n::tests::settings_plan_e_strings_translate_in_all_five_locales ... ok
+test i18n::tests::settings_ux_redesign_strings_translate_in_all_five_locales ... ok
+test i18n::tests::spotify_and_experimental_upload_strings_translate_in_all_five_locales ... ok
+test i18n::tests::tray_output_popover_heartbeat_and_fm_translate_in_all_five_locales ... ok
+test i18n::tests::visual_render_tier_strings_translate_in_all_five_locales ... ok
+test i18n::tests::wave2_v030_ui_strings_five_locale_translations ... ok
+test i18n::tests::web_am_zero_render_strings_translate_in_all_five_locales ... ok
+test i18n_extra::tests::counts_of_one_are_singular_in_english ... ok
+test i18n_extra::tests::everyday_words_are_translated_only_as_labels ... ok
+test i18n_extra::tests::templates_keep_names_and_translate_nested_texts ... ok
+test i18n_extra::tests::whole_text_rows_win_over_label_templates ... ok
+test i18n_literal_audit::every_chinese_ui_literal_has_a_translation ... ok
+test i18n_literal_audit::extra_rows_are_complete_and_keep_every_placeholder ... ok
+test sync_guard::tests::canonical_poison_recovered_banner_matches_i18n_all_locales ... ok
+
+test result: ok. 29 passed; 0 failed; 0 ignored; 0 measured; 1674 filtered out; finished in 0.79s
+
+===== idle
+    Finished `test` profile [unoptimized] target(s) in 0.21s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 16 tests
+test am_agent::tests::idle_disconnected_control_noop_local_volume_and_nan_rejection ... ok
+test app_ui::lifecycle::prewarm_dedup_tests::a_banner_wakes_the_idle_window_when_its_time_is_up ... ok
+test app_ui::player_tests::an_idle_player_dims_the_skip_buttons ... ok
+test app_ui::tests::idle_next_prev_toggle_never_stick_playback_loading_and_show_idle_notice ... ok
+test app_ui::tests::page_scrollbar_geometry_scrubbing_bounds_and_idle_settle ... ok
+test app_ui::tests::unit2_transitions_light_glass_idle_note_and_local_copy_proof ... FAILED
+test bili_video::tests::long_gop_seek_lands_on_target_and_idles_past_the_end ... ok
+test bilibili_api::tests::dash_hires_flac_vip_vs_non_vip_fallback_and_idless_flac_object ... ok
+test i18n::tests::freeze_guard_idle_timeout_and_diag_banners_translate_in_all_five_locales ... ok
+test lyrics_view::glow_tier_ttl_tests::queue_panel_spring_animates_smoothly_while_playing_and_closing_when_idle ... ok
+test lyrics_view::lyrics_ux_polish_tests::idle_stage_layout_has_zero_icon_overlaps_across_viewports_and_modes ... ok
+test native_player::tests::control_next_and_prev_on_empty_queue_never_deadlock_and_return_idle ... ok
+test plugins::companion_gateway::tests::default_gateway_is_stopped_and_idle ... ok
+test plugins::lyrics_webview::tests::zero_idle_invariant_and_safe_mode_bypass ... ok
+test plugins::rpc_adapter::tests::subprocess_tests::idle_auto_sleep_reclaims_child_and_respawns_on_next_call ... ok
+test watchdog::tests::evaluate_hang_state_enforces_idle_modal_sleep_and_15s_threshold_guards ... ok
+
+failures:
+
+---- app_ui::tests::unit2_transitions_light_glass_idle_note_and_local_copy_proof stdout ----
+
+thread 'app_ui::tests::unit2_transitions_light_glass_idle_note_and_local_copy_proof' (1796) panicked at src\app_ui\tests.rs:10124:5:
+Outer canvas during Detail A -> Detail B card expand must retain warm Artist A crimson backdrop (not black!), got RGB=(25,15,18)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    app_ui::tests::unit2_transitions_light_glass_idle_note_and_local_copy_proof
+
+test result: FAILED. 15 passed; 1 failed; 0 ignored; 0 measured; 1687 filtered out; finished in 4.20s
+
+error: test failed, to rerun pass `--lib`
+===== spotify_auth
+    Finished `test` profile [unoptimized] target(s) in 0.19s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1703 filtered out; finished in 0.00s
+
+===== am_import
+    Finished `test` profile [unoptimized] target(s) in 0.19s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 10 tests
+test am_import::tests::edition_preserving_key_and_matching_prevent_live_studio_collision ... ok
+test am_import::tests::embed_mp3_tags_strips_id3v24_footer_flag_cleanly ... ok
+test am_import::tests::hybrid_track_uses_am_pending_id_fixes_qq_catalog_id_and_prefers_staged_file ... ok
+test am_import::tests::local_mp3_wav_flac_upload_extracts_real_embedded_tags_and_duration ... ok
+test am_import::tests::not_added_rejection_detection_and_strict_media_matching ... ok
+test am_import::tests::partial_playlist_links_passive_reconciliation_and_safe_deletion ... ok
+test am_import::tests::test_flac_streaminfo_reads_only_64_byte_head_of_multi_mb_file ... ok
+test am_import::tests::virtual_playlist_retains_verified_synced_am_tracks_across_sync_and_restart ... ok
+test am_import::tests::virtual_playlists_ledger_persists_in_test_sandbox ... ok
+test am_import::tests::wait_child_with_timeout_completes_and_kills_stalled_process ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 1693 filtered out; finished in 0.34s
+
+===== native_player::
+    Finished `test` profile [unoptimized] target(s) in 0.20s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 101 tests
+test native_player::bitperfect::tests::decoder_goes_on_from_the_same_sample_after_the_stream_broke_off ... ok
+test native_player::bitperfect::tests::decoder_thread_feeds_the_queue_and_seeks_after_a_late_start ... ok
+test native_player::bitperfect::tests::every_candidate_holds_the_source_bits ... ok
+test native_player::bitperfect::tests::full_volume_keeps_samples_and_lower_volume_scales_them ... ok
+test native_player::bitperfect::tests::late_decoder_silence_counts_only_once_played ... ok
+test native_player::bitperfect::tests::lossy_and_float_sources_keep_the_regular_path ... ok
+test native_player::bitperfect::tests::neighbouring_clips_join_bit_perfectly ... ok
+test native_player::bitperfect::tests::non_transient_reopen_errors_do_not_retry ... ok
+test native_player::bitperfect::tests::overlapping_viz_leases_keep_synthetic_mode_active_across_track_handoff ... ok
+test native_player::bitperfect::tests::pack_and_unpack_are_exact_for_every_container ... ok
+test native_player::bitperfect::tests::packed_bytes_match_the_wave_layout ... ok
+test native_player::bitperfect::tests::real_lossless_files_match_an_independent_decoder ... ok
+test native_player::bitperfect::tests::settings_line_appears_only_when_something_needs_attention ... ok
+test native_player::bitperfect::tests::summary_reports_skipped_packets ... ok
+test native_player::bitperfect::tests::unparsable_streams_are_unreadable_only_when_named_lossless ... ok
+test native_player::bitperfect::tests::wait_released_switches_off_without_epoch_race_and_clamps_paused_seek ... ok
+test native_player::bitperfect::tests::wav_decodes_bit_exact_and_seeks_to_the_exact_sample ... ok
+test native_player::bitperfect::tests::wave_format_fields_are_consistent ... ok
+test native_player::declick::tests::a_song_starts_at_full_level_and_a_seek_rises_from_silence ... ok
+test native_player::declick::tests::frames_land_on_the_front_pair_of_any_layout ... ok
+test native_player::declick::tests::volume_changes_glide_and_land_exactly ... ok
+test native_player::decode_ahead::tests::a_decoder_that_panics_ends_the_wait ... ok
+test native_player::decode_ahead::tests::a_seek_that_fails_loses_nothing ... ok
+test native_player::decode_ahead::tests::decodes_ahead_only_so_far_and_waits_only_while_wanted ... ok
+test native_player::decode_ahead::tests::everything_arrives_in_order_and_seeks_are_exact ... ok
+test native_player::encoder_gaps::tests::damaged_headers_are_no_reason_to_fail ... ok
+test native_player::encoder_gaps::tests::reads_what_encoders_say_about_their_padding ... ok
+test native_player::give_way::tests::a_paused_download_ends_with_the_song ... ok
+test native_player::give_way::tests::fetching_ahead_pauses_only_for_other_blocks ... ok
+test native_player::handover::tests::next_index_follows_the_way_the_queue_ends ... ok
+test native_player::handover::tests::the_next_song_starts_with_the_last_period_of_the_one_before ... ok
+test native_player::mf_reader::tests::media_foundation_decodes_and_seeks_on_the_decoders_thread ... ok
+test native_player::mf_reader::tests::mp3_and_aac_songs_begin_and_end_where_the_recording_did ... ok
+test native_player::mf_reader::tests::only_silence_and_only_a_little_is_cut_off ... ok
+test native_player::tests::a_damaged_copy_goes_once_the_decoder_has_closed_it ... ok
+test native_player::tests::a_late_handover_does_not_clear_the_song_started_since ... ok
+test native_player::tests::append_queue_tracks_deduplicates_preserves_index_and_bumps_seq ... ok
+test native_player::tests::bili_audio_preload_cache_lru_ttl_and_clear ... ok
+test native_player::tests::bili_video_startup_hold_arms_on_transitions_and_clears_on_play_stop_close ... ok
+test native_player::tests::control_next_and_prev_on_empty_queue_never_deadlock_and_return_idle ... ok
+test native_player::tests::control_play_while_switching_track_does_not_clear_bili_video_hold ... ok
+test native_player::tests::control_prev_restart_branch_bumps_state_seq_and_resets_position_to_zero ... ok
+test native_player::tests::control_rejects_non_finite_volume_and_seek_and_gates_inactive_queue ... ok
+test native_player::tests::dead_worker_detection_resuming_clock_gate_and_mf_flags ... ok
+test native_player::tests::end_of_track_leaves_the_next_song_to_the_ui_while_songs_are_queued_there ... ok
+test native_player::tests::end_of_track_waits_for_the_device_buffer_and_gives_way_to_transport ... ok
+test native_player::tests::failed_start_can_be_retried_and_next_uses_the_new_list ... ok
+test native_player::tests::format_stream_transport_error_hides_signed_url_and_keeps_host ... ok
+test native_player::tests::generation_scoped_download_cancel_isolates_newer_sessions ... ok
+test native_player::tests::going_back_in_the_queue_does_not_turn_its_songs_into_play_next_ones ... ok
+test native_player::tests::going_down_from_a_high_rate_keeps_the_treble_and_folds_nothing_back ... ok
+test native_player::tests::handover_has_next_excludes_bilibili_when_video_stage_is_open ... ok
+test native_player::tests::handover_pause_aborts_user_took_over_and_is_over ... ok
+test native_player::tests::inspect_audio_specs_wav_mp4_atoms_ogg_opus_wma_and_http_skip ... ok
+test native_player::tests::live_audio_clock_preroll_ready_and_atomic_startup_release ... ok
+test native_player::tests::losing_the_chosen_device_pauses_once_and_reports_once ... ok
+test native_player::tests::mono_and_stereo_frames_are_bit_identical ... ok
+test native_player::tests::multichannel_downmix_keeps_every_channel_but_lfe_and_never_clips ... ok
+test native_player::tests::next_and_prev_stop_at_queue_ends_when_repeat_is_off ... ok
+test native_player::tests::pause_before_local_track_starts_settles_paused_and_resumes_cleanly ... ok
+test native_player::tests::pause_for_a_lost_device_keeps_the_exact_position_and_is_not_an_end ... ok
+test native_player::tests::pause_for_video_sync_if_playing_keeps_native_paused_consistent_without_arming_transition_gen ... ok
+test native_player::tests::play_after_a_failure_fetches_the_song_again_unless_it_is_the_users_own_file ... ok
+test native_player::tests::play_next_songs_are_counted_through_queue_edits ... ok
+test native_player::tests::play_next_songs_keep_their_place_when_shuffle_changes ... ok
+test native_player::tests::playback_rate_clamps_and_tempo_ola_accelerates_at_2x ... ok
+test native_player::tests::player_wake_event_compare_and_clear_and_gen_guard_prevent_handle_clobber ... ok
+test native_player::tests::polyphase_sinc_soa_exact_ratio_and_table_cache_reuse ... ok
+test native_player::tests::probe_progressive_stream_fails_over_from_unreachable_primary_to_fallback ... ok
+test native_player::tests::queue_edits_never_touch_the_current_song ... ok
+test native_player::tests::range_proxy_closes_keep_alive_on_session_gen_mismatch_and_progressive_eligibility ... ok
+test native_player::tests::range_proxy_emulates_range_when_upstream_ignores_range ... ok
+test native_player::tests::range_proxy_finishes_a_download_that_broke_off_on_a_server_without_ranges ... ok
+test native_player::tests::range_proxy_goes_on_with_a_new_address_when_the_old_one_is_refused ... ok
+test native_player::tests::range_proxy_keep_alive_serves_multiple_ranges_on_single_tcp_socket ... ok
+test native_player::tests::range_proxy_keeps_downloading_while_the_player_stays_at_the_start ... ok
+test native_player::tests::range_proxy_never_mixes_in_a_fallback_of_another_length ... ok
+test native_player::tests::range_proxy_non_range_200_ok_spools_once_for_ten_range_reads ... ok
+test native_player::tests::range_proxy_read_ahead_cache_coalesces_reads_and_promotes_write_through ... ok
+test native_player::tests::range_proxy_resumes_a_block_whose_connection_broke_off ... ok
+test native_player::tests::range_proxy_serves_head_get_range_headers_and_failover ... ok
+test native_player::tests::range_proxy_write_survives_paused_backpressure_and_cancels_on_shutdown ... ok
+test native_player::tests::reader_recovery_allows_two_in_a_row_and_recovers_after_a_healthy_stretch ... ok
+test native_player::tests::rebind_padding_subtraction_prevents_forward_clock_leap ... ok
+test native_player::tests::release_bili_startup_hold_without_rewind_bumps_epoch_and_holds_uncalibrated_until_drain ... ok
+test native_player::tests::repeat_mode_one_all_off_and_hot_shuffle_on_live_queue ... ok
+test native_player::tests::restored_queue_is_paused_and_play_starts_at_the_saved_position ... ok
+test native_player::tests::shuffle_off_after_fm_refill_keeps_current_song_and_refilled_tracks ... ok
+test native_player::tests::shuffle_toggle_during_in_flight_jump_and_jump_to_queue_index_preserve_order_and_index ... ok
+test native_player::tests::skipping_failed_songs_stops_at_the_end_and_on_repeat_one ... ok
+test native_player::tests::snapshot_sampled_at_avoids_double_count_and_clears_on_resume_or_switch ... ok
+test native_player::tests::start_playback_for_gen_rejects_superseded_and_surfaces_last_error_and_pause_monotonicity ... ok
+test native_player::tests::stop_after_current_suppresses_auto_advance_and_repeat_on_eof ... ok
+test native_player::tests::stop_and_clear_clears_queue_so_next_does_not_restart_playback ... ok
+test native_player::tests::stream_cache_eviction_is_lru_and_spares_the_file_in_use ... ok
+test native_player::tests::test_plan_seek_sample_alignment_trims_preroll_and_anchors_exact_timestamps ... ok
+test native_player::tests::test_polyphase_sinc_resampler_suppresses_ultrasonic_images_and_bypasses_1to1 ... ok
+test native_player::tests::ui_reads_and_track_transition_never_block_while_player_lock_is_held ... ok
+test native_player::tests::utf8_paths_http_check_and_range_headers_never_panic_on_multibyte_boundaries ... ok
+test native_player::tests::wasapi_onset_fallback_refill_target_and_pause_settle_prevent_zero_freeze_and_rewind ... ok
+test native_player::tests::wasapi_startup_ring_fill_holds_zero_until_audible_onset_prevents_snapback ... ok
+
+test result: ok. 101 passed; 0 failed; 0 ignored; 0 measured; 1602 filtered out; finished in 10.11s
+
+===== app_ui::tests
+    Finished `test` profile [unoptimized] target(s) in 0.20s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 250 tests
+test app_ui::tests::a_damaged_listening_history_loses_only_what_is_damaged ... ok
+test app_ui::tests::a_like_that_was_not_saved_is_taken_back ... ok
+test app_ui::tests::a_listening_history_that_could_not_be_read_is_not_replaced ... ok
+test app_ui::tests::a_playlist_is_read_again_after_a_song_was_added ... ok
+test app_ui::tests::a_room_that_has_not_heard_our_command_does_not_take_it_back ... ok
+test app_ui::tests::album_open_and_close_backdrop_zorder_and_proof_shots ... FAILED
+test app_ui::tests::album_subtitle_artist_segment_strips_metadata_and_filters_non_artists ... ok
+test app_ui::tests::alpha_index_multilingual_initials_compact_dots_and_scrubbing ... ok
+test app_ui::tests::am_discover_redesign_filters_and_highres_proof ... ok
+test app_ui::tests::am_exclusive_ui_controls_about_credits_and_real_d2d_proof ... ok
+test app_ui::tests::am_home_cover_hover_no_flicker ... ok
+test app_ui::tests::am_sidebar_cache_refresh_and_auth_clears_isolate_other_backends ... ok
+test app_ui::tests::artist_cover_launch_animation_preserves_circle_radius_and_kinds ... ok
+test app_ui::tests::artist_picker_modal_geometry_fits_normal_and_minimal_mode_without_overlap ... ok
+test app_ui::tests::artist_picker_modal_guards_clicks_wheel_and_back_navigation ... ok
+test app_ui::tests::artist_release_tab_clamps_bounds_and_resets_on_navigation ... ok
+test app_ui::tests::artwork_requests::a_cover_that_waits_for_its_upload_is_not_loaded_twice ... ok
+test app_ui::tests::artwork_requests::a_cover_the_network_did_not_deliver_is_asked_for_again_on_the_same_page ... ok
+test app_ui::tests::artwork_requests::an_offline_page_asks_for_its_covers_ever_more_rarely_and_then_rests ... ok
+test app_ui::tests::artwork_requests::covers_on_screen_load_after_scrolling_changing_pages_and_a_full_queue ... ok
+test app_ui::tests::artwork_requests::going_back_gives_failed_covers_another_chance ... ok
+test app_ui::tests::audiolink_lazy_lifecycle_loading_overlay_and_chrome_hittest_proof ... ok
+test app_ui::tests::back_navigation_scroll_detail_cache_dedup_backend_cleanup_and_minimal_isolation ... ok
+test app_ui::tests::backdrop_blur_fills_its_area_at_every_display_scale ... ok
+test app_ui::tests::backend_switch_guards_and_detail_extra_meta_cache_regression ... ok
+test app_ui::tests::background_work::a_bilibili_page_that_loads_only_animates_itself ... ok
+test app_ui::tests::background_work::a_library_sync_only_animates_the_pages_with_its_button ... ok
+test app_ui::tests::background_work::a_menu_row_on_the_lyrics_page_lights_up_and_comes_to_rest ... ok
+test app_ui::tests::background_work::a_playlist_transfer_animates_until_its_ring_shows_progress ... ok
+test app_ui::tests::background_work::a_scan_or_cover_search_does_not_animate_the_small_window ... ok
+test app_ui::tests::background_work::the_icon_in_the_queue_and_a_sync_never_stutter ... ok
+test app_ui::tests::background_work::the_small_window_does_not_keep_the_rate_of_the_page_before ... ok
+test app_ui::tests::bili_video_seek_drag_pauses_until_loaded_and_respects_user_override ... ok
+test app_ui::tests::cached_default_text_settings_draw_the_same_text_as_none ... ok
+test app_ui::tests::clear_source_playlist_cache_and_refresh_wipes_mem_and_disk_for_active_backend_only ... ok
+test app_ui::tests::clicking_pause_before_local_playback_starts_clears_loading_and_never_sticks ... ok
+test app_ui::tests::close_window_action_first_click_modal_remember_and_direct_modes ... ok
+test app_ui::tests::close_window_action_modal_click_guard_and_settings_persistence_roundtrip ... ok
+test app_ui::tests::combine_queue_with_play_next_inserts_immediately_after_current_track ... ok
+test app_ui::tests::comments_modal_offscreen_d2d_visual_proof_zero_errors ... ok
+test app_ui::tests::comments_modal_perf_benchmark_30_items ... ok
+test app_ui::tests::comments_modal_state_tabs_platforms_pagination_cache_and_epoch_cancellation ... ok
+test app_ui::tests::community_feedback_settings_defaults_qq_cookie_diag_and_trad_zh_toggles ... ok
+test app_ui::tests::compact_narrow_fullbleed_and_liquid_rust_tabbar_proof ... ok
+test app_ui::tests::compact_player_routes_controls_restore_and_mixed_lyrics_d2d ... ok
+test app_ui::tests::compact_tab_bar_drag_stays_in_roi_and_no_flicker_proof ... ok
+test app_ui::tests::concentric_top_bar_and_sidebar_footer_corner_math ... ok
+test app_ui::tests::context_menu_artist_and_playlist_submenus_are_mutually_exclusive ... ok
+test app_ui::tests::context_menu_close_uses_live_absolute_anchor_when_trigger_moves ... ok
+test app_ui::tests::cover_flow_no_banner_sidebar_adaptation_and_full_window_stage_proof ... ok
+test app_ui::tests::cover_return_animation_arms_tracks_live_card_and_respects_reduce_motion ... ok
+test app_ui::tests::custom_bg_solid_gradient_serde_sanitization_and_actions ... ok
+test app_ui::tests::custom_theme_four_slot_presets_contrast_guard_and_scoped_dark_isolation ... ok
+test app_ui::tests::dec18_polish_settings_quality_compact_and_liquid_glass_more_proofs ... ok
+test app_ui::tests::dec19_browser_open_command_parser_bypasses_apple_music_app ... ok
+test app_ui::tests::dec19_four_bugs_hover_toggle_overlay_mask_search_focus_and_tray_close_proofs ... ok
+test app_ui::tests::dec19_settings_overlay_vs_lyrics_detached_and_popover_order_and_d2d_proofs ... ok
+test app_ui::tests::default_theme_pack_resets_all_theme_pack_fields ... ok
+test app_ui::tests::desktop_lyrics_actions_commands_and_bridge_sync ... ok
+test app_ui::tests::desktop_lyrics_settings_serde_backward_compat_and_clamp ... ok
+test app_ui::tests::desktop_lyrics_settings_toggles_unique_and_entry_points_real_d2d_proof ... ok
+test app_ui::tests::desktop_lyrics_v2_settings_panel_real_d2d_proof ... ok
+test app_ui::tests::desktop_lyrics_v2_settings_serde_clamping_actions_and_bridge_sync ... ok
+test app_ui::tests::detail_kind_compatibility_allows_local_under_all_backends ... ok
+test app_ui::tests::detail_sort_and_cascading_floating_submenus_offscreen_proof ... ok
+test app_ui::tests::detail_three_dot_loader_blurred_exit_stagger_and_reduce_motion ... ok
+test app_ui::tests::dev_051_menus_backdrop_audiolink_perf_hud_proof ... ok
+test app_ui::tests::dispersion_default_zero_migration_and_turkey_storefront_support ... ok
+test app_ui::tests::dolby_atmos_setting_shows_only_while_a_value_other_than_auto_is_stored ... ok
+test app_ui::tests::drag_seek_coalesces_until_commit_only ... ok
+test app_ui::tests::drain_messages_surfaces_lock_fault_banner_and_unseen_diag_log ... ok
+test app_ui::tests::edit_pill_hover_gating_glass_motion_detection_and_steady_queue_version_stability ... ok
+test app_ui::tests::external_smtc_sidebar_and_library_never_fall_through_to_apple_music ... ok
+test app_ui::tests::external_smtc_takeover_and_hot_shuffle_repeat_and_aurora_pipeline_toggle ... ok
+test app_ui::tests::four_items_d2d_visual_proof ... ok
+test app_ui::tests::frosted_glass_opacity_monotonic_alpha_pixel_proof ... ok
+test app_ui::tests::frosted_glass_opacity_serde_clamp_actions_and_slider_hit_region ... ok
+test app_ui::tests::frosted_glass_resolution_pixel_and_cache_invalidation_proof ... ok
+test app_ui::tests::frosted_glass_resolution_serde_clamp_actions_and_settings_ui ... ok
+test app_ui::tests::frosted_glass_zero_shadows_and_cursor_independent_hover_pixel_proof ... ok
+test app_ui::tests::fullscreen_eligibility_auto_exit_and_minimal_mode_mutual_exclusion ... ok
+test app_ui::tests::fullscreen_escape_layered_priority_and_shortcut_toggle ... ok
+test app_ui::tests::fullscreen_hud_autohide_and_reduce_motion_snap ... ok
+test app_ui::tests::glass_turns_the_button_into_the_menu_and_back ... ok
+test app_ui::tests::global_hotkey_13_slots_per_slot_toggle_legacy_serde_and_editor_proofs ... ok
+test app_ui::tests::gpu_frame_timing_and_cache_thrash_probe ... ok
+test app_ui::tests::hover_alpha_smooth_enter_exit_and_mouse_leave_settle ... ok
+test app_ui::tests::icons_kugou_netease_embedded_png_proof ... ok
+test app_ui::tests::idle_next_prev_toggle_never_stick_playback_loading_and_show_idle_notice ... ok
+test app_ui::tests::issue10_netease_refresh_offscreen_d2d_hit_regions_and_proof_pngs ... ok
+test app_ui::tests::issue_16_custom_source_handover_routes_netease_qq_kugou_queue ... ok
+test app_ui::tests::jump_queue_index_respects_insert_offset_for_play_next_and_base_regions ... ok
+test app_ui::tests::kugou_settings_home_and_sources_qr_offscreen_proof ... ok
+test app_ui::tests::large_library::a_list_in_use_elsewhere_still_gets_its_covers ... ok
+test app_ui::tests::large_library::found_covers_reach_every_kept_list_without_working_it_out_again ... ok
+test app_ui::tests::large_library::songs_on_screen_get_their_covers_looked_up_before_those_scrolled_away ... ok
+test app_ui::tests::large_library::typing_in_the_filter_keeps_the_sorted_library ... ok
+test app_ui::tests::layout_bg_hover_real_d2d_1280x820_proof ... ok
+test app_ui::tests::library_artists_path_includes_catalog_and_extracts_catalog_avatar ... ok
+test app_ui::tests::light_theme_action_switches_global_state_and_restores_dark ... ok
+test app_ui::tests::light_theme_real_d2d_home_settings_dark_and_lyrics_proof ... ok
+test app_ui::tests::light_theme_settings_serde_default_and_roundtrip ... ok
+test app_ui::tests::listen_together_icon_hides_on_lyrics_overlay_and_non_netease_backends ... ok
+test app_ui::tests::listen_together_local_cmd_advances_seq_and_guards_loading_and_failed_retry ... ok
+test app_ui::tests::local_library::a_locked_playlist_file_is_read_again_before_it_is_replaced ... ok
+test app_ui::tests::local_library::a_restored_list_that_did_not_start_can_be_started_again ... ok
+test app_ui::tests::local_library::a_scan_lets_failed_local_covers_load_again ... ok
+test app_ui::tests::local_library::a_song_that_fails_after_pause_does_not_start_the_next_one ... ok
+test app_ui::tests::local_library::cache_rows_that_name_kept_data_translate_in_all_languages ... ok
+test app_ui::tests::local_library::downloads_page_buttons_fit_their_labels_in_every_language ... ok
+test app_ui::tests::local_library::every_local_playlist_is_reachable_from_the_more_menu ... ok
+test app_ui::tests::local_library::every_playlist_is_reachable_from_the_batch_menu ... ok
+test app_ui::tests::local_library::file_changes_during_a_scan_queue_exactly_one_more_scan ... ok
+test app_ui::tests::local_library::imported_lyrics_reach_only_the_song_they_were_chosen_for ... ok
+test app_ui::tests::local_library::library_filter_takes_the_keys_and_belongs_to_its_page ... ok
+test app_ui::tests::local_library::library_pages_sort_and_filter ... ok
+test app_ui::tests::local_library::library_view_is_kept_until_something_changes ... ok
+test app_ui::tests::local_library::local_playlist_dialogs_draw_and_block_the_page_below ... ok
+test app_ui::tests::local_library::local_playlist_messages_translate_in_all_languages ... ok
+test app_ui::tests::local_library::local_playlists_are_created_edited_and_kept_after_restart ... ok
+test app_ui::tests::local_library::lyrics_offset_comes_back_with_its_song ... ok
+test app_ui::tests::local_library::names_inside_a_letter_follow_pinyin_order ... ok
+test app_ui::tests::local_library::playlist_file_holds_no_server_login ... ok
+test app_ui::tests::local_library::removed_local_songs_stay_removed_after_a_scan_until_restored ... ok
+test app_ui::tests::local_library::searching_a_sorted_library_gives_the_same_list_as_sorting_the_matches ... ok
+test app_ui::tests::local_library::sorting_a_large_library_stays_fast ... ok
+test app_ui::tests::local_library::switching_the_lyrics_source_keeps_imported_lyrics ... ok
+test app_ui::tests::local_library::the_link_field_of_a_page_that_was_left_takes_no_clicks ... ok
+test app_ui::tests::local_music_all_11_sort_modes_natural_collation_split_views_and_cache ... ok
+test app_ui::tests::local_music_batch_mode_select_all_play_queue_next_remove_and_esc_exit ... ok
+test app_ui::tests::local_music_overhaul_liquid_glass_sort_batch_popover_real_d2d_zero_errors ... ok
+test app_ui::tests::local_music_redesign_folder_modal_checklist_and_independent_scroll ... ok
+test app_ui::tests::local_music_redesign_grouping_file_size_and_search_filtering ... ok
+test app_ui::tests::local_music_redesign_tabs_and_folder_modal_real_d2d_zero_errors ... ok
+test app_ui::tests::local_nas_bilibili_settings_and_sleep_timer_integration ... ok
+test app_ui::tests::local_playback_zero_freeze_and_pause_rewind_regression_guards ... ok
+test app_ui::tests::local_playlists_persist_per_backend_and_cache_scans_ignore_foreign_details ... ok
+test app_ui::tests::login_onboarding_step_transitions_across_all_backends ... ok
+test app_ui::tests::look::borders_and_separators_are_one_sharp_pixel ... ok
+test app_ui::tests::look::every_icon_draws_at_every_scale ... ok
+test app_ui::tests::lyrics_aa_toggle_and_tiers_ssaa_proof ... ok
+test app_ui::tests::lyrics_bottom_pill_mouse_wake_and_animation_hooks_work_without_immersive_mode ... ok
+test app_ui::tests::lyrics_cover_clarity_policy_and_track_change_latching ... ok
+test app_ui::tests::lyrics_credits_multiline_renders_without_clipping_proof ... ok
+test app_ui::tests::lyrics_language_picker_search_preview_and_independent_reset ... ok
+test app_ui::tests::lyrics_opening::cover_flies_from_the_bar_to_the_lyrics_page_and_back ... ok
+test app_ui::tests::lyrics_page::lines_stay_apart_while_the_window_is_resized ... ok
+test app_ui::tests::lyrics_page::lyrics_page_scenes_draw_cleanly_and_come_to_rest ... ok
+test app_ui::tests::lyrics_page::only_rows_with_readings_are_taller ... ok
+test app_ui::tests::lyrics_page::readings_ask_for_the_japanese_feature_of_windows ... ok
+test app_ui::tests::lyrics_page::readings_never_meet_in_any_window ... ok
+test app_ui::tests::lyrics_page::readings_stand_above_the_kanji_and_go_away_again ... ok
+test app_ui::tests::lyrics_page::switched_off_pronunciation_leaves_every_line ... ok
+test app_ui::tests::lyrics_page::switched_rows_make_room_without_a_jump ... ok
+test app_ui::tests::managed_settled_paused_sync_and_qq_qr_seq_poll_race_guards ... ok
+test app_ui::tests::manual_playlist_refresh_deduplicates_enforces_cooldown_and_clears_deleted_playlists ... ok
+test app_ui::tests::minimal_mode_glass_pill_real_d2d_proof ... ok
+test app_ui::tests::minimal_pill_active_synced_lyric_lookup_and_fallbacks ... ok
+test app_ui::tests::mismatch_ring_dedups_by_id_and_caps_at_ten ... ok
+test app_ui::tests::mismatch_toast_triggers_strictly_first_three_times_per_session ... ok
+test app_ui::tests::multi_artist_navigation_opens_picker_and_single_artist_navigates_directly ... ok
+test app_ui::tests::netease_backend_never_restores_bilibili_sidebar_playlists_from_disk_cache ... ok
+test app_ui::tests::netease_personal_fm_refill_threshold_dedup_and_heartbeat_clear ... ok
+test app_ui::tests::netease_ui::lyrics_white_and_dark_border_covers_stay_comfortable_without_flash ... ok
+test app_ui::tests::netease_ui::netease_browse_tabs_wrap_and_a_failed_category_can_be_retried ... ok
+test app_ui::tests::netease_ui::netease_conversation_opens_at_the_newest_message_and_keeps_drafts_apart ... ok
+test app_ui::tests::netease_ui::netease_home_extras_preserve_section_indices_and_feature_play_hits ... ok
+test app_ui::tests::netease_ui::netease_sidebar_split_inbox_and_non_glass_listen_together_proofs ... ok
+test app_ui::tests::netease_ui::queue_next_container_menu_and_order_preservation ... ok
+test app_ui::tests::netease_ui::settings_overlay_transition_keeps_one_to_one_scale_and_smooth_text_params ... ok
+test app_ui::tests::no_live_gold_framed_hires_badges_in_production_ui ... ok
+test app_ui::tests::non_am_exclusive_bitperfect_and_desktop_lyrics_popover_status_proof ... ok
+test app_ui::tests::non_hybrid_homogeneous_jump_queue_index_clears_play_next_without_duplicating ... ok
+test app_ui::tests::numeric_id_motion_cache_precedence_blocks_stale_meta_fallback ... ok
+test app_ui::tests::offscreen_d2d_fullscreen_lyrics_and_visualizer_visual_proof ... ok
+test app_ui::tests::offscreen_d2d_window_transitions_visual_proof ... ok
+test app_ui::tests::open_settings_to_diagnostics_opens_its_page ... ok
+test app_ui::tests::optimistic_pause_freeze_anti_backward_clamps_and_false_eof_guard ... ok
+test app_ui::tests::output_device_popover_toggle_follow_default_and_specific_device_selection ... ok
+test app_ui::tests::overlays::a_toast_fits_its_text_and_glides_to_the_next_one ... ok
+test app_ui::tests::overlays::an_open_menu_holds_the_wheel_and_moves_on_right_click ... ok
+test app_ui::tests::overlays::buttons_of_the_lyrics_page_are_named_too ... ok
+test app_ui::tests::overlays::dialogs_keep_their_buttons_apart_and_inside_in_every_language ... ok
+test app_ui::tests::overlays::every_menu_shows_its_labels_whole_in_every_language ... ok
+test app_ui::tests::overlays::resting_on_an_icon_button_names_it ... ok
+test app_ui::tests::overlays::song_menu_offers_every_playlist_beside_it ... ok
+test app_ui::tests::overlays::the_offset_row_keeps_its_label_clear_of_the_buttons ... FAILED
+test app_ui::tests::overlays::the_source_menu_is_one_column_and_answers_to_the_keyboard ... ok
+test app_ui::tests::page_scrollbar_geometry_scrubbing_bounds_and_idle_settle ... ok
+test app_ui::tests::parse_artist_release_cards_prefers_release_year_and_dedups ... ok
+test app_ui::tests::pause_resume_symmetric_convergence_sample_age_and_lyrics_clamp_reset ... ok
+test app_ui::tests::perf_pages::perf_pages ... ignored, measurement, not a check
+test app_ui::tests::phase2b_history_store_settings_actions_and_home_cards_isolation ... ok
+test app_ui::tests::pill_segmented_control_slide_hit_test_and_reduce_motion ... ok
+test app_ui::tests::plain_motion::a_page_without_a_cover_lets_the_colour_before_it_go ... ok
+test app_ui::tests::plain_motion::buttons_and_tabs_neither_swell_nor_bounce_without_glass ... ok
+test app_ui::tests::plain_motion::dialogs_only_grow_out_of_their_button_in_liquid_glass ... ok
+test app_ui::tests::play_container_preserves_shuffle_on_and_jump_queue_index_preserves_original_queue ... ok
+test app_ui::tests::playback_and_update_proxy_settings_are_edited_independently ... ok
+test app_ui::tests::player_bar_volume_and_times_give_way_to_the_title_in_order ... ok
+test app_ui::tests::playlist_detail_ux_play_centering_refresh_anim_and_more_menu ... ok
+test app_ui::tests::playlist_disk_cache_clear_for_backend_isolates_netease_only ... ok
+test app_ui::tests::polish_batch_local_search_banner_hover_and_comments_proof ... ok
+test app_ui::tests::quality_pickers_vip_and_dev_version_proof ... ok
+test app_ui::tests::refresh_current_detail_invalidates_open_playlist_and_enforces_cooldown ... ok
+test app_ui::tests::remove_from_playlist_and_library_and_bili_qr_proof ... ok
+test app_ui::tests::round2_surface_style_theme_gradient_and_hires_visual_proofs ... ok
+test app_ui::tests::round5_frosted_fineness_heartbeat_desc_scroll_no_black_flash_and_playlists_coverflow ... ok
+test app_ui::tests::round6_frosted_4way_border_switch_and_bili_sidebar_overhaul ... ok
+test app_ui::tests::scroll_loading_az_offscreen_d2d_visual_proof_zero_errors ... ok
+test app_ui::tests::settings_card_dividers_stop_at_the_edge_and_separate_proxy_from_update_rows ... FAILED
+test app_ui::tests::settings_liquid_glass_enabled_album_bg_expand_and_custom_bg_settings_roundtrip ... ok
+test app_ui::tests::settings_overlay_backdrop_blur_proof ... ok
+test app_ui::tests::settings_perf_policy_reset_and_close_window_tray_real_d2d_zero_errors ... ok
+test app_ui::tests::settings_plan_e_real_d2d_overview_midflight_docked_zero_errors ... ok
+test app_ui::tests::settings_second_level_pages_real_d2d_zero_errors ... ok
+test app_ui::tests::settings_slider_rows_align_flush_with_18dip_card_right_margin ... ok
+test app_ui::tests::settings_toggle_ids_unique_and_settle_to_zero_cpu_across_all_backends ... ok
+test app_ui::tests::settings_two_level_home_and_subpages_real_d2d_zero_errors ... ok
+test app_ui::tests::shelves::a_heading_opens_the_full_shelf_when_cards_are_hidden ... ok
+test app_ui::tests::shelves::a_shelf_pages_with_its_arrows_and_lines_up_again ... ok
+test app_ui::tests::shelves::arrow_keys_bring_a_peeking_card_into_view ... ok
+test app_ui::tests::shelves::home_highlights_in_the_accent_and_not_in_the_colour_of_the_source ... ok
+test app_ui::tests::shelves::placeholders_move_and_a_failed_page_offers_another_try ... ok
+test app_ui::tests::shelves::the_song_in_the_player_pauses_from_its_card ... ok
+test app_ui::tests::sidebar_footer_identity_icons_and_theme_hover_proof ... ok
+test app_ui::tests::sidebar_footer_popover_d2d_visual_proof ... ok
+test app_ui::tests::sidebar_footer_real_double_click_opens_settings_and_outside_closes ... ok
+test app_ui::tests::sidebar_footer_user_profile_toggle_proof ... ok
+test app_ui::tests::sidebar_frosted_glass_right_reflection_real_d2d_proof ... ok
+test app_ui::tests::sidebar_reflection_continuous_during_album_open_settled_and_close ... ok
+test app_ui::tests::spotify_backend_roundtrip_token_capture_and_state_routing ... ok
+test app_ui::tests::spotify_managed_backend_and_token_capture_regression ... ok
+test app_ui::tests::stale_async_sidebar_and_library_cards_rejected_after_switch_and_logout ... ok
+test app_ui::tests::status_and_setting_descriptions_fit_their_rows_in_every_language ... ok
+test app_ui::tests::theme_glass_custom_accent_and_tint_serde_and_actions ... ok
+test app_ui::tests::theme_glass_porcelain_custom_tint_and_hires_badges_real_d2d_proof ... ok
+test app_ui::tests::trigger_back_navigation_priority_modals_lyrics_minimal_and_main ... ok
+test app_ui::tests::ui_gallery::ui_gallery ... ignored, draws pictures to look at, not a check
+test app_ui::tests::ui_surface_style_legacy_migration_and_segmented_toggle_sync ... ok
+test app_ui::tests::ui_text_rendering_params_do_not_leak_after_soft_content_row_fx_or_resize ... ok
+test app_ui::tests::unit2_transitions_light_glass_idle_note_and_local_copy_proof ... FAILED
+test app_ui::tests::unit3_global_media_hotkeys_defaults_recording_and_settings_ui_proof ... ok
+test app_ui::tests::unit4_batch1_sidebar_reflect_cache_local_rows_and_exclusive_rev_proof ... ok
+test app_ui::tests::unit5_batch3_zero_layer_marquee_squircle_brush_and_lazy_glass_proof ... ok
+test app_ui::tests::visualizer_merge_full_window_d2d_proof_zero_errors ... ok
+test app_ui::tests::wave2_offscreen_d2d_visual_verification_renders_cleanly ... ok
+test app_ui::tests::wave2_startup_silence_playhead_floor_viz_ambient_local_font_qq_bili_and_caches ... ok
+test app_ui::tests::whats_new_and_transfer_modals_redesign_proof ... ok
+test app_ui::tests::window_transition_fullscreen_suppression_reduce_motion_and_cancel_wiring ... ok
+
+failures:
+
+---- app_ui::tests::album_open_and_close_backdrop_zorder_and_proof_shots stdout ----
+
+thread 'app_ui::tests::album_open_and_close_backdrop_zorder_and_proof_shots' (1416) panicked at src\app_ui\tests.rs:16442:5:
+Hero title text MUST remain unclipped and crisp on top (got 0 bright glyph px)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- app_ui::tests::overlays::the_offset_row_keeps_its_label_clear_of_the_buttons stdout ----
+
+thread 'app_ui::tests::overlays::the_offset_row_keeps_its_label_clear_of_the_buttons' (1564) panicked at src\app_ui\tests\overlays.rs:192:14:
+minus
+
+---- app_ui::tests::settings_card_dividers_stop_at_the_edge_and_separate_proxy_from_update_rows stdout ----
+
+thread 'app_ui::tests::settings_card_dividers_stop_at_the_edge_and_separate_proxy_from_update_rows' (3772) panicked at src\app_ui\tests.rs:9036:5:
+no divider between playback and update proxy: line=252, card=240
+
+---- app_ui::tests::unit2_transitions_light_glass_idle_note_and_local_copy_proof stdout ----
+
+thread 'app_ui::tests::unit2_transitions_light_glass_idle_note_and_local_copy_proof' (3340) panicked at src\app_ui\tests.rs:10124:5:
+Outer canvas during Detail A -> Detail B card expand must retain warm Artist A crimson backdrop (not black!), got RGB=(25,15,18)
+
+
+failures:
+    app_ui::tests::album_open_and_close_backdrop_zorder_and_proof_shots
+    app_ui::tests::overlays::the_offset_row_keeps_its_label_clear_of_the_buttons
+    app_ui::tests::settings_card_dividers_stop_at_the_edge_and_separate_proxy_from_update_rows
+    app_ui::tests::unit2_transitions_light_glass_idle_note_and_local_copy_proof
+
+test result: FAILED. 244 passed; 4 failed; 2 ignored; 0 measured; 1453 filtered out; finished in 848.86s
+
+error: test failed, to rerun pass `--lib`
