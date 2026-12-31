@@ -1,0 +1,218 @@
+{
+ "runner": 1,
+ "size": {
+  "base": 22563328,
+  "new": 22957056
+ },
+ "short": [],
+ "paint": [],
+ "long": [
+  {
+   "rev": "new",
+   "shown": 1743.1212999999843,
+   "s_start": {
+    "private": 111.09765625,
+    "working": 135.3359375,
+    "uss": 93.82421875,
+    "handles": 619,
+    "threads": 40,
+    "gdi": 22,
+    "user": 23,
+    "children": []
+   },
+   "idle1": {
+    "cpu_s": 0.0,
+    "gcycles": 0.07369505543440524
+   },
+   "s_80": {
+    "private": 110.78125,
+    "working": 135.1015625,
+    "uss": 93.5625,
+    "handles": 598,
+    "threads": 32,
+    "gdi": 22,
+    "user": 21,
+    "children": []
+   },
+   "idle5": {
+    "cpu_s": 0.046874476568345064,
+    "gcycles": 0.050686374002157066
+   },
+   "s_5min": {
+    "private": 107.97265625,
+    "working": 23.3125,
+    "uss": 6.33203125,
+    "handles": 579,
+    "threads": 22,
+    "gdi": 22,
+    "user": 20,
+    "children": []
+   },
+   "iconic": true,
+   "s_min5": {
+    "private": 77.875,
+    "working": 28.6796875,
+    "uss": 10.88671875,
+    "handles": 578,
+    "threads": 23,
+    "gdi": 22,
+    "user": 20,
+    "children": []
+   },
+   "idlemin": {
+    "cpu_s": 0.015624875027041253,
+    "gcycles": 0.053730790243229416
+   },
+   "s_min65": {
+    "private": 77.91015625,
+    "working": 19.0625,
+    "uss": 10.55078125,
+    "handles": 584,
+    "threads": 24,
+    "gdi": 22,
+    "user": 21,
+    "children": []
+   },
+   "s_back": {
+    "private": 106.953125,
+    "working": 51.89453125,
+    "uss": 36.78515625,
+    "handles": 584,
+    "threads": 25,
+    "gdi": 22,
+    "user": 21,
+    "children": []
+   },
+   "exit": 61.304199999995035
+  },
+  {
+   "rev": "base",
+   "shown": 1715.1131000000532,
+   "s_start": {
+    "private": 119.12890625,
+    "working": 141.3359375,
+    "uss": 99.66015625,
+    "handles": 611,
+    "threads": 36,
+    "gdi": 22,
+    "user": 23,
+    "children": []
+   },
+   "idle1": {
+    "cpu_s": 0.031249664378604602,
+    "gcycles": 0.07260010027492313
+   },
+   "s_80": {
+    "private": 118.92578125,
+    "working": 141.23046875,
+    "uss": 99.546875,
+    "handles": 596,
+    "threads": 30,
+    "gdi": 22,
+    "user": 21,
+    "children": []
+   },
+   "idle5": {
+    "cpu_s": 0.01562488471439228,
+    "gcycles": 0.05186530732047415
+   },
+   "s_5min": {
+    "private": 119.515625,
+    "working": 25.09375,
+    "uss": 7.34375,
+    "handles": 577,
+    "threads": 22,
+    "gdi": 22,
+    "user": 20,
+    "children": []
+   },
+   "iconic": true,
+   "s_min5": {
+    "private": 94.81640625,
+    "working": 30.33984375,
+    "uss": 11.81640625,
+    "handles": 576,
+    "threads": 23,
+    "gdi": 22,
+    "user": 20,
+    "children": []
+   },
+   "idlemin": {
+    "cpu_s": 0.015624821460373447,
+    "gcycles": 0.05442611809089062
+   },
+   "s_min65": {
+    "private": 94.8515625,
+    "working": 20.1015625,
+    "uss": 11.4375,
+    "handles": 582,
+    "threads": 24,
+    "gdi": 22,
+    "user": 21,
+    "children": []
+   },
+   "s_back": {
+    "private": 111.28515625,
+    "working": 51.20703125,
+    "uss": 36.0078125,
+    "handles": 582,
+    "threads": 25,
+    "gdi": 22,
+    "user": 21,
+    "children": []
+   },
+   "exit": 51.07199999997647
+  }
+ ],
+ "play": [
+  {
+   "rev": "base",
+   "visible": {
+    "cpu_s": 0.01562473332486399,
+    "gcycles": 0.046022674508002875
+   },
+   "min": {
+    "cpu_s": 0.0,
+    "gcycles": 0.04358832762254394
+   },
+   "s": {
+    "private": 103.88671875,
+    "working": 134.46484375,
+    "uss": 93.82421875,
+    "handles": 581,
+    "threads": 29,
+    "gdi": 22,
+    "user": 21,
+    "children": []
+   },
+   "exit": 39.02979999998024
+  },
+  {
+   "rev": "new",
+   "visible": {
+    "cpu_s": 0.03124969469048297,
+    "gcycles": 0.060322890645358576
+   },
+   "min": {
+    "cpu_s": 0.015624722036195002,
+    "gcycles": 0.05835042194599368
+   },
+   "s": {
+    "private": 97.1953125,
+    "working": 134.703125,
+    "uss": 93.7109375,
+    "handles": 616,
+    "threads": 34,
+    "gdi": 22,
+    "user": 24,
+    "children": []
+   },
+   "exit": 41.58300000017334
+  }
+ ],
+ "cpu": "Intel64 Family 6 Model 207 Stepping 2, GenuineIntel",
+ "screen": [
+  1024,
+  768
+ ]
+}
