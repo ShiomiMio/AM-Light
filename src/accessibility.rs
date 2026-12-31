@@ -323,7 +323,7 @@ mod provider {
     use windows::Win32::System::Threading::GetCurrentThreadId;
     use windows::Win32::System::Variant::{VARIANT, VT_I4};
     use windows::Win32::UI::Accessibility::*;
-    use windows::Win32::UI::WindowsAndMessaging::{IsIconic, PostMessageW};
+    use windows::Win32::UI::WindowsAndMessaging::{IsIconic, KillTimer, PostMessageW, SetTimer};
 
     /// `lParam` of `WM_GETOBJECT` that asks for a UI Automation provider.
     const ROOT_OBJECT: i32 = -25;
@@ -336,6 +336,8 @@ mod provider {
     /// How long a question may wait for the first tree.
     const FIRST_TREE: Duration = Duration::from_millis(300);
     const STRUCTURE_EVERY_MS: u64 = 400;
+    /// Timer of a window for elements that changed too soon after the last time.
+    const STRUCTURE_TIMER: usize = 0xA11;
     const VALUE_EVERY_MS: u64 = 300;
 
     type Provider = *mut c_void;
@@ -1040,8 +1042,25 @@ mod provider {
             };
             host.shared.first.notify_all();
             host.note_changes(&before, &tree);
+            if host.structure_due && hwnd != 0 {
+                // Another frame may be a long time in coming.
+                let window = HWND(hwnd as *mut c_void);
+                let ms = STRUCTURE_EVERY_MS as u32;
+                unsafe { SetTimer(Some(window), STRUCTURE_TIMER, ms, Some(on_structure_timer)) };
+            }
             if !host.events.is_empty() {
                 // `flush` has to wait until nothing of the window is borrowed.
+                host.shared.wake_window();
+            }
+        });
+    }
+
+    unsafe extern "system" fn on_structure_timer(hwnd: HWND, _: u32, id: usize, _: u32) {
+        let _ = KillTimer(Some(hwnd), id);
+        with_host(hwnd.0 as isize, |host| {
+            if std::mem::take(&mut host.structure_due) {
+                host.structure_at = now_ms();
+                host.events.push(Event::Structure);
                 host.shared.wake_window();
             }
         });

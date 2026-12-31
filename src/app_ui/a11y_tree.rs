@@ -1387,6 +1387,10 @@ impl AppUi {
             return;
         };
         if matches!(target, Target::Settings { .. } | Target::SettingsScroll) {
+            // They may have been closed or covered since the tree was published.
+            if !self.show_settings_overlay || self.settings_overlay_has_child_modal() {
+                return;
+            }
             let Some(mut surface) = self.settings_overlay_surface.take() else {
                 return;
             };
