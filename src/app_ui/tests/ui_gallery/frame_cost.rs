@@ -168,6 +168,30 @@ pub(super) fn run(s: &mut Stage, name: &str, top: usize) {
     });
 }
 
+/// What still asks for frames on a page at rest while nothing plays.
+pub(super) fn what_keeps_moving(ui: &AppUi) -> Option<String> {
+    let mouse_left = ui.last_mouse_move_at.elapsed().as_secs_f32();
+    let found: Vec<&str> = [
+        ("glass", ui.has_active_glass_motion),
+        ("hover", ui.has_settling_hover),
+        ("switch", ui.has_settling_toggle),
+        ("menu", ui.has_active_overlay_motion()),
+        ("turning icon", ui.menu_turns.is_blending()),
+        ("player bar", ui.player_ui_moves()),
+        ("title", ui.lyrics_view.has_active_marquee() || ui.has_active_mini_player_marquee()),
+        ("lyrics", ui.lyrics_view.has_active_animation(ui.lyrics_loading, false)),
+        ("lyric lines", ui.lyrics_view.animator.is_moving()),
+        ("cover", ui.art_fading_until.is_some() || !ui.pending_art_uploads.is_empty()),
+        ("loading", ui.playback_loading || ui.is_showing_loading_skeleton()),
+        ("page", ui.library_page_anim_active() || ui.detail_ui.is_animating()),
+        ("pointer moved lately", mouse_left < 3.0),
+    ]
+    .into_iter()
+    .filter_map(|(what, moves)| moves.then_some(what))
+    .collect();
+    ui.needs_continuous_animation().then(|| format!("{found:?}"))
+}
+
 /// Why the page is drawn again as a whole while only the music plays on.
 pub(super) fn why_ticks_draw_everything(s: &mut Stage) -> Option<&'static str> {
     let mut full = 0;

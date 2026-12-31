@@ -1320,7 +1320,8 @@ fn ui_gallery() {
             s.r.save_backbuffer_to_png(&path).expect("save png");
         }
         let moving = if paused {
-            s.ui.needs_continuous_animation().then(|| "  still asks for frames".to_string())
+            frame_cost::what_keeps_moving(&s.ui)
+                .map(|what| format!("  still asks for frames: {what}"))
         } else {
             frame_cost::why_ticks_draw_everything(&mut s)
                 .map(|why| format!("  drawn in full on every tick: {why}"))
