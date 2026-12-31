@@ -1771,3 +1771,14 @@ fn the_result_of_a_copy_waits_until_its_dialog_can_be_seen() {
     ui.show_finished_transfer();
     assert!(ui.transfer_modal.is_some() && ui.bg_playlist_transfer.is_none());
 }
+
+#[test]
+fn asking_for_the_lyrics_leaves_the_small_window() {
+    let mut ui = local_ui();
+    ui.set_minimal_mode(true);
+    // Also what the song in the tray menu and the global hotkey do.
+    ui.on_char_input('l');
+    assert!(!ui.minimal_mode && ui.show_lyrics_overlay);
+    ui.on_char_input('l');
+    assert!(!ui.minimal_mode && !ui.show_lyrics_overlay);
+}

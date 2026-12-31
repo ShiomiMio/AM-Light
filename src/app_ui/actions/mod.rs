@@ -803,6 +803,10 @@ impl AppUi {
             UiAction::ToggleRepeatMode => {
                 self.apply_repeat_mode(self.repeat_mode.cycle());
             }
+            // The small window has no room for the lyrics.
+            UiAction::ToggleLyricsOverlay if self.minimal_mode => {
+                self.execute_action(UiAction::ExitMinimalModeAndOpenLyrics);
+            }
             UiAction::ToggleLyricsOverlay => {
                 self.show_lyrics_overlay = !self.show_lyrics_overlay;
                 if self.show_lyrics_overlay {
