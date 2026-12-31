@@ -754,6 +754,16 @@ impl AppUi {
         if self.search_filter > 4 {
             self.search_filter = 0;
         }
+        let searching = self.search_loading || self.last_search_typed.is_some();
+        if !searching
+            && self.search_filter == 0
+            && !self.has_search_results()
+            && self.search_local_songs.is_empty()
+            && self.search_local_cards.is_empty()
+        {
+            // Nothing to choose between.
+            return self.compact_search_nothing(r, clip, y);
+        }
         let col = (clip.w - 28.0) / 5.0;
         for (i, label) in ["全部", "歌曲", "艺人", "专辑", "播放列表"]
             .into_iter()
@@ -814,21 +824,11 @@ impl AppUi {
             }
         }
         if y == start {
-            let status = if self.search_loading {
-                "搜索中..."
+            y = if searching {
+                self.draw_skeleton_track_rows(r, 20.0, y + 4.0, clip.w - 40.0, 6)
             } else {
-                self.search_error.as_deref().unwrap_or("暂无内容")
+                self.compact_search_nothing(r, clip, y)
             };
-            r.draw_text(
-                status,
-                safe_band,
-                14.0,
-                500,
-                Theme::text_secondary(),
-                TextAlign::Center,
-                true,
-                true,
-            );
         }
         if self.settings.playback_backend == PlaybackBackend::Bilibili && self.search_num_pages > 1
         {
@@ -837,7 +837,16 @@ impl AppUi {
         y
     }
 
-    /// Search page before anything is typed: what was searched for lately, or a hint.
+    fn compact_search_nothing(&mut self, r: &mut D2DRenderer, clip: RectF, y: f32) -> f32 {
+        let w = clip.w - 40.0;
+        if let Some(err) = self.search_error.clone() {
+            return self.draw_search_failed(r, 20.0, y, w, &err);
+        }
+        let query = self.search_query.trim().to_string();
+        self.draw_search_nothing(r, 20.0, y, w, &query)
+    }
+
+    /// Search page before anything is typed: what was searched for lately, and categories.
     fn compact_recent_searches(
         &mut self,
         r: &mut D2DRenderer,
@@ -846,23 +855,7 @@ impl AppUi {
         mut y: f32,
     ) -> f32 {
         if self.search_recent_queries.is_empty() {
-            let cy = safe_band.center_y();
-            r.draw_icon(
-                SfIcon::Search,
-                RectF::new(safe_band.center_x() - 16.0, cy - 40.0, 32.0, 32.0),
-                Theme::text_muted().with_alpha(0.55),
-            );
-            r.draw_text(
-                "搜索歌曲、专辑或艺人",
-                RectF::new(24.0, cy + 6.0, clip.w - 48.0, 24.0),
-                15.0,
-                500,
-                Theme::text_secondary(),
-                TextAlign::Center,
-                true,
-                false,
-            );
-            return y;
+            return self.compact_categories(r, clip, y);
         }
         y += 6.0;
         r.draw_text(
@@ -927,7 +920,21 @@ impl AppUi {
             y += LIBRARY_ROW;
         }
         self.search_recent_queries = recent;
-        y
+        self.compact_categories(r, clip, y + 14.0)
+    }
+
+    fn compact_categories(&mut self, r: &mut D2DRenderer, clip: RectF, y: f32) -> f32 {
+        r.draw_text(
+            "浏览类别",
+            RectF::new(22.0, y + 6.0, clip.w - 44.0, 32.0),
+            17.0,
+            650,
+            Theme::text_primary(),
+            TextAlign::Left,
+            true,
+            false,
+        );
+        self.draw_search_categories(r, 16.0, y + 44.0, clip.w - 32.0)
     }
 
     /// Tab that is lit: an album opened on 主页 keeps 主页 lit.

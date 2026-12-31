@@ -251,19 +251,7 @@ impl AppUi {
                 return self.draw_skeleton_track_rows(r, x0, y, w, 5) + 24.0;
             }
             if let Some(err) = self.search_error.clone() {
-                return self.draw_empty_state(
-                    r,
-                    x0,
-                    y,
-                    w,
-                    EmptyState {
-                        icon: SfIcon::Search,
-                        title: "无法完成搜索",
-                        body: if is_account_error(&err) { &err } else { "请检查网络连接，然后重试。" },
-                        actions: vec![("重试", UiAction::RefreshCurrentView)],
-                        accent: Theme::accent(),
-                    },
-                );
+                return self.draw_search_failed(r, x0, y, w, &err);
             }
             if filter == 0 && local_n > 0 {
                 return y;
@@ -396,7 +384,7 @@ impl AppUi {
         y
     }
 
-    fn has_search_results(&self) -> bool {
+    pub(in crate::app_ui) fn has_search_results(&self) -> bool {
         !self.search_songs.is_empty()
             || !self.search_artists.is_empty()
             || !self.search_albums.is_empty()
@@ -504,8 +492,31 @@ impl AppUi {
         self.mouse_pos.1 >= TOP_BAR_GUARD_H && rect.contains(self.mouse_pos.0, self.mouse_pos.1)
     }
 
+    pub(in crate::app_ui) fn draw_search_failed(
+        &mut self,
+        r: &mut D2DRenderer,
+        x0: f32,
+        y: f32,
+        w: f32,
+        err: &str,
+    ) -> f32 {
+        self.draw_empty_state(
+            r,
+            x0,
+            y,
+            w,
+            EmptyState {
+                icon: SfIcon::Search,
+                title: "无法完成搜索",
+                body: if is_account_error(err) { err } else { "请检查网络连接，然后重试。" },
+                actions: vec![("重试", UiAction::RefreshCurrentView)],
+                accent: Theme::accent(),
+            },
+        )
+    }
+
     /// "No results": for the whole search, or for the chosen type while others have some.
-    fn draw_search_nothing(
+    pub(in crate::app_ui) fn draw_search_nothing(
         &mut self,
         r: &mut D2DRenderer,
         x0: f32,
@@ -954,7 +965,13 @@ impl AppUi {
         y + CHIP_H
     }
 
-    fn draw_search_categories(&mut self, r: &mut D2DRenderer, x0: f32, y: f32, w: f32) -> f32 {
+    pub(in crate::app_ui) fn draw_search_categories(
+        &mut self,
+        r: &mut D2DRenderer,
+        x0: f32,
+        y: f32,
+        w: f32,
+    ) -> f32 {
         const GAP: f32 = 14.0;
         const TILE: f32 = 96.0;
         let backend = self.settings.playback_backend;
