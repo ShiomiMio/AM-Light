@@ -252,6 +252,21 @@ fn an_unfolded_page_is_found_as_it_was_left() {
     assert!(ui.all_top_songs && !ui.desc_open);
     ui.show_page("album");
     assert!(ui.desc_open && !ui.is_animating(), "it opens without replaying the motion");
+
+    // The filter comes back with Back, but not when the page is opened anew.
+    ui.filter = "a".into();
+    ui.show_page("artist");
+    ui.show_page("album");
+    assert_eq!(ui.filter, "a");
+    ui.show_page("artist");
+    ui.forget_filter("album");
+    ui.show_page("album");
+    assert!(ui.filter.is_empty() && ui.desc_open);
+    ui.filter = "a".into();
+    ui.forget_filter("artist");
+    assert_eq!(ui.filter, "a");
+    ui.forget_filter("album");
+    assert!(ui.filter.is_empty());
 }
 
 fn open(ui: &mut AppUi, kind: &str, subtitle: &str, tracks: Vec<AgentTrackInput>) {
@@ -383,9 +398,24 @@ fn detail_page_rows_header_and_buttons_react_where_they_are_drawn() {
         ui.on_char_input('x');
         ui.step_and_render_ex(r, 0.016, false);
         assert!(!ui.hit_regions.iter().any(|h| matches!(h.action, UiAction::CycleDetailSort(_))));
+        let play = |h: &HitRegion| matches!(h.action, UiAction::PlayDetailTracks { .. });
+        assert!(ui.hit_regions.iter().any(play), "Play is about the whole playlist");
         ui.execute_action(UiAction::ClearDetailFilter);
         assert_eq!(ui.detail_tracks_sorted().len(), 30);
         ui.step_and_render_ex(r, 0.016, false);
+
+        // Typing while the field has scrolled away brings it back.
+        for scroll in [ui.max_scroll_y, 0.0] {
+            ui.scroll_y = scroll;
+            ui.scroll_target_y = scroll;
+            ui.step_and_render_ex(r, 0.016, false);
+            assert_eq!(ui.detail_ui.filter_rect.y > 60.0, scroll == 0.0);
+            ui.on_char_input('s');
+            ui.step_and_render_ex(r, 0.016, false);
+            assert!(ui.detail_ui.filter_rect.y > 60.0);
+            ui.execute_action(UiAction::ClearDetailFilter);
+            ui.step_and_render_ex(r, 0.016, false);
+        }
 
         // Nothing to play: the header buttons don't pretend.
         let plays = |ui: &AppUi| {
@@ -448,6 +478,26 @@ fn a_catalog_album_brings_the_artists_other_albums() {
 }
 
 #[test]
+fn a_playlist_opened_anew_shows_every_song() {
+    let mut ui = AppUi::new(0);
+    ui.navigate_to(PageRoute::LibSongs);
+    let songs = ["a", "b"].map(|n| song(n, "x", "y", &[]));
+    open(&mut ui, "playlists", "me", songs.to_vec());
+    let page = ui.route.clone();
+    ui.detail_ui.show_page("test-playlists");
+    ui.detail_ui.filter = "a".into();
+    ui.navigate_to(PageRoute::Search);
+    ui.execute_action(UiAction::NavigateBack);
+    assert!(ui.route == page && ui.detail_ui.filter == "a", "Back finds it as it was left");
+    ui.execute_action(UiAction::NavigateBack);
+    assert!(ui.trigger_forward_navigation() && ui.route == page);
+    assert_eq!(ui.detail_ui.filter, "a", "so does Forward");
+    ui.navigate_to(PageRoute::Search);
+    ui.navigate_to(page);
+    assert!(ui.detail_ui.filter.is_empty());
+}
+
+#[test]
 fn the_filter_and_the_sorting_of_a_playlist_agree_with_what_is_played() {
     let mut ui = AppUi::new(0);
     let songs = ["b lin", "c", "a lin", "d"].map(|n| song(n, "x", "y", &[]));
@@ -463,6 +513,14 @@ fn the_filter_and_the_sorting_of_a_playlist_agree_with_what_is_played() {
     assert_eq!(shown(&ui), ["a lin", "b lin"]);
     let all: Vec<String> = ui.detail_tracks_unfiltered().into_iter().map(|t| t.name).collect();
     assert_eq!(all, ["a lin", "b lin", "c", "d"], "\"Play Next\" takes the whole playlist");
+    // So do the big Play button and "Play" in the menu of the page.
+    if let Some(det) = ui.detail_data.as_mut() {
+        det.tracks[1].id = "local:c".into();
+    }
+    ui.detail_data_rev += 1;
+    ui.execute_action(UiAction::PlayDetailTracks { start_index: 0, shuffle: false });
+    let queued: Vec<&str> = ui.hybrid_queue.iter().map(|t| t.name.as_str()).collect();
+    assert_eq!(queued, ["a lin", "b lin", "c", "d"]);
     ui.detail_ui.filter.clear();
     assert_eq!(shown(&ui), ["a lin", "b lin", "c", "d"]);
 }

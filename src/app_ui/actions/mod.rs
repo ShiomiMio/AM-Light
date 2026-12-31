@@ -562,7 +562,8 @@ impl AppUi {
                     return;
                 };
                 let det_id = detail.id.clone();
-                let list = self.detail_tracks_sorted();
+                // The filter narrows what is seen; these buttons are about the whole playlist.
+                let list = self.detail_tracks_unfiltered();
                 if list.is_empty() {
                     return;
                 }

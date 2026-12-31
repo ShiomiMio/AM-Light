@@ -226,6 +226,17 @@ fn is_text_field(action: &UiAction) -> bool {
             | UiAction::FocusBiliDanmakuInput
             | UiAction::NetEaseInboxFocusComposer
             | UiAction::PluginFocusInput(_)
+            | UiAction::FocusTokenBox
+    )
+}
+
+/// Fields whose text a screen reader must not say.
+fn is_secret_field(action: &UiAction) -> bool {
+    matches!(
+        action,
+        UiAction::FocusNasField(2)
+            | UiAction::FocusTokenBox
+            | UiAction::PluginFocusInput(page_plugins::PluginFocusedInput::SecretField { .. })
     )
 }
 
@@ -243,6 +254,7 @@ fn plain_name(action: &UiAction) -> Option<&'static str> {
         UiAction::ScrubPopoverVolume(_) | UiAction::ScrubVerticalVolume(_) => "音量",
         UiAction::FocusSearch | UiAction::FocusLocalFilter => "搜索",
         UiAction::FocusDetailFilter => "在播放列表中查找",
+        UiAction::FocusTokenBox => "Media-User-Token",
         UiAction::WindowMinimize => "最小化",
         UiAction::WindowToggleMaximize => "最大化",
         UiAction::Comments(CommentsModalAction::Refresh) => "刷新",
@@ -499,6 +511,7 @@ impl AppUi {
                 Some(TextFieldId::CustomSourceUrl) => Some(UiAction::FocusCustomSourceUrlInput),
                 Some(TextFieldId::Proxy(p)) => Some(UiAction::FocusNetworkProxyUrl(p)),
                 Some(TextFieldId::Danmaku) => Some(UiAction::FocusBiliDanmakuInput),
+                Some(TextFieldId::DanmakuBlocklistInput) => Some(UiAction::FocusBiliDanmakuBlockInput),
                 _ => None,
             }
         };
@@ -860,7 +873,12 @@ impl AppUi {
         let icon = rect.w <= ICON_BUTTON && rect.h <= ICON_BUTTON;
         if node.role == Role::Edit {
             node.name = plain_name(action).map(label).unwrap_or_default();
-            node.secret = matches!(action, UiAction::FocusNasField(2));
+            node.secret = is_secret_field(action);
+            if matches!(action, UiAction::FocusTokenBox) {
+                // What is drawn next to "saved" is a part of the token.
+                node.help =
+                    if self.settings.user_token.is_empty() { drawn.clone() } else { label("已保存") };
+            }
             node.value = Some(match action {
                 _ if node.secret => String::new(),
                 UiAction::FocusSearch => self.search_query.clone(),
@@ -1507,7 +1525,7 @@ impl AppUi {
             self.mark_search_query_edited();
         } else if let Some(id) = self.focused_text_field() {
             self.with_text_field(id, |edit, old| edit.select_all(id, old));
-        } else {
+        } else if !self.token_box_focused {
             return;
         }
         if !text.is_empty() {
@@ -1528,6 +1546,31 @@ mod tests {
             weight: 500,
             layer: 0,
         }
+    }
+
+    #[test]
+    fn secret_fields_are_named_but_not_read_out() {
+        let mut ui = AppUi::new(0);
+        ui.settings.user_token = "token-1234".into();
+        let place = RectF::new(0.0, 0.0, 300.0, 36.0);
+        let preview = text("tok...1234", 20.0, 9.0);
+        let secret = page_plugins::PluginFocusedInput::SecretField {
+            plugin_id: "p".into(),
+            key: "k".into(),
+        };
+        for action in [
+            UiAction::FocusTokenBox,
+            UiAction::FocusNasField(2),
+            UiAction::PluginFocusInput(secret),
+        ] {
+            let node = ui.region_node(None, &action, (place, place), Zone::Content, &[&preview]);
+            assert_eq!(node.role, Role::Edit, "{action:?}");
+            assert!(node.secret && node.value.as_deref() == Some(""), "{action:?}");
+            assert!(!node.name.contains("1234") && !node.help.contains("1234"), "{action:?}");
+        }
+        let url = UiAction::FocusNasField(0);
+        let node = ui.region_node(None, &url, (place, place), Zone::Content, &[&preview]);
+        assert!(!node.secret && node.value.as_deref() == Some("tok...1234"));
     }
 
     #[test]
