@@ -818,9 +818,7 @@ impl AppUi {
                     self.lyrics_view.center_layout_spring.snap(1.0);
                 }
                 self.show_queue_popover = false;
-                self.show_more_popover = false;
-                self.show_output_device_popover = false;
-                self.show_sidebar_footer_popover = false;
+                self.close_menus();
                 self.sync_fullscreen_eligibility();
                 self.update_viz_subscription();
             }

@@ -1657,9 +1657,12 @@ fn a_search_field_out_of_sight_lets_the_keyboard_go() {
     assert!(ui.route == PageRoute::Search && ui.search_focused);
     assert!(ui.trigger_back_navigation());
     assert!(ui.route != PageRoute::Search && !ui.text_input_active());
+    ui.show_more_popover = true;
     ui.search_from_shortcut();
+    assert!(ui.search_focused && !ui.show_more_popover);
+    ui.show_sidebar_footer_popover = true;
     ui.execute_action(UiAction::ToggleLyricsOverlay);
-    assert!(ui.show_lyrics_overlay && !ui.text_input_active());
+    assert!(ui.show_lyrics_overlay && !ui.text_input_active() && !ui.menu_has_keys());
 }
 
 #[test]

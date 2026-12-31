@@ -2574,6 +2574,7 @@ impl AppUi {
             self.settings_overlay_focus_search();
             return;
         }
+        self.close_menus();
         if self.focus_page_filter() {
             return;
         }
