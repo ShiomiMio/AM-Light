@@ -3,6 +3,8 @@ use super::*;
 const ROW: f32 = 58.0;
 pub(super) const DOCK_HEIGHT: f32 = 136.0;
 const LIBRARY_ROW: f32 = 44.0;
+/// Place of the search field; it is as wide as the window allows.
+const SEARCH_FIELD: RectF = RectF::new(16.0, 60.0, 0.0, 36.0);
 /// Position of 资料库 in the bottom bar.
 const LIBRARY_TAB: usize = 3;
 
@@ -69,8 +71,15 @@ impl AppUi {
         // Scrolled content dissolves on its way below the top controls instead of colliding with them.
         // The search field needs more room, and over a picture the page itself has to fade.
         let fade_page = search || over_picture;
+        let (page, fade_h) = if search {
+            // Nothing may run through the text in the field.
+            let y = SEARCH_FIELD.y + SEARCH_FIELD.h - 2.0;
+            (RectF::new(win.x, y, win.w, (win.bottom() - y).max(1.0)), 20.0)
+        } else {
+            (win, top)
+        };
         let pushed_edge = fade_page
-            && r.push_scroll_box_fade_layer(win, self.scroll_y.clamp(0.0, top).round(), 0.0);
+            && r.push_scroll_box_fade_layer(page, self.scroll_y.clamp(0.0, fade_h).round(), 0.0);
         let origin = top - self.scroll_y;
         let mut y = origin;
         let custom = matches!(route, PageRoute::Home | PageRoute::Browse)
@@ -943,7 +952,8 @@ impl AppUi {
 
     pub(super) fn draw_compact_dock(&mut self, r: &mut D2DRenderer, win: RectF) {
         if self.route == PageRoute::Search {
-            self.draw_music_search_box(r, RectF::new(16.0, 60.0, win.w - 32.0, 36.0));
+            let field = RectF::new(SEARCH_FIELD.x, SEARCH_FIELD.y, win.w - 2.0 * SEARCH_FIELD.x, SEARCH_FIELD.h);
+            self.draw_music_search_box(r, field);
         }
         let now = RectF::new(14.0, win.bottom() - DOCK_HEIGHT + 5.0, win.w - 28.0, 56.0);
         let outline = self.player_fx.place_bar(now, now.h * 0.5);
