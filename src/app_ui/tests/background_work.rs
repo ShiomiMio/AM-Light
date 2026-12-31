@@ -122,3 +122,31 @@ fn the_small_window_does_not_keep_the_rate_of_the_page_before() {
     drop(r);
     destroy_offscreen_test_window(hwnd, com_init);
 }
+
+#[test]
+fn a_menu_row_on_the_lyrics_page_lights_up_and_comes_to_rest() {
+    let (hwnd, com_init, mut r) =
+        create_offscreen_test_renderer(windows::core::w!("AMLightLyricsMenuHover"));
+    let _data = crate::paths::ScopedTestDataDir::temp_unique("lyrics-menu-hover");
+    let mut ui = at_rest(PageRoute::Home);
+    ui.show_lyrics_overlay = true;
+    ui.lyrics_open_spring.snap(1.0);
+    ui.hover_alphas.insert(1, 1.0);
+    let button = RectF::new(900.0, 24.0, 32.0, 32.0);
+    ui.context_menu = Some(ContextMenuState::new(button, ContextMenuTarget::NowPlaying, true));
+    ui.context_menu.as_mut().unwrap().set_floating_submenu(3);
+    for _ in 0..40 {
+        ui.step_and_render_ex(&mut r, 0.05, true);
+    }
+    assert!(ui.context_menu.as_ref().unwrap().show_display_submenu);
+    assert!(!ui.has_settling_hover, "the row of the open submenu fades in for ever");
+    let lit: Vec<f32> = ui.hover_alphas.values().copied().collect();
+    assert_eq!(lit, [1.0], "only that row is lit, and fully");
+    ui.context_menu = None;
+    for _ in 0..40 {
+        ui.step_and_render_ex(&mut r, 0.05, true);
+    }
+    assert!(ui.hover_alphas.is_empty() && !ui.has_settling_hover);
+    drop(r);
+    destroy_offscreen_test_window(hwnd, com_init);
+}
