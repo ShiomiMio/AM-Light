@@ -9,8 +9,6 @@ pub(super) struct EncoderGaps {
     pub(super) rate: u32,
     pub(super) lead: u64,
     pub(super) valid: u64,
-    /// Whether a seek tells to the frame where it went: MP3 files have no index of that kind.
-    pub(super) exact_seeks: bool,
 }
 
 /// Larger than any index of a song with its cover.
@@ -81,7 +79,6 @@ fn mp3_gaps(source: &mut (impl Read + Seek)) -> Option<EncoderGaps> {
         // Media Foundation takes the delay of its own decoder away, all but one frame.
         lead: frame_len + delay + 1,
         valid: (frames * frame_len).checked_sub(delay + padding)?,
-        exact_seeks: false,
     })
 }
 
@@ -153,7 +150,6 @@ fn mp4_gaps(source: &mut (impl Read + Seek)) -> Option<EncoderGaps> {
             rate,
             lead,
             valid: valid.min(length_with_lead.checked_sub(lead)?),
-            exact_seeks: true,
         })
     })
 }
@@ -168,7 +164,7 @@ fn itunes_gaps(moov: &[u8], rate: u32) -> Option<EncoderGaps> {
     let mut numbers = text.split_whitespace().skip(1).map(|n| u64::from_str_radix(n, 16));
     let lead = numbers.next()?.ok()?;
     numbers.next()?.ok()?;
-    Some(EncoderGaps { rate, lead, valid: numbers.next()?.ok()?, exact_seeks: true })
+    Some(EncoderGaps { rate, lead, valid: numbers.next()?.ok()? })
 }
 
 #[cfg(test)]
