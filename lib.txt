@@ -1,0 +1,87 @@
+===== tray_
+    Finished `test` profile [unoptimized] target(s) in 0.21s
+     Running unittests src\lib.rs (target\debug\build\am-light/7f3f0078e980caf8\out\am_light_lib-7f3f0078e980caf8.exe)
+
+running 27 tests
+test app_ui::input_tests::stray_text_is_never_saved_as_a_token ... ok
+test app_ui::tests::dec19_four_bugs_hover_toggle_overlay_mask_search_focus_and_tray_close_proofs ... ok
+test app_ui::tests::settings_perf_policy_reset_and_close_window_tray_real_d2d_zero_errors ... ok
+test i18n::tests::tray_output_popover_heartbeat_and_fm_translate_in_all_five_locales ... ok
+test tray_menu::tests::arrow_keys_walk_the_rows_and_skip_what_is_off ... ok
+test tray_menu::tests::every_item_can_be_reached_with_the_keyboard ... ok
+test tray_menu::tests::every_text_of_the_menu_is_translated ... ok
+test tray_menu::tests::nothing_playing_leaves_no_playback_button_to_press ... ok
+test tray_menu::tests::tray_popup_layout_hit_tests_and_disables_lock_when_lyrics_off ... ok
+test tray_menu::tests::tray_popup_takes_the_keyboard_and_leaves_the_main_window_where_it_is ... ok
+test tray_menu::tests::tray_popup_work_area_placement_handles_bottom_top_and_negative_monitors ... ok
+test tray_tests::alt_left_back_shortcut_matches_only_bare_alt_left ... ok
+test tray_tests::classify_dropped_paths_includes_directories_audio_and_lyrics_with_cap ... ok
+test tray_tests::fullscreen_borderless_style_and_placement_restore_normal_and_maximized ... ok
+test tray_tests::fullscreen_shortcuts_match_only_bare_f11_and_alt_enter ... ok
+test tray_tests::physical_size_from_monitor_rect_handles_standard_multi_monitor_and_fallbacks ... ok
+test tray_tests::recover_tray_icon_registration_covers_refresh_readd_retry_fallback_and_failure ... ok
+test tray_tests::tray_balloon_utf16_encoding_and_surrogate_truncation_safety ... ok
+test tray_tests::tray_song_label_is_short_and_safe_in_a_menu ... ok
+test tray_tests::tray_tooltip_formatting_and_utf16_truncation_safety ... ok
+test tray_tests::tray_tooltip_gate_deduplicates_throttles_bypasses_reset_and_resets_cleanly ... ok
+test tray_tests::wm_app_tray_restore_window_is_unique_among_all_wm_app_messages ... ok
+test tray_tests::xbutton1_wparam_matches_only_side_back_button ... ok
+test win_compat::tests::tray_context_menu_guard_suppresses_paired_wm_contextmenu_only_within_window ... ok
+test win_compat::tests::tray_registration_fallback_ladder_covers_v4_v3_and_error ... ok
+test win_compat::tests::tray_retry_scheduler_follows_bounded_backoff_and_resets_cleanly ... ok
+test win_compat::tests::tray_v3_and_v4_message_decoding_handles_both_protocols_cleanly ... ok
+
+test result: ok. 27 passed; 0 failed; 0 ignored; 0 measured; 1744 filtered out; finished in 3.73s
+
+===== accessibility
+    Finished `test` profile [unoptimized] target(s) in 0.23s
+     Running unittests src\lib.rs (target\debug\build\am-light/7f3f0078e980caf8\out\am_light_lib-7f3f0078e980caf8.exe)
+
+running 4 tests
+test accessibility::tests::a_client_reads_and_presses_a_real_window ... ok
+test accessibility::tests::the_provider_answers_from_the_published_tree ... ok
+test accessibility::tests::the_same_button_twice_gets_two_ids ... ok
+test accessibility::tests::the_tree_is_walked_in_all_directions ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 1767 filtered out; finished in 0.07s
+
+===== text_log
+    Finished `test` profile [unoptimized] target(s) in 0.20s
+     Running unittests src\lib.rs (target\debug\build\am-light/7f3f0078e980caf8\out\am_light_lib-7f3f0078e980caf8.exe)
+
+running 2 tests
+test d2d_renderer::text_log::tests::a_frame_is_written_down_only_when_asked_for ... ok
+test d2d_renderer::text_log::tests::letters_keep_to_their_side_of_the_box ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1769 filtered out; finished in 0.00s
+
+===== perf_window
+    Finished `test` profile [unoptimized] target(s) in 0.19s
+     Running unittests src\lib.rs (target\debug\build\am-light/7f3f0078e980caf8\out\am_light_lib-7f3f0078e980caf8.exe)
+
+running 4 tests
+test perf_window::tests::a_saved_position_survives_packing ... ok
+test perf_window::tests::header_hit_test_and_pos_clamping ... ok
+test perf_window::tests::renders_standalone_perf_window_non_empty_at_100_and_150_dpi ... ok
+test perf_window::tests::the_window_thread_ends_even_while_it_is_still_starting ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 1767 filtered out; finished in 0.25s
+
+===== a_frame_is_written
+    Finished `test` profile [unoptimized] target(s) in 0.19s
+     Running unittests src\lib.rs (target\debug\build\am-light/7f3f0078e980caf8\out\am_light_lib-7f3f0078e980caf8.exe)
+
+running 1 test
+test d2d_renderer::text_log::tests::a_frame_is_written_down_only_when_asked_for ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1770 filtered out; finished in 0.00s
+
+===== wm_app_tray
+    Finished `test` profile [unoptimized] target(s) in 0.19s
+     Running unittests src\lib.rs (target\debug\build\am-light/7f3f0078e980caf8\out\am_light_lib-7f3f0078e980caf8.exe)
+
+running 1 test
+test tray_tests::wm_app_tray_restore_window_is_unique_among_all_wm_app_messages ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1770 filtered out; finished in 0.00s
+
