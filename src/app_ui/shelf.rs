@@ -921,15 +921,15 @@ mod tests {
         for _ in 0..60 {
             s.step(1.0 / 60.0, 1.0 / 60.0, false);
         }
-        assert_eq!(s.place(key, band, &grid), 130.0, "it waits under the finger");
+        assert_eq!(s.place(key, band, 296.0, &grid), 130.0, "it waits under the finger");
         assert!(!s.is_animating());
         s.pan(500.0, (400.0, 200.0));
-        assert_eq!(s.place(key, band, &grid), 0.0, "not beyond its start");
+        assert_eq!(s.place(key, band, 296.0, &grid), 0.0, "not beyond its start");
         s.pan(-1.4 * grid.pitch(), (400.0, 200.0));
         s.let_go();
         assert!(s.is_animating());
         settle(&mut s, 1.0 / 60.0);
-        assert!((s.place(key, band, &grid) - grid.pitch()).abs() < 0.01);
+        assert!((s.place(key, band, 296.0, &grid) - grid.pitch()).abs() < 0.01);
     }
 
     #[test]

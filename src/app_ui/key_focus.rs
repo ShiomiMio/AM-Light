@@ -35,7 +35,7 @@ pub(in crate::app_ui) enum FocusMove {
 
 /// Order of the parts of the window for Tab.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
-enum Zone {
+pub(in crate::app_ui) enum Zone {
     Sidebar,
     TopBar,
     #[default]
@@ -58,16 +58,16 @@ struct FocusItem {
 }
 
 /// The hit regions that the keyboard can reach right now.
-struct FocusScope {
+pub(in crate::app_ui) struct FocusScope {
     /// Index of the first reachable region.
-    from: usize,
-    kind: ScopeKind,
+    pub from: usize,
+    pub kind: ScopeKind,
     /// Identifies the page or overlay, so that focus can return to where it was.
-    place: u64,
+    pub place: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum ScopeKind {
+pub(in crate::app_ui) enum ScopeKind {
     Page,
     Lyrics,
     Overlay,
@@ -80,7 +80,7 @@ enum Slider {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Scroller {
+pub(in crate::app_ui) enum Scroller {
     Page,
     Sidebar,
     LocalMaster,
@@ -234,7 +234,7 @@ pub(in crate::app_ui) fn action_key(action: &UiAction) -> u64 {
 }
 
 /// Rows and cards that come in lists, grids or shelves.
-fn is_list_item(action: &UiAction, rect: RectF) -> bool {
+pub(in crate::app_ui) fn is_list_item(action: &UiAction, rect: RectF) -> bool {
     match action {
         // The page's Play button is the same action as its first row.
         UiAction::PlayLocalVisibleTracks { .. } | UiAction::PlayTrackList { .. } => rect.w > 200.0,
@@ -383,7 +383,7 @@ impl AppUi {
     }
 
     /// A dialog or menu lays a region over the whole window first; what comes after is its own.
-    fn focus_scope(&self) -> FocusScope {
+    pub(in crate::app_ui) fn focus_scope(&self) -> FocusScope {
         let scrim = self.hit_regions.iter().rposition(|h| self.covers_window(h.rect));
         let panel = [
             (self.show_queue_popover, self.queue_popover_rect),
@@ -430,7 +430,7 @@ impl AppUi {
         }
     }
 
-    fn focus_zone(&self, scope: &FocusScope, i: usize, rect: RectF) -> Zone {
+    pub(in crate::app_ui) fn focus_zone(&self, scope: &FocusScope, i: usize, rect: RectF) -> Zone {
         if scope.kind != ScopeKind::Page {
             return Zone::Content;
         }
@@ -714,7 +714,7 @@ impl AppUi {
     }
 
     /// Visible part, position, target and end of a scrolling view.
-    fn scroll_state(&self, s: Scroller) -> (RectF, f32, f32, f32) {
+    pub(in crate::app_ui) fn scroll_state(&self, s: Scroller) -> (RectF, f32, f32, f32) {
         match s {
             Scroller::Page => {
                 let bottom = if self.last_win_w < Theme::COMPACT_WIDTH { 168.0 } else { 92.0 };
@@ -754,7 +754,7 @@ impl AppUi {
     }
 
     /// Returns whether the view has any way to go.
-    fn scroll_view_to(&mut self, s: Scroller, to: f32) -> bool {
+    pub(in crate::app_ui) fn scroll_view_to(&mut self, s: Scroller, to: f32) -> bool {
         let snap = self.settings.reduce_motion;
         let (_, _, before, max) = self.scroll_state(s);
         let to = to.clamp(0.0, max.max(0.0));
@@ -1037,19 +1037,46 @@ impl AppUi {
             })
             .cloned();
         if let Some(h) = hit {
-            if matches!(h.action, UiAction::CompactTabPress { .. }) {
-                // The tab bar only knows presses.
-                let (pointer, focus) = (self.mouse_pos, self.key_focus.clone());
-                self.on_mouse_down(h.rect.center_x(), h.rect.center_y());
-                self.on_mouse_up(h.rect.center_x(), h.rect.center_y());
-                self.mouse_pos = pointer;
-                self.key_focus = focus;
-            } else {
-                self.last_clicked_hit_rect = Some(h.rect);
-                self.execute_action(h.action);
-                self.last_clicked_hit_rect = None;
-            }
+            self.press_region(h);
         }
+        true
+    }
+
+    /// Does what a click on the region would do.
+    pub(in crate::app_ui) fn press_region(&mut self, h: HitRegion) {
+        if matches!(h.action, UiAction::CompactTabPress { .. }) {
+            // The tab bar only knows presses.
+            let (pointer, focus) = (self.mouse_pos, self.key_focus.clone());
+            self.on_mouse_down(h.rect.center_x(), h.rect.center_y());
+            self.on_mouse_up(h.rect.center_x(), h.rect.center_y());
+            self.mouse_pos = pointer;
+            self.key_focus = focus;
+        } else {
+            self.last_clicked_hit_rect = Some(h.rect);
+            self.execute_action(h.action);
+            self.last_clicked_hit_rect = None;
+        }
+    }
+
+    /// Where the keyboard is, while the ring shows and belongs to what is in front.
+    pub(in crate::app_ui) fn ring_target(&self, scope: &FocusScope) -> Option<(u64, RectF)> {
+        let kf = &self.key_focus;
+        (kf.visible && kf.key != 0 && kf.place == scope.place).then_some((kf.key, kf.rect))
+    }
+
+    /// Moves the ring to the item with this key nearest to `rect`.
+    pub(in crate::app_ui) fn focus_key_at(&mut self, key: u64, rect: RectF) -> bool {
+        let scope = self.focus_scope();
+        let items = self.focus_items(&scope);
+        self.enter_focus_place(&scope, &items);
+        let before = (self.key_focus.key, self.key_focus.rect);
+        (self.key_focus.key, self.key_focus.rect) = (key, rect);
+        let Some(i) = self.key_focus.current(&items) else {
+            (self.key_focus.key, self.key_focus.rect) = before;
+            return false;
+        };
+        self.key_focus.visible = true;
+        self.key_focus.set(&items, i);
         true
     }
 
@@ -1195,6 +1222,7 @@ impl AppUi {
                         h.action,
                         UiAction::FocusSearch
                             | UiAction::FocusLocalFilter
+                            | UiAction::FocusDetailFilter
                             | UiAction::FocusBiliDanmakuInput
                             | UiAction::NetEaseInboxFocusComposer
                     )
@@ -1231,12 +1259,12 @@ impl AppUi {
     }
 
     /// An open menu highlights its rows itself, see `menu_nav`.
-    fn menu_owns_the_keyboard(&self) -> bool {
+    pub(in crate::app_ui) fn menu_owns_the_keyboard(&self) -> bool {
         self.menu_has_keys()
     }
 
     /// The settings have a keyboard focus of their own, except below a dialog.
-    fn settings_own_the_keyboard(&self) -> bool {
+    pub(in crate::app_ui) fn settings_own_the_keyboard(&self) -> bool {
         self.settings_window_view
             || (self.show_settings_overlay && !self.settings_overlay_has_child_modal())
     }
@@ -1357,7 +1385,7 @@ impl AppUi {
     }
 }
 
-fn is_reachable_in_lyrics(action: &LyricsHitAction) -> bool {
+pub(in crate::app_ui) fn is_reachable_in_lyrics(action: &LyricsHitAction) -> bool {
     !matches!(
         action,
         LyricsHitAction::Swallow

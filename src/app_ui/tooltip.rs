@@ -23,7 +23,7 @@ const EDGE: f32 = 8.0;
 const POINTER_H: f32 = 20.0;
 
 /// Label of a button and its shortcut, empty when it has none.
-type Tip = (&'static str, &'static str);
+pub(in crate::app_ui) type Tip = (&'static str, &'static str);
 
 #[derive(Clone, Debug, PartialEq)]
 struct Spot {
@@ -320,7 +320,7 @@ impl AppUi {
         }
     }
 
-    fn tip_for_lyrics(&self, action: &LyricsHitAction) -> Option<Tip> {
+    pub(in crate::app_ui) fn tip_for_lyrics(&self, action: &LyricsHitAction) -> Option<Tip> {
         Some(match action {
             LyricsHitAction::CloseLyrics => ("关闭歌词", "Esc"),
             LyricsHitAction::ToggleFullscreen => self.tip_fullscreen(),
@@ -347,7 +347,7 @@ impl AppUi {
         })
     }
 
-    fn tip_for_action(&self, action: &UiAction) -> Option<Tip> {
+    pub(in crate::app_ui) fn tip_for_action(&self, action: &UiAction) -> Option<Tip> {
         Some(match action {
             // Player bar
             UiAction::TogglePlayPause => self.tip_play_pause(),

@@ -3,7 +3,8 @@
 //!
 //! `AM_LIGHT_GALLERY_DIR` output folder, `_SCENES` names separated by commas (`lyrics*` works, empty
 //! means all, `list` prints them), `_SIZE=1280x820`, `_DPI=1.0`, `_THEME=dark|light`,
-//! `_COVER=blue` (`lyrics_menu_bright`), `_LANG=zh|tw|en|ja|ko`, `_STYLE=liquid|frosted|solid`, `_PAUSED=1`, `_FRAMES=12` (motion strips).
+//! `_COVER=blue` (`lyrics_menu_bright`), `_LANG=zh|tw|en|ja|ko`, `_STYLE=liquid|frosted|solid`, `_PAUSED=1`, `_FRAMES=12` (motion strips),
+//! `_TREE=1` also writes what a screen reader gets to know as text.
 use super::*;
 use super::settings_nav::{SettingsDetailPage, SettingsSectionId};
 use crate::bili_sponsorblock::SponsorBlockCategory;
@@ -2660,6 +2661,7 @@ fn ui_gallery() {
     };
     let paused = env("PAUSED") == "1";
     let steps = num(&env("FRAMES"), 12.0) as usize;
+    let tree = env("TREE") == "1";
 
     let _data = crate::paths::ScopedTestDataDir::temp_unique("ui_gallery");
     let (prev_light, prev_lang) = (Theme::is_light(), i18n::active_language());
@@ -2698,6 +2700,12 @@ fn ui_gallery() {
             for line in s.ui.buttons_without_tip() {
                 println!("[tips] {name} {line}");
             }
+        }
+        if tree {
+            s.r.text_log.arm();
+            s.frames(1);
+            let text = s.ui.describe_for_test(&s.r).dump();
+            fs::write(path.with_extension("txt"), text).expect("save tree");
         }
         let moving = if paused && s.ui.needs_continuous_animation() { "  still asks for frames" } else { "" };
         println!("[gallery] {name}{moving}");

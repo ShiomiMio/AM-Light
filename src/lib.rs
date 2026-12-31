@@ -1,3 +1,5 @@
+#[cfg(all(feature = "full-app", target_os = "windows"))]
+pub mod accessibility;
 #[cfg(feature = "full-app")]
 pub mod am_agent;
 #[cfg(feature = "full-app")]
@@ -901,6 +903,7 @@ mod win_app {
     mod ime;
     mod settings;
     mod touch;
+    use crate::accessibility;
     use crate::am_agent;
     use crate::app_ui::{
         AppThemeMode, AppUi, CloseWindowAction, GlobalHotkeyBinding, GlobalHotkeySlot, KeyPress,
@@ -967,8 +970,8 @@ mod win_app {
         WINDOW_EX_STYLE, WM_ACTIVATE, WM_APP, WM_CANCELMODE, WM_CAPTURECHANGED, WM_CHAR, WM_CLOSE,
         WM_COMMAND, WM_DESTROY, WM_ENDSESSION,
         WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENTERMENULOOP, WM_ENTERSIZEMOVE, WM_ERASEBKGND,
-        WM_EXITMENULOOP, WM_EXITSIZEMOVE, WM_GETMINMAXINFO, WM_HOTKEY, WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION,
-        WM_IME_SETCONTEXT, WM_IME_STARTCOMPOSITION,
+        WM_EXITMENULOOP, WM_EXITSIZEMOVE, WM_GETMINMAXINFO, WM_GETOBJECT, WM_HOTKEY, WM_IME_COMPOSITION,
+        WM_IME_ENDCOMPOSITION, WM_IME_SETCONTEXT, WM_IME_STARTCOMPOSITION,
         WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEMOVE,
         WM_MOUSEWHEEL, WM_NCCALCSIZE, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN,
         WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_NULL, WM_PAINT,
@@ -3444,7 +3447,28 @@ mod win_app {
                 DefWindowProcW(hwnd, msg, wparam, lparam)
             }
 
+            WM_GETOBJECT => accessibility::on_get_object(hwnd, wparam, lparam)
+                .unwrap_or_else(|| DefWindowProcW(hwnd, msg, wparam, lparam)),
+
+            accessibility::WM_APP_ACCESSIBILITY => {
+                WIN_CTX.with(|cell| {
+                    if let Ok(mut borrow) = cell.try_borrow_mut() {
+                        if let Some(ctx) = borrow.as_mut() {
+                            let requests = accessibility::take_requests(hwnd.0 as isize);
+                            ctx.dirty |= accessibility::take_wants_frame(hwnd.0 as isize)
+                                || !requests.is_empty();
+                            for request in requests {
+                                ctx.ui.run_a11y_request(request);
+                            }
+                        }
+                    }
+                });
+                accessibility::flush(hwnd.0 as isize);
+                LRESULT(0)
+            }
+
             WM_KEYDOWN => {
+                accessibility::note_key();
                 let vk = wparam.0 as u16;
                 let is_repeat = (lparam.0 & (1 << 30)) != 0;
                 let ctrl = (GetKeyState(VK_CONTROL.0 as i32) as u16 & 0x8000) != 0;
@@ -4331,6 +4355,7 @@ mod win_app {
 
             WM_DESTROY => {
                 settings::close();
+                accessibility::on_destroy(hwnd);
                 crate::logger::info("window", "WM_DESTROY received, shutting down");
                 watchdog::stop_ui_watchdog();
                 unregister_all_global_hotkeys(hwnd);
@@ -5378,6 +5403,7 @@ mod tray_tests {
             WM_APP_SYNC_GLOBAL_HOTKEYS,
             crate::app_ui::WM_APP_SETTINGS_WINDOW,
             crate::app_ui::WM_APP_PERF_MONITOR_CMD,
+            crate::accessibility::WM_APP_ACCESSIBILITY,
             WM_APP_GLOBAL_HOTKEY_FALLBACK,
             WM_APP_DESKTOP_LYRICS_CMD,
             WM_APP_AUDIO_WAKE,

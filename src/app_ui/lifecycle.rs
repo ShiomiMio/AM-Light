@@ -420,6 +420,7 @@ impl AppUi {
             hybrid_queue_index: 0,
             hybrid_queue_active: false,
             hybrid_queue_ver: 0,
+            a11y: Default::default(),
             smtc: SmtcState {
                 volume: Some(init_volume),
                 ..Default::default()

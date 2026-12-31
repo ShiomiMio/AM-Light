@@ -860,6 +860,11 @@ impl FieldEdit {
         self.pending_click.is_some().hash(h);
     }
 
+    /// Where the field was last drawn.
+    pub fn rect(&self, id: TextFieldId) -> Option<RectF> {
+        (self.field == Some(id)).then_some(self.text_rect)
+    }
+
     pub fn caret_pos(&self, id: TextFieldId) -> Option<(f32, f32)> {
         self.caret_pos.filter(|_| self.field == Some(id))
     }
@@ -945,7 +950,7 @@ impl AppUi {
             || (self.show_settings_overlay && self.settings_overlay_text_field_focused())
     }
 
-    fn with_text_field<T>(
+    pub(in crate::app_ui) fn with_text_field<T>(
         &mut self,
         id: TextFieldId,
         run: impl FnOnce(&mut FieldEdit, &mut String) -> T,
