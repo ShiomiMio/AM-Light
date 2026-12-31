@@ -194,6 +194,12 @@ impl AppUi {
         }
     }
 
+    /// The page with the field is left: what is typed from now on is not meant for it.
+    pub(in crate::app_ui) fn leave_search_field(&mut self) {
+        self.search_focused = false;
+        self.search_sel_anchor = None;
+    }
+
     /// The answer for the text in the field is not here yet.
     pub(in crate::app_ui) fn search_waits(&self) -> bool {
         self.route == PageRoute::Search
@@ -211,6 +217,8 @@ impl AppUi {
             && self.route == PageRoute::Search
             // The drawer lies above the field.
             && !self.narrow_sidebar_overlay_open
+            // The input method lists its candidates in the same place.
+            && !text_edit::is_composing()
             && !self.search_suggest.dismissed
             && !self.search_suggest.rows.is_empty()
     }
@@ -522,6 +530,26 @@ mod tests {
     }
 
     #[test]
+    fn leaving_the_page_leaves_the_field() {
+        let _sandbox = crate::paths::ScopedTestDataDir::temp_unique("search_leave");
+        let mut ui = AppUi::new(0);
+        let back = KeyPress { vk: 0x25, alt: true, ..Default::default() };
+        ui.navigate_to(PageRoute::Browse);
+        ui.execute_action(UiAction::FocusSearch);
+        ui.on_char_input('n');
+        assert!(ui.search_focused && ui.route == PageRoute::Search);
+        assert!(ui.on_key_press(back, || None).used);
+        assert_eq!(ui.route, PageRoute::Browse);
+        assert!(!ui.search_focused);
+        ui.on_char_input('x');
+        assert_eq!(ui.search_query, "n", "nobody sees the field here");
+        ui.execute_action(UiAction::FocusSearch);
+        assert!(ui.search_focused);
+        ui.navigate_to(PageRoute::LibAlbums);
+        assert!(!ui.search_focused);
+    }
+
+    #[test]
     fn arrows_walk_the_suggestions_and_enter_takes_one() {
         let _sandbox = crate::paths::ScopedTestDataDir::temp_unique("search_suggest");
         let mut ui = AppUi::new(0);
@@ -531,6 +559,10 @@ mod tests {
         for ch in "nigh".chars() {
             ui.on_char_input(ch);
         }
+        assert!(ui.search_suggestions_open());
+        text_edit::set_composing("ye", 2);
+        assert!(!ui.search_suggestions_open(), "the candidates of the input method are there");
+        text_edit::set_composing("", 0);
         assert!(ui.search_suggestions_open());
         let key = ui.search_cache_key_for_page("nigh", 1);
         ui.on_search_suggestions(key, strings(&["nightmare"]));

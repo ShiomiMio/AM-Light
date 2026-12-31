@@ -252,6 +252,9 @@ impl AppUi {
             self.local_anim.search_focus_t = 0.0;
             self.local_anim.search_w_init = false;
             self.local_anim.sort_reveal_t = 1.0;
+            if entry.route != PageRoute::Search {
+                self.leave_search_field();
+            }
             if entry.route != PageRoute::LocalMusic {
                 self.local_more_menu_open = false;
             }
