@@ -115,6 +115,10 @@ impl AppUi {
         }
     }
 
+    fn sidebar_edit_dt(&self) -> f32 {
+        self.frame_dt * clamp_animation_speed(self.settings.animation_speed)
+    }
+
     pub(in crate::app_ui) fn sidebar_row_movable(&self, key: &str) -> bool {
         self.sidebar_fx.rows.iter().any(|row| row.key == key)
     }
@@ -132,7 +136,7 @@ impl AppUi {
             self.scroll_sidebar_at_edge(list);
             self.carry_sidebar_row(d, self.mouse_pos.1);
         }
-        let dt = self.frame_dt;
+        let dt = self.sidebar_edit_dt();
         let to = if drag.is_some() { 1.0 } else { 0.0 };
         let fx = &mut self.sidebar_fx;
         if self.settings.reduce_motion {
@@ -162,7 +166,7 @@ impl AppUi {
             self.sidebar_fx.shifts.insert(key, (at, 0.0));
             return at;
         }
-        let (snap, dt) = (self.settings.reduce_motion, self.frame_dt);
+        let (snap, dt) = (self.settings.reduce_motion, self.sidebar_edit_dt());
         let fx = &mut self.sidebar_fx;
         let Some((at, speed)) = fx.shifts.get_mut(key) else {
             return 0.0;
@@ -387,8 +391,11 @@ impl AppUi {
             self.sidebar_edge_pressed_at = None;
             if x - grab < MIN_WIDTH - CLOSE_BELOW {
                 self.active_drag = None;
+                let shown = self.sidebar_width();
                 self.settings.sidebar_width = width_at(press_x - grab);
                 self.save_sidebar_layout();
+                // It closes from where it is, not from the width it had before.
+                self.sidebar_open_spring.value = shown / self.sidebar_width();
                 self.execute_action(UiAction::ToggleSidebar);
                 return;
             }
@@ -409,7 +416,8 @@ impl AppUi {
     pub(in crate::app_ui) fn sidebar_edit_fp(&self) -> u64 {
         let fx = &self.sidebar_fx;
         fx.shifts.iter().fold(u64::from(fx.lift.to_bits()), |h, (key, (at, _))| {
-            h ^ fnv1a_hover_key("sb_shift", key).rotate_left(at.to_bits() % 63)
+            let at = u64::from(at.to_bits()).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+            h ^ fnv1a_hover_key("sb_shift", key).wrapping_add(at)
         })
     }
 }
@@ -521,9 +529,14 @@ mod tests {
         // Far enough in, it closes and keeps the width it had.
         drag(&mut ui, 264.0, 310.0);
         assert!(!ui.settings.sidebar_collapsed);
-        drag(&mut ui, 310.0, 60.0);
-        assert!(ui.settings.sidebar_collapsed);
+        ui.sidebar_edge_pressed_at = None;
+        ui.begin_sidebar_edge_drag(310.0);
+        ui.apply_drag_at_xy(180.0, 300.0, false);
+        ui.apply_drag_at_xy(60.0, 300.0, false);
+        assert!(ui.settings.sidebar_collapsed && ui.active_drag.is_none());
         assert_eq!(ui.settings.sidebar_width, 310.0);
+        // It closes from the narrowest width, where the drag had left it.
+        assert!((ui.sidebar_open_spring.value * ui.sidebar_width() - MIN_WIDTH).abs() < 0.01);
 
         // Two clicks bring the default back; one changes nothing.
         ui.begin_sidebar_edge_drag(310.0);
