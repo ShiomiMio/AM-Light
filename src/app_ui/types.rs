@@ -115,6 +115,8 @@ pub struct ContextMenuState {
     pub queue_row: Option<usize>,
     /// The line of lyrics under the pointer when the menu was opened.
     pub lyrics_line: Option<String>,
+    /// Titles of the pages Back leads to. Kept while the menu fades out: by then they are others.
+    pub back_pages: Vec<String>,
     pub scroll_y: f32,
     pub max_scroll_y: f32,
     pub menu_rect: RectF,
@@ -149,6 +151,7 @@ impl ContextMenuState {
             from_lyrics,
             queue_row: None,
             lyrics_line: None,
+            back_pages: Vec::new(),
             scroll_y: 0.0,
             max_scroll_y: 0.0,
             menu_rect: RectF::default(),

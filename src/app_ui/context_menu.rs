@@ -2350,10 +2350,12 @@ impl AppUi {
                         }
                     }
                 }
-                // The queue may have moved on since the menu was opened.
+                // The queue may have moved on since the menu was opened. A menu that fades out keeps
+                // its rows, also after this one was chosen.
                 let queue_row = cm.queue_row.filter(|&row| {
-                    self.queue_row_editable(row, self.cached_queue_upcoming_at)
-                        && self.cached_queue_tracks.get(row).is_some_and(|t| t.id == tr.id)
+                    is_closing
+                        || self.queue_row_editable(row, self.cached_queue_upcoming_at)
+                            && self.cached_queue_tracks.get(row).is_some_and(|t| t.id == tr.id)
                 });
                 if let Some(row) = queue_row {
                     items.push(CtxMenuItem::Action {
@@ -3134,12 +3136,16 @@ impl AppUi {
                 });
             }
             ContextMenuTarget::BackHistory => {
-                items.extend(self.nav_history.iter().rev().take(BACK_HISTORY_ROWS).enumerate().map(
-                    |(i, page)| CtxMenuItem::Action {
-                        label: self.minimal_route_title(&page.route),
+                if !is_closing {
+                    let pages = self.nav_history.iter().rev().take(BACK_HISTORY_ROWS);
+                    cm.back_pages = pages.map(|p| self.minimal_route_title(&p.route)).collect();
+                }
+                items.extend(cm.back_pages.iter().enumerate().map(|(i, page)| {
+                    CtxMenuItem::Action {
+                        label: page.clone(),
                         action: UiAction::NavigateBackBy(i + 1),
-                    },
-                ));
+                    }
+                }));
             }
         }
 
@@ -3733,8 +3739,13 @@ impl AppUi {
                     let under_pointer =
                         rr_hit.is_some_and(|hr| hr.contains(self.mouse_pos.0, self.mouse_pos.1));
                     let hov = self.menu_nav.next_is_hot(false, under_pointer);
+                    // The same page may be in the history of Back twice.
+                    let nth = match cm.target {
+                        ContextMenuTarget::BackHistory => self.menu_nav.rows.len() as u64,
+                        _ => 0,
+                    };
                     let hov_t = self.eval_hover_alpha(
-                        fnv1a_hover_key("ctx_row", &lbl),
+                        fnv1a_hover_key("ctx_row", &lbl) ^ nth,
                         hov || submenu_open,
                     );
                     let destructive = menu_nav::is_destructive(&act);
