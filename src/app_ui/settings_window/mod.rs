@@ -1612,7 +1612,12 @@ impl SettingsSurface {
                 self.highlight = None;
             } else if let Some(rect) = setting.anchor(&ui.hit_regions) {
                 let half = (rect.h * 0.5).clamp(18., 25.);
-                let row = RectF::new(x + 4., rect.center_y() - half, width - 8., half * 2.);
+                let row = if setting.page == Some(Detail::Hotkeys) && rect.w > 120. {
+                    // The shortcuts stand in two columns.
+                    rect
+                } else {
+                    RectF::new(x + 4., rect.center_y() - half, width - 8., half * 2.)
+                };
                 r.fill_rounded_rect(row, 12., Theme::accent().with_alpha(alpha * 0.10));
                 r.stroke_rounded_rect_inset(row, 12., Theme::accent().with_alpha(alpha * 0.8), 1.4);
                 self.animating = true;
