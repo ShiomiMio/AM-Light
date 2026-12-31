@@ -2374,7 +2374,7 @@ impl AppUi {
     }
 
     /// An album or playlist of the catalog. An album also brings the artist's other albums, as on Apple
-    /// Music. Should Apple refuse that part, the page comes without it.
+    /// Music. Should that request fail in any way, the page comes without them.
     async fn fetch_am_catalog_item(
         path: String,
         is_album: bool,
@@ -2384,8 +2384,9 @@ impl AppUi {
         if is_album {
             let full = format!("{path}&views=more-by-artist");
             match am_api::fetch_am_api(full, utok.clone(), None, Some(sf.clone())).await {
-                Err(e) if e.contains("HTTP 400") => {}
-                res => return res,
+                Ok(json) if json.pointer("/data/0").is_some() => return Ok(json),
+                Ok(_) => crate::logger::warn("am_api", "album with more-by-artist came back empty"),
+                Err(e) => crate::logger::warn("am_api", &format!("album with more-by-artist: {e}")),
             }
         }
         am_api::fetch_am_api(path, utok, None, Some(sf)).await

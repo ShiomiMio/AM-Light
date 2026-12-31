@@ -3458,18 +3458,23 @@ mod win_app {
                 .unwrap_or_else(|| DefWindowProcW(hwnd, msg, wparam, lparam)),
 
             accessibility::WM_APP_ACCESSIBILITY => {
+                let mut asked = false;
                 WIN_CTX.with(|cell| {
                     if let Ok(mut borrow) = cell.try_borrow_mut() {
                         if let Some(ctx) = borrow.as_mut() {
                             let requests = accessibility::take_requests(hwnd.0 as isize);
-                            ctx.dirty |= accessibility::take_wants_frame(hwnd.0 as isize)
-                                || !requests.is_empty();
+                            asked = !requests.is_empty();
+                            ctx.dirty |= accessibility::take_wants_frame(hwnd.0 as isize) || asked;
                             for request in requests {
                                 ctx.ui.run_a11y_request(request);
                             }
                         }
                     }
                 });
+                if asked {
+                    // The keyboard may have gone to a text field.
+                    sync_ime(hwnd);
+                }
                 accessibility::flush(hwnd.0 as isize);
                 LRESULT(0)
             }

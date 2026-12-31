@@ -2656,7 +2656,6 @@ impl AppUi {
         if (unsorted && filter.is_empty()) || base.len() <= 1 {
             return base;
         }
-        // Each edit of the filter also moves `detail_data_rev`, which `t_sig` holds.
         let t_sig = track_slice_o1_sig(&det.tracks, self.detail_data_rev);
         let p_sig = pending_sync_o1_sig(&self.am_pending_sync);
         let be_u8 = backend_to_u8(self.settings.playback_backend);
@@ -2667,6 +2666,7 @@ impl AppUi {
                 && c_psig == p_sig
                 && c_be == be_u8
                 && c_mode == mode
+                && cache.filter == filter
             {
                 return std::sync::Arc::clone(&cache.tracks);
             }
@@ -2682,6 +2682,7 @@ impl AppUi {
         }
         let arc: std::sync::Arc<[AgentTrackInput]> = std::sync::Arc::from(sorted);
         cache.sig = Some((det.id.clone(), t_sig, p_sig, be_u8, mode));
+        cache.filter = filter.to_string();
         cache.tracks = std::sync::Arc::clone(&arc);
         arc
     }

@@ -310,7 +310,8 @@ mod provider {
     use std::sync::{Arc, Condvar, Mutex, OnceLock};
     use std::time::Duration;
     use windows::core::{
-        implement, s, w, Error, IUnknownImpl, Interface, Result, BOOL, BSTR, HRESULT, PCWSTR,
+        implement, s, w, ComObject, ComObjectInterface, Error, IUnknownImpl, Interface, Result, BOOL,
+        BSTR, HRESULT, PCWSTR,
     };
     use windows::Win32::Foundation::{E_FAIL, E_INVALIDARG, HWND, LPARAM, LRESULT, POINT, WPARAM};
     use windows::Win32::Graphics::Gdi::ClientToScreen;
@@ -323,7 +324,7 @@ mod provider {
     use windows::Win32::System::Threading::GetCurrentThreadId;
     use windows::Win32::System::Variant::{VARIANT, VT_I4};
     use windows::Win32::UI::Accessibility::*;
-    use windows::Win32::UI::WindowsAndMessaging::{IsIconic, PostMessageW};
+    use windows::Win32::UI::WindowsAndMessaging::{IsIconic, KillTimer, PostMessageW, SetTimer};
 
     /// `lParam` of `WM_GETOBJECT` that asks for a UI Automation provider.
     const ROOT_OBJECT: i32 = -25;
@@ -336,6 +337,8 @@ mod provider {
     /// How long a question may wait for the first tree.
     const FIRST_TREE: Duration = Duration::from_millis(300);
     const STRUCTURE_EVERY_MS: u64 = 400;
+    /// Timer of a window for elements that changed too soon after the last time.
+    const STRUCTURE_TIMER: usize = 0xA11;
     const VALUE_EVERY_MS: u64 = 300;
 
     type Provider = *mut c_void;
@@ -478,7 +481,7 @@ mod provider {
     }
 
     fn not_there<T>() -> Result<T> {
-        // Success with nothing in the out parameter.
+        // Success with nothing in the out parameter, see `clear_first`.
         Err(Error::empty())
     }
 
@@ -587,6 +590,60 @@ mod provider {
 
     const WINDOW_ID: u64 = 0;
 
+    /// `windows` leaves an out parameter as it was where there is nothing to hand over. COM wants it
+    /// empty, or a caller that did not clear it takes what was there before for an element and crashes.
+    macro_rules! clear_first {
+        ($object:ident, $face:ident, $table:ident, $($call:ident($($arg:ident: $kind:ty),*)),+) => {{
+            static TABLES: OnceLock<[$table; 2]> = OnceLock::new();
+            $(#[allow(non_snake_case)]
+            unsafe extern "system" fn $call(
+                this: Provider,
+                $($arg: $kind,)*
+                out: *mut Provider,
+            ) -> HRESULT {
+                let Some([made, _]) = TABLES.get() else {
+                    return E_FAIL;
+                };
+                if !out.is_null() {
+                    *out = std::ptr::null_mut();
+                }
+                (made.$call)(this, $($arg,)* out)
+            })+
+            let face: $face = $object.to_interface();
+            // An interface starts with the address of its table. Nobody else knows the object yet.
+            let slot = face.as_raw().cast::<*const $table>();
+            let [_, ours] = TABLES.get_or_init(|| {
+                let (made, mut ours) = (std::ptr::read(*slot), std::ptr::read(*slot));
+                $(ours.$call = $call;)+
+                [made, ours]
+            });
+            *slot = ours;
+        }};
+    }
+
+    fn object(element: Element) -> ComObject<Element> {
+        let object = ComObject::new(element);
+        unsafe {
+            clear_first!(object, IRawElementProviderSimple, IRawElementProviderSimple_Vtbl,
+                GetPatternProvider(id: UIA_PATTERN_ID), HostRawElementProvider());
+            clear_first!(object, IRawElementProviderFragment, IRawElementProviderFragment_Vtbl,
+                Navigate(way: NavigateDirection));
+            clear_first!(object, IRawElementProviderFragmentRoot, IRawElementProviderFragmentRoot_Vtbl,
+                ElementProviderFromPoint(x: f64, y: f64), GetFocus());
+            clear_first!(object, ISelectionItemProvider, ISelectionItemProvider_Vtbl,
+                SelectionContainer());
+        }
+        object
+    }
+
+    /// Hands an element over to COM.
+    fn com<I: Interface>(element: Element) -> I
+    where
+        Element_Impl: ComObjectInterface<I>,
+    {
+        object(element).to_interface()
+    }
+
     impl Element {
         fn read<T>(&self, get: impl FnOnce(&Tree, &Node) -> Result<T>) -> Result<T> {
             let tree = self.shared.tree()?;
@@ -679,7 +736,7 @@ mod provider {
                 _ => return Err(E_INVALIDARG.into()),
             };
             match self.read(|tree, _| Ok(tree.step(self.id, step).map(|n| n.id)))? {
-                Some(id) => Ok(self.sibling(id).into()),
+                Some(id) => Ok(com(self.sibling(id))),
                 None => not_there(),
             }
         }
@@ -718,7 +775,7 @@ mod provider {
         }
 
         fn FragmentRoot(&self) -> Result<IRawElementProviderFragmentRoot> {
-            Ok(self.sibling(WINDOW_ID).into())
+            Ok(com(self.sibling(WINDOW_ID)))
         }
     }
 
@@ -735,7 +792,7 @@ mod provider {
             match tree.nodes().is_empty() {
                 true => not_there(),
                 false => match tree.at_point(dip(x, origin.x), dip(y, origin.y)) {
-                    Some(node) => Ok(self.sibling(node.id).into()),
+                    Some(node) => Ok(com(self.sibling(node.id))),
                     None => not_there(),
                 },
             }
@@ -744,7 +801,7 @@ mod provider {
         fn GetFocus(&self) -> Result<IRawElementProviderFragment> {
             let tree = self.shared.tree()?;
             match tree.focused() {
-                Some(node) if node.id != WINDOW_ID => Ok(self.sibling(node.id).into()),
+                Some(node) if node.id != WINDOW_ID => Ok(com(self.sibling(node.id))),
                 _ => not_there(),
             }
         }
@@ -958,11 +1015,7 @@ mod provider {
     }
 
     fn element(shared: &Arc<Shared>, id: u64) -> IRawElementProviderSimple {
-        Element {
-            shared: shared.clone(),
-            id,
-        }
-        .into()
+        com(Element { shared: shared.clone(), id })
     }
 
     /// Answers `WM_GETOBJECT`. `None` leaves the message to Windows.
@@ -1040,8 +1093,25 @@ mod provider {
             };
             host.shared.first.notify_all();
             host.note_changes(&before, &tree);
+            if host.structure_due && hwnd != 0 {
+                // Another frame may be a long time in coming.
+                let window = HWND(hwnd as *mut c_void);
+                let ms = STRUCTURE_EVERY_MS as u32;
+                unsafe { SetTimer(Some(window), STRUCTURE_TIMER, ms, Some(on_structure_timer)) };
+            }
             if !host.events.is_empty() {
                 // `flush` has to wait until nothing of the window is borrowed.
+                host.shared.wake_window();
+            }
+        });
+    }
+
+    unsafe extern "system" fn on_structure_timer(hwnd: HWND, _: u32, id: usize, _: u32) {
+        let _ = KillTimer(Some(hwnd), id);
+        with_host(hwnd.0 as isize, |host| {
+            if std::mem::take(&mut host.structure_due) {
+                host.structure_at = now_ms();
+                host.events.push(Event::Structure);
                 host.shared.wake_window();
             }
         });
@@ -1225,7 +1295,7 @@ mod provider {
 
     #[cfg(test)]
     pub(super) fn element_for_test(shared: &Arc<Shared>, id: u64) -> IRawElementProviderFragmentRoot {
-        Element { shared: shared.clone(), id }.into()
+        com(Element { shared: shared.clone(), id })
     }
 
     #[cfg(test)]
@@ -1357,6 +1427,118 @@ mod tests {
 
             provider::close_for_test(&shared);
             assert!(home.BoundingRectangle().is_err(), "the window is gone");
+        }
+    }
+
+    /// The whole way: a client of Windows, the message of the window, calls on other threads and
+    /// the end of the window while the client still holds an element.
+    #[test]
+    fn a_client_reads_and_presses_a_real_window() {
+        use std::sync::{mpsc, Mutex};
+        use std::time::{Duration, Instant};
+        use windows::core::w;
+        use windows::Win32::Foundation::{E_NOTIMPL, HWND, LPARAM, LRESULT, WPARAM};
+        use windows::Win32::System::Com::{
+            CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED,
+        };
+        use windows::Win32::UI::Accessibility::*;
+        use windows::Win32::UI::WindowsAndMessaging::*;
+
+        static ASKED: Mutex<Vec<Request>> = Mutex::new(Vec::new());
+        unsafe extern "system" fn window(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+            let key = hwnd.0 as isize;
+            match msg {
+                WM_GETOBJECT => {
+                    if let Some(answer) = on_get_object(hwnd, wp, lp) {
+                        return answer;
+                    }
+                }
+                WM_APP_ACCESSIBILITY => {
+                    ASKED.lock().expect("asked").extend(take_requests(key));
+                    if take_wants_frame(key) {
+                        publish(key, sample());
+                    }
+                    flush(key);
+                    return LRESULT(0);
+                }
+                WM_DESTROY => {
+                    on_destroy(hwnd);
+                    PostQuitMessage(0);
+                    return LRESULT(0);
+                }
+                _ => {}
+            }
+            DefWindowProcW(hwnd, msg, wp, lp)
+        }
+
+        let (tell, told) = mpsc::channel();
+        let ui = std::thread::spawn(move || unsafe {
+            let class = WNDCLASSW {
+                lpfnWndProc: Some(window),
+                lpszClassName: w!("AMLightAccessibilityTest"),
+                ..Default::default()
+            };
+            RegisterClassW(&class);
+            let (style, name) = (WS_POPUP | WS_VISIBLE, w!("Test"));
+            let hwnd = CreateWindowExW(
+                WS_EX_NOACTIVATE, class.lpszClassName, name, style, 0, 0, 600, 450, None, None, None, None,
+            );
+            tell.send(hwnd.map(|h| h.0 as isize)).expect("told");
+            let mut msg = MSG::default();
+            while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                DispatchMessageW(&msg);
+            }
+        });
+        let hwnd = HWND(told.recv().expect("window").expect("window") as *mut _);
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            let client: IUIAutomation =
+                CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).expect("client");
+            let root = client.ElementFromHandle(hwnd).expect("window");
+            // By steps, as a search is not to be had in Wine.
+            let all = client.CreateTrueCondition().expect("condition");
+            let walker = client.CreateTreeWalker(&all).expect("walker");
+            let child = |of: &IUIAutomationElement, name: &str| {
+                let start = Instant::now();
+                while start.elapsed() < Duration::from_secs(5) {
+                    let mut at = walker.GetFirstChildElement(of);
+                    while let Ok(e) = at {
+                        if e.CurrentName().is_ok_and(|n| n == *name) {
+                            return e;
+                        }
+                        at = walker.GetNextSiblingElement(&e);
+                    }
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                panic!("no {name}");
+            };
+            let home = child(&child(&root, "Sidebar"), "Home");
+            let volume = child(&child(&root, "Player"), "Volume");
+            assert_eq!(home.CurrentControlType().expect("type"), UIA_ListItemControlTypeId);
+            let r = home.CurrentBoundingRectangle().expect("place");
+            let (w, h) = (r.right - r.left, r.bottom - r.top);
+            assert!(h > 0 && w >= h * 3, "100 by 30: {r:?}");
+            let above = walker.GetParentElement(&home).expect("parent");
+            assert_eq!(above.CurrentName().expect("name").to_string(), "Sidebar");
+            let item = home.GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(UIA_SelectionItemPatternId);
+            // Wine cannot press anything.
+            if item.as_ref().err().is_none_or(|e| e.code() != E_NOTIMPL) {
+                item.expect("item").Select().expect("press");
+                let volume: IUIAutomationRangeValuePattern =
+                    volume.GetCurrentPatternAs(UIA_RangeValuePatternId).expect("slider");
+                assert_eq!(volume.CurrentValue().expect("value"), 40.0);
+                volume.SetValue(60.0).expect("set");
+                let want = [Request::Press(11), Request::SetNumber(21, 60.0)];
+                let start = Instant::now();
+                while *ASKED.lock().expect("asked") != want && start.elapsed() < Duration::from_secs(5) {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                assert_eq!(*ASKED.lock().expect("asked"), want);
+            }
+
+            PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0)).expect("close");
+            ui.join().expect("the window closes");
+            assert!(home.CurrentName().map_or(true, |n| n.is_empty()), "the window is gone");
         }
     }
 }

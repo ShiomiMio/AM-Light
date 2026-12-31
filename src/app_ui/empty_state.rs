@@ -111,13 +111,22 @@ impl AppUi {
         // Measured from where the page starts, so the block does not drift while scrolling.
         let top = y + self.scroll_y;
         let win_h = r.logical_height();
-        let floor =
-            win_h - Theme::MINI_PLAYER_HEIGHT - Theme::MINI_PLAYER_BOTTOM_MARGIN - 12.0;
+        let bars = if r.logical_width() < Theme::COMPACT_WIDTH && !self.minimal_mode {
+            compact::DOCK_HEIGHT
+        } else {
+            Theme::MINI_PLAYER_HEIGHT + Theme::MINI_PLAYER_BOTTOM_MARGIN
+        };
+        let floor = win_h - bars - 12.0;
         let l = layout(x0, w, top, floor, title_h, body_h, &widths);
-        let scroll = self.scroll_y;
-        let shift = |rect: RectF| RectF::new(rect.x, rect.y - scroll, rect.w, rect.h);
+        // Where not everything fits above the player, the words are worth more than the picture.
+        let picture = l.bottom <= floor;
+        let gain = if picture { 0.0 } else { ICON_SIZE + 14.0 };
+        let up = self.scroll_y + gain;
+        let shift = |rect: RectF| RectF::new(rect.x, rect.y - up, rect.w, rect.h);
 
-        r.draw_icon(state.icon, shift(l.icon), Theme::text_muted());
+        if picture {
+            r.draw_icon(state.icon, shift(l.icon), Theme::text_muted());
+        }
         r.draw_text(
             state.title,
             shift(l.title),
@@ -146,7 +155,8 @@ impl AppUi {
         }
         // The page adds room for the player bar below what is returned here. `floor` already
         // keeps clear of it, so a block that fits must not make the page scroll.
-        let end = if l.bottom <= floor { l.bottom.min(win_h - 164.0) } else { l.bottom };
+        let bottom = l.bottom - gain;
+        let end = if bottom <= floor { bottom.min(win_h - 164.0) } else { bottom };
         end - self.scroll_y
     }
 
