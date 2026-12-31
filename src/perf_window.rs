@@ -14,10 +14,10 @@ use crate::i18n::AppLanguage;
 use crate::perf_monitor::PerfMonitorSnapshot;
 
 /// Logical DIP dimensions of the standalone performance monitor window.
-pub const PERF_WIN_W_DIP: f32 = 276.0;
-pub const PERF_WIN_H_DIP: f32 = 244.0;
+pub const PERF_WIN_W_DIP: f32 = 300.0;
+pub const PERF_WIN_H_DIP: f32 = 280.0;
 #[cfg(all(feature = "full-app", target_os = "windows"))]
-const HEADER_H: f32 = 26.0;
+const HEADER_H: f32 = 34.0;
 #[cfg(all(feature = "full-app", target_os = "windows"))]
 const PAD_X: f32 = 12.0;
 #[cfg(all(feature = "full-app", target_os = "windows"))]
@@ -30,15 +30,27 @@ const CHART_H_DUAL: f32 = 40.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PerfWindowCmd {
     Close = 1,
+    /// Dragged to another place; `LPARAM` holds it, see [`unpack_pos`].
+    Moved = 2,
 }
 
 impl PerfWindowCmd {
     pub const fn from_wparam(w: usize) -> Option<Self> {
         match w {
             1 => Some(Self::Close),
+            2 => Some(Self::Moved),
             _ => None,
         }
     }
+}
+
+/// Screen position in one number, for a message or an atomic.
+pub const fn pack_pos((x, y): (i32, i32)) -> i64 {
+    ((y as i64) << 32) | (x as u32 as i64)
+}
+
+pub const fn unpack_pos(v: i64) -> (i32, i32) {
+    (v as i32, (v >> 32) as i32)
 }
 
 /// Interactive button in the standalone window header.
@@ -50,10 +62,10 @@ pub enum HeaderButton {
 
 /// Returns `(pin_rect, close_rect)` in logical DIPs relative to the window client origin.
 pub const fn header_button_rects() -> ((f32, f32, f32, f32), (f32, f32, f32, f32)) {
-    let btn = 20.0f32;
-    let y = 5.0f32;
-    let close_x = PERF_WIN_W_DIP - 8.0 - btn;
-    let pin_x = close_x - 4.0 - btn;
+    let btn = 28.0f32;
+    let y = 4.0f32;
+    let close_x = PERF_WIN_W_DIP - 5.0 - btn;
+    let pin_x = close_x - btn;
     ((pin_x, y, btn, btn), (close_x, y, btn, btn))
 }
 
@@ -110,7 +122,7 @@ mod win_impl {
     use std::cell::RefCell;
     #[cfg(test)]
     use std::path::Path;
-    use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU8, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicI64, AtomicIsize, AtomicU8, Ordering};
     use std::sync::Arc;
     use std::thread::{self, JoinHandle};
     use windows::core::{w, HSTRING};
@@ -130,15 +142,16 @@ mod win_impl {
     use windows::Win32::Graphics::DirectWrite::{
         DWriteCreateFactory, IDWriteFactory, IDWriteTextFormat, DWRITE_FACTORY_TYPE_SHARED,
         DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT,
+        DWRITE_LINE_SPACING_METHOD_UNIFORM,
         DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING,
         DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_WORD_WRAPPING_NO_WRAP,
     };
     use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
     use windows::Win32::Graphics::Gdi::{
-        CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetDC, GetDeviceCaps,
-        GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow, ReleaseDC, SelectObject,
+        CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetDC, GetMonitorInfoW,
+        MonitorFromPoint, MonitorFromWindow, ReleaseDC, SelectObject,
         AC_SRC_ALPHA, AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION,
-        DIB_RGB_COLORS, HBITMAP, HDC, HGDIOBJ, LOGPIXELSX, MONITORINFO,
+        DIB_RGB_COLORS, HBITMAP, HDC, HGDIOBJ, HMONITOR, MONITORINFO,
         MONITOR_DEFAULTTONEAREST,
     };
     use windows::Win32::Graphics::Imaging::{
@@ -159,14 +172,14 @@ mod win_impl {
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetCursorPos,
-        GetSystemMetrics, GetWindowRect, LoadCursorW, MsgWaitForMultipleObjectsEx, PeekMessageW,
+        GetSystemMetrics, LoadCursorW, MsgWaitForMultipleObjectsEx, PeekMessageW,
         PostMessageW, PostQuitMessage, RegisterClassExW, SetCursor, SetWindowPos, ShowWindow,
         TranslateMessage, UpdateLayeredWindow, HWND_NOTOPMOST, HWND_TOPMOST, IDC_ARROW, IDC_HAND,
         IDC_SIZEALL, MA_NOACTIVATE, MSG, MWMO_INPUTAVAILABLE, PM_REMOVE, QS_ALLINPUT,
         SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
         SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_HIDE, SW_SHOWNOACTIVATE, ULW_ALPHA, WM_APP,
-        WM_CAPTURECHANGED, WM_DESTROY, WM_DPICHANGED, WM_LBUTTONDOWN, WM_LBUTTONUP,
-        WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_QUIT, WM_SETCURSOR, WNDCLASSEXW, WS_EX_LAYERED,
+        WM_CAPTURECHANGED, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_LBUTTONDOWN, WM_LBUTTONUP,
+        WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_QUIT, WM_SETCURSOR, WM_SETTINGCHANGE, WNDCLASSEXW, WS_EX_LAYERED,
         WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
     };
     use windows_numerics::Vector2;
@@ -219,12 +232,28 @@ mod win_impl {
         }
     }
 
+    /// Green while frames keep up with the screen, amber when it gets close, red for a late one.
+    fn frame_color(s: &perf_monitor::PerfSample) -> D2D1_COLOR_F {
+        let budget = if s.frame_budget_ms > 0.1 { s.frame_budget_ms } else { 16.67 };
+        if s.frame_ms_peak > budget * 1.25 {
+            col_f(248, 113, 113, 1.0)
+        } else if s.frame_ms_peak > budget * 0.90 {
+            col_f(251, 191, 36, 1.0)
+        } else {
+            col_f(52, 211, 153, 1.0)
+        }
+    }
+
     struct SharedState {
         visible: AtomicBool,
         main_hwnd: AtomicIsize,
         win_hwnd: AtomicIsize,
         lang: AtomicU8,
+        /// Where the window was last time, packed; `NO_POS` when it never moved.
+        saved_pos: AtomicI64,
     }
+
+    const NO_POS: i64 = i64::MIN;
 
     impl SharedState {
         fn new() -> Self {
@@ -233,6 +262,7 @@ mod win_impl {
                 main_hwnd: AtomicIsize::new(0),
                 win_hwnd: AtomicIsize::new(0),
                 lang: AtomicU8::new(0),
+                saved_pos: AtomicI64::new(NO_POS),
             }
         }
     }
@@ -246,7 +276,14 @@ mod win_impl {
     }
 
     impl PerfWindowBridge {
-        pub fn set_visible(&mut self, main_hwnd: usize, visible: bool, lang: AppLanguage) {
+        /// `pos` is the place saved in the settings; it counts only when the window is first made.
+        pub fn set_visible(
+            &mut self,
+            main_hwnd: usize,
+            visible: bool,
+            lang: AppLanguage,
+            pos: Option<(i32, i32)>,
+        ) {
             if main_hwnd == 0 {
                 return;
             }
@@ -258,6 +295,7 @@ mod win_impl {
                 shared.main_hwnd.store(main_hwnd as isize, Ordering::Release);
                 shared.visible.store(visible, Ordering::Release);
                 shared.lang.store(lang_to_u8(lang), Ordering::Release);
+                shared.saved_pos.store(pos.map_or(NO_POS, pack_pos), Ordering::Release);
                 let worker_shared = Arc::clone(&shared);
                 match thread::Builder::new()
                     .name("am-perf-window".to_string())
@@ -394,13 +432,10 @@ mod win_impl {
         d2d: ID2D1Factory,
         wic: IWICImagingFactory,
         dwrite: IDWriteFactory,
-        fmt_hdr: IDWriteTextFormat,
-        fmt_hdr_stats: IDWriteTextFormat,
-        fmt_lbl: IDWriteTextFormat,
-        fmt_lbl_right: IDWriteTextFormat,
-        fmt_sub: IDWriteTextFormat,
-        fmt_sub_right: IDWriteTextFormat,
-        fmt_scale: IDWriteTextFormat,
+        fmt_title: IDWriteTextFormat,
+        fmt_strong: IDWriteTextFormat,
+        fmt_left: IDWriteTextFormat,
+        fmt_right: IDWriteTextFormat,
         wic_bmp: Option<IWICBitmap>,
         rt: Option<ID2D1RenderTarget>,
         brush: Option<ID2D1SolidColorBrush>,
@@ -441,30 +476,26 @@ mod win_impl {
                     let _ = f.SetTextAlignment(align);
                     let _ = f.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
                     let _ = f.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+                    // One baseline for every row, whatever font its characters come from.
+                    let _ = f.SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, 16.0, 12.0);
                     Ok(f)
                 };
 
-                let mono = w!("Cascadia Mono");
-                let ui = w!("Microsoft YaHei UI");
-                let fmt_hdr = make_fmt(&mono, 10.5, 700, DWRITE_TEXT_ALIGNMENT_LEADING)?;
-                let fmt_hdr_stats = make_fmt(&mono, 9.5, 600, DWRITE_TEXT_ALIGNMENT_TRAILING)?;
-                let fmt_lbl = make_fmt(&ui, 9.2, 600, DWRITE_TEXT_ALIGNMENT_LEADING)?;
-                let fmt_lbl_right = make_fmt(&mono, 8.9, 500, DWRITE_TEXT_ALIGNMENT_TRAILING)?;
-                let fmt_sub = make_fmt(&mono, 8.6, 400, DWRITE_TEXT_ALIGNMENT_LEADING)?;
-                let fmt_sub_right = make_fmt(&mono, 8.6, 400, DWRITE_TEXT_ALIGNMENT_TRAILING)?;
-                let fmt_scale = make_fmt(&mono, 8.0, 500, DWRITE_TEXT_ALIGNMENT_TRAILING)?;
+                // Its digits all have one width, so the numbers do not jitter.
+                let ui = w!("Segoe UI");
+                let fmt_title = make_fmt(&ui, 12.5, 600, DWRITE_TEXT_ALIGNMENT_LEADING)?;
+                let fmt_strong = make_fmt(&ui, 12.0, 600, DWRITE_TEXT_ALIGNMENT_LEADING)?;
+                let fmt_left = make_fmt(&ui, 11.0, 400, DWRITE_TEXT_ALIGNMENT_LEADING)?;
+                let fmt_right = make_fmt(&ui, 11.0, 400, DWRITE_TEXT_ALIGNMENT_TRAILING)?;
 
                 Ok(Self {
                     d2d,
                     wic,
                     dwrite,
-                    fmt_hdr,
-                    fmt_hdr_stats,
-                    fmt_lbl,
-                    fmt_lbl_right,
-                    fmt_sub,
-                    fmt_sub_right,
-                    fmt_scale,
+                    fmt_title,
+                    fmt_strong,
+                    fmt_left,
+                    fmt_right,
                     wic_bmp: None,
                     rt: None,
                     brush: None,
@@ -647,7 +678,7 @@ mod win_impl {
             plot: D2D_RECT_F,
             snap: &PerfMonitorSnapshot,
             y_max: f32,
-            color: D2D1_COLOR_F,
+            color_of: impl Fn(&perf_monitor::PerfSample) -> D2D1_COLOR_F,
             stroke: f32,
             value_of: F,
         ) where
@@ -665,6 +696,7 @@ mod win_impl {
             let y_bot = plot.bottom - 1.5;
             let usable_h = (h - 3.0).max(1.0);
 
+            let mut prev = &snap.samples[snap.head % HISTORY_LEN];
             let mut prev_x = 0.0f32;
             let mut prev_y = 0.0f32;
             for i in 0..n {
@@ -678,8 +710,11 @@ mod win_impl {
                 let px = plot.left + 1.0 + (start_offset + i as f32) * step_x;
                 let py = y_bot - t * usable_h;
                 if i > 0 {
-                    Self::draw_line(rt, brush, prev_x, prev_y, px, py, color, stroke);
+                    // Both sides of a peak belong to its sample.
+                    let col = color_of(if py < prev_y { s } else { prev });
+                    Self::draw_line(rt, brush, prev_x, prev_y, px, py, col, stroke);
                 }
+                prev = s;
                 prev_x = px;
                 prev_y = py;
             }
@@ -738,6 +773,7 @@ mod win_impl {
             snap: &PerfMonitorSnapshot,
             pinned: bool,
             hover: Option<HeaderButton>,
+            pressed: bool,
             lang: ResolvedLang,
             dpi_scale: f32,
         ) -> Result<(), String> {
@@ -758,13 +794,7 @@ mod win_impl {
             } else {
                 16.67
             };
-            let frame_col = if cur.frame_ms_peak > budget * 1.25 {
-                col_f(248, 113, 113, 1.0)
-            } else if cur.frame_ms_peak > budget * 0.90 {
-                col_f(251, 191, 36, 1.0)
-            } else {
-                col_f(52, 211, 153, 1.0)
-            };
+            let frame_col = frame_color(&cur);
             let col_cpu = col_f(56, 189, 248, 1.0);
             let col_gpu = col_f(251, 146, 60, 1.0);
             let col_disk = col_f(52, 211, 153, 1.0);
@@ -775,6 +805,23 @@ mod win_impl {
             let bg_plot = col_f(255, 255, 255, 0.04);
 
             let (pin_r, close_r) = header_button_rects();
+            let t = |text: &'static str| i18n::ui_label_for(text, lang);
+            let line = |fmt: &IDWriteTextFormat, text: &str, x0: f32, x1: f32, y: f32, col| {
+                let rect = D2D_RECT_F { left: x0, top: y, right: x1, bottom: y + 16.0 };
+                Self::draw_text(rt, brush, fmt, text, rect, col);
+            };
+            let (left, right) = (PAD_X, PAD_X + chart_w);
+            // The largest value of a chart, in its corner, on a plate that keeps the curves off it.
+            let scale_mark = |plot: D2D_RECT_F, text: &str| {
+                let plate = D2D_RECT_F {
+                    left: plot.right - 9.0 - text.len() as f32 * 6.2,
+                    top: plot.top + 2.0,
+                    right: plot.right - 2.0,
+                    bottom: plot.top + 16.0,
+                };
+                Self::fill_rr(rt, brush, plate, 3.0, col_f(24, 26, 32, 0.80));
+                line(&self.fmt_right, text, plot.left, plot.right - 5.0, plot.top + 1.0, txt_mid);
+            };
 
             unsafe {
                 rt.BeginDraw();
@@ -813,26 +860,21 @@ mod win_impl {
                     &D2D1_ELLIPSE {
                         point: Vector2 {
                             X: PAD_X + 3.0,
-                            Y: 15.0,
+                            Y: 18.0,
                         },
                         radiusX: 3.0,
                         radiusY: 3.0,
                     },
                     brush,
                 );
-                Self::draw_text(
-                    rt,
-                    brush,
-                    &self.fmt_hdr,
-                    "AM-Light",
-                    D2D_RECT_F {
-                        left: PAD_X + 11.0,
-                        top: 6.0,
-                        right: PAD_X + 110.0,
-                        bottom: 24.0,
-                    },
-                    txt_hi,
-                );
+                // The bar names the button under the pointer, in place of a tooltip.
+                let title = match hover {
+                    Some(HeaderButton::Pin) if pinned => t("取消置顶"),
+                    Some(HeaderButton::Pin) => t("窗口置顶"),
+                    Some(HeaderButton::Close) => t("关闭性能监视"),
+                    None => "AM Light".into(),
+                };
+                line(&self.fmt_title, &title, left + 12.0, pin_r.0 - 4.0, 10.0, txt_hi);
 
                 // Pin button
                 if hover == Some(HeaderButton::Pin) {
@@ -846,7 +888,7 @@ mod win_impl {
                             bottom: pin_r.1 + pin_r.3,
                         },
                         6.0,
-                        col_f(255, 255, 255, 0.12),
+                        col_f(255, 255, 255, if pressed { 0.22 } else { 0.12 }),
                     );
                 } else if pinned {
                     Self::fill_rr(
@@ -889,7 +931,7 @@ mod win_impl {
                             bottom: close_r.1 + close_r.3,
                         },
                         6.0,
-                        col_f(248, 113, 113, 0.28),
+                        col_f(248, 113, 113, if pressed { 0.50 } else { 0.28 }),
                     );
                 }
                 Self::draw_close_icon(
@@ -916,27 +958,19 @@ mod win_impl {
                     1.0,
                 );
 
-                let mut cy = HEADER_H + 6.0;
+                let mut cy = HEADER_H + 7.0;
 
                 // 1. Frame Time Peak Sparkline
-                let hdr_stats = format!(
-                    "{:.0} FPS  {:.1}ms (Pk {:.1})",
-                    cur.fps, cur.frame_ms_avg, cur.frame_ms_peak
+                line(&self.fmt_strong, &format!("{:.0} FPS", cur.fps), left, left + 90.0, cy, frame_col);
+                let times = format!(
+                    "{} {:.1} ms · {} {:.1} ms",
+                    t("平均"),
+                    cur.frame_ms_avg,
+                    t("最长"),
+                    cur.frame_ms_peak
                 );
-                Self::draw_text(
-                    rt,
-                    brush,
-                    &self.fmt_hdr_stats,
-                    &hdr_stats,
-                    D2D_RECT_F {
-                        left: PAD_X,
-                        top: cy,
-                        right: PAD_X + chart_w,
-                        bottom: cy + 14.0,
-                    },
-                    frame_col,
-                );
-                cy += 16.0;
+                line(&self.fmt_right, &times, left + 80.0, right, cy, txt_mid);
+                cy += 19.0;
 
                 let f_plot = D2D_RECT_F {
                     left: PAD_X,
@@ -956,105 +990,30 @@ mod win_impl {
                     by,
                     col_f(255, 255, 255, 0.25),
                 );
-                Self::draw_trace(rt, brush, f_plot, snap, f_max, frame_col, 1.35, |s| {
+                Self::draw_trace(rt, brush, f_plot, snap, f_max, frame_color, 1.35, |s| {
                     s.frame_ms_peak
                 });
-                Self::draw_text(
-                    rt,
-                    brush,
-                    &self.fmt_scale,
-                    &format!("{f_max:.0}ms"),
-                    D2D_RECT_F {
-                        left: f_plot.right - 50.0,
-                        top: f_plot.top + 1.0,
-                        right: f_plot.right - 3.0,
-                        bottom: f_plot.top + 12.0,
-                    },
-                    col_f(220, 226, 236, 0.58),
-                );
-                cy += CHART_H_FRAME + 7.0;
+                scale_mark(f_plot, &format!("{f_max:.0} ms"));
+                cy += CHART_H_FRAME + 9.0;
 
                 // 2. CPU / GPU / RAM / VRAM + Dual Trace
-                Self::draw_text(
-                    rt,
-                    brush,
-                    &self.fmt_lbl,
-                    &format!("CPU {:4.1}%", cur.cpu_pct),
-                    D2D_RECT_F {
-                        left: PAD_X,
-                        top: cy,
-                        right: PAD_X + 86.0,
-                        bottom: cy + 13.0,
-                    },
-                    col_cpu,
-                );
-                Self::draw_text(
-                    rt,
-                    brush,
-                    &self.fmt_lbl,
-                    &format!(
-                        "GPU {:4.1}%{}",
-                        cur.gpu_pct,
-                        if cur.gpu_from_pdh { "" } else { "~" }
-                    ),
-                    D2D_RECT_F {
-                        left: PAD_X + 80.0,
-                        top: cy,
-                        right: PAD_X + 170.0,
-                        bottom: cy + 13.0,
-                    },
-                    col_gpu,
-                );
-                Self::draw_text(
-                    rt,
-                    brush,
-                    &self.fmt_lbl_right,
-                    &format!("RAM {}", format_mem_mb(cur.ram_mb)),
-                    D2D_RECT_F {
-                        left: PAD_X + 158.0,
-                        top: cy,
-                        right: PAD_X + chart_w,
-                        bottom: cy + 13.0,
-                    },
-                    txt_mid,
-                );
-                cy += 13.0;
-                let vram_text = if snap.vram_budget_mb > 1.0 {
-                    format!(
-                        "VRAM {} / {}",
-                        format_mem_mb(cur.vram_mb),
-                        format_mem_mb(snap.vram_budget_mb)
-                    )
-                } else {
-                    format!("VRAM {}", format_mem_mb(cur.vram_mb))
-                };
-                Self::draw_text(
-                    rt,
-                    brush,
-                    &self.fmt_sub,
-                    &format!("Priv {}", format_mem_mb(cur.ram_private_mb)),
-                    D2D_RECT_F {
-                        left: PAD_X,
-                        top: cy,
-                        right: PAD_X + 112.0,
-                        bottom: cy + 12.0,
-                    },
-                    txt_mid,
-                );
-                Self::draw_text(
-                    rt,
-                    brush,
-                    &self.fmt_sub_right,
-                    &vram_text,
-                    D2D_RECT_F {
-                        left: PAD_X + 104.0,
-                        top: cy,
-                        right: PAD_X + chart_w,
-                        bottom: cy + 12.0,
-                    },
-                    txt_mid,
-                );
-                cy += 14.0;
+                let cpu = format!("CPU {:.1}%", cur.cpu_pct);
+                line(&self.fmt_strong, &cpu, left, left + 84.0, cy, col_cpu);
+                // "≈": an estimate, Windows gives no reading.
+                let about = if cur.gpu_from_pdh { "" } else { "≈" };
+                let gpu = format!("GPU {about}{:.1}%", cur.gpu_pct);
+                line(&self.fmt_strong, &gpu, left + 84.0, left + 180.0, cy, col_gpu);
+                let ram = format!("{} {}", t("内存"), format_mem_mb(cur.ram_mb));
+                line(&self.fmt_right, &ram, left + 170.0, right, cy, txt_mid);
+                cy += 16.0;
+                let private = format!("{} {}", t("私有内存"), format_mem_mb(cur.ram_private_mb));
+                line(&self.fmt_left, &private, left, left + 140.0, cy, txt_mid);
+                let mut vram = format!("{} {}", t("显存"), format_mem_mb(cur.vram_mb));
+                if snap.vram_budget_mb > 1.0 {
+                    vram = format!("{vram} / {}", format_mem_mb(snap.vram_budget_mb));
+                }
+                line(&self.fmt_right, &vram, left + 110.0, right, cy, txt_mid);
+                cy += 19.0;
 
                 let cg_plot = D2D_RECT_F {
                     left: PAD_X,
@@ -1064,68 +1023,34 @@ mod win_impl {
                 };
                 let cg_max = (snap.peak_cpu_gpu_pct * 1.25).clamp(25.0, 100.0);
                 Self::draw_plot_box(rt, brush, cg_plot, bg_plot, grid_col);
-                Self::draw_trace(rt, brush, cg_plot, snap, cg_max, col_gpu, 1.25, |s| {
+                Self::draw_trace(rt, brush, cg_plot, snap, cg_max, |_| col_gpu, 1.25, |s| {
                     s.gpu_pct
                 });
-                Self::draw_trace(rt, brush, cg_plot, snap, cg_max, col_cpu, 1.35, |s| {
+                Self::draw_trace(rt, brush, cg_plot, snap, cg_max, |_| col_cpu, 1.35, |s| {
                     s.cpu_pct
                 });
-                Self::draw_text(
-                    rt,
-                    brush,
-                    &self.fmt_scale,
-                    &format!("{cg_max:.0}%"),
-                    D2D_RECT_F {
-                        left: cg_plot.right - 44.0,
-                        top: cg_plot.top + 1.0,
-                        right: cg_plot.right - 3.0,
-                        bottom: cg_plot.top + 12.0,
-                    },
-                    col_f(220, 226, 236, 0.58),
-                );
-                cy += CHART_H_DUAL + 7.0;
+                scale_mark(cg_plot, &format!("{cg_max:.0}%"));
+                cy += CHART_H_DUAL + 9.0;
 
                 // 3. Disk & Network (AM-Light Only) + Dual Trace
-                let disk_lbl = format!(
-                    "{} R {}  W {}",
-                    i18n::translate_ui_text_for("磁盘", lang),
+                let disk = format!(
+                    "{} {} · {} {}",
+                    t("读取"),
                     format_rate_bps(cur.disk_read_bps),
+                    t("写入"),
                     format_rate_bps(cur.disk_write_bps)
                 );
-                Self::draw_text(
-                    rt,
-                    brush,
-                    &self.fmt_lbl,
-                    &disk_lbl,
-                    D2D_RECT_F {
-                        left: PAD_X,
-                        top: cy,
-                        right: PAD_X + chart_w,
-                        bottom: cy + 13.0,
-                    },
-                    col_disk,
-                );
-                cy += 13.5;
-                let net_lbl = format!(
-                    "{} ↓ {}  ↑ {}",
-                    i18n::translate_ui_text_for("网络", lang),
+                line(&self.fmt_strong, &t("磁盘"), left, left + 70.0, cy, col_disk);
+                line(&self.fmt_right, &disk, left + 60.0, right, cy, txt_mid);
+                cy += 16.0;
+                let net = format!(
+                    "↓ {} · ↑ {}",
                     format_rate_bps(cur.net_rx_bps),
                     format_rate_bps(cur.net_tx_bps)
                 );
-                Self::draw_text(
-                    rt,
-                    brush,
-                    &self.fmt_lbl,
-                    &net_lbl,
-                    D2D_RECT_F {
-                        left: PAD_X,
-                        top: cy,
-                        right: PAD_X + chart_w,
-                        bottom: cy + 13.0,
-                    },
-                    col_net,
-                );
-                cy += 15.0;
+                line(&self.fmt_strong, &t("网络"), left, left + 70.0, cy, col_net);
+                line(&self.fmt_right, &net, left + 60.0, right, cy, txt_mid);
+                cy += 19.0;
 
                 let io_plot = D2D_RECT_F {
                     left: PAD_X,
@@ -1135,25 +1060,13 @@ mod win_impl {
                 };
                 let io_max = (snap.peak_io_bps * 1.15).max(64.0 * 1024.0);
                 Self::draw_plot_box(rt, brush, io_plot, bg_plot, grid_col);
-                Self::draw_trace(rt, brush, io_plot, snap, io_max, col_disk, 1.25, |s| {
+                Self::draw_trace(rt, brush, io_plot, snap, io_max, |_| col_disk, 1.25, |s| {
                     s.disk_read_bps + s.disk_write_bps
                 });
-                Self::draw_trace(rt, brush, io_plot, snap, io_max, col_net, 1.35, |s| {
+                Self::draw_trace(rt, brush, io_plot, snap, io_max, |_| col_net, 1.35, |s| {
                     s.net_rx_bps + s.net_tx_bps
                 });
-                Self::draw_text(
-                    rt,
-                    brush,
-                    &self.fmt_scale,
-                    &format_rate_bps(io_max),
-                    D2D_RECT_F {
-                        left: io_plot.right - 74.0,
-                        top: io_plot.top + 1.0,
-                        right: io_plot.right - 3.0,
-                        bottom: io_plot.top + 12.0,
-                    },
-                    col_f(220, 226, 236, 0.58),
-                );
+                scale_mark(io_plot, &format_rate_bps(io_max));
 
                 rt.EndDraw(None, None)
                     .map_err(|e| format!("perf_window EndDraw: {e}"))?;
@@ -1204,6 +1117,8 @@ mod win_impl {
         surface: WicD2dSurface,
         pinned: bool,
         hover: Option<HeaderButton>,
+        /// Button the mouse went down on; it acts when released there.
+        pressed: Option<HeaderButton>,
         leave_tracked: bool,
         dragging: bool,
         drag_offset: (i32, i32),
@@ -1212,7 +1127,6 @@ mod win_impl {
         last_seq: u64,
         last_lang: u8,
         last_pinned: bool,
-        last_hover: Option<HeaderButton>,
         last_dpi_bits: u32,
         dirty: bool,
         cursor_arrow: windows::Win32::UI::WindowsAndMessaging::HCURSOR,
@@ -1224,32 +1138,24 @@ mod win_impl {
         static TL_WIN: RefCell<Option<WinState>> = const { RefCell::new(None) };
     }
 
-    unsafe fn monitor_dpi_scale(pt: POINT) -> f32 {
-        let hmon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
+    unsafe fn window_dpi_scale(hwnd: HWND) -> f32 {
+        (crate::win_compat::get_dpi_for_window(hwnd) as f32 / 96.0).clamp(1.0, 3.0)
+    }
+
+    fn size_px(dpi_scale: f32) -> (i32, i32) {
+        let px = |dip: f32| (dip * dpi_scale).round() as i32;
+        (px(PERF_WIN_W_DIP), px(PERF_WIN_H_DIP))
+    }
+
+    unsafe fn work_area(monitor: HMONITOR) -> (i32, i32, i32, i32) {
         let mut mi = MONITORINFO {
             cbSize: std::mem::size_of::<MONITORINFO>() as u32,
             ..Default::default()
         };
-        let _ = GetMonitorInfoW(hmon, &mut mi);
-        let dc = GetDC(None);
-        let sys_dpi = GetDeviceCaps(Some(dc), LOGPIXELSX).max(96);
-        ReleaseDC(None, dc);
-        // Prefer GetDpiForMonitor on Win8.1+ via shcore? Wait: keep fallback simple via HWND dpi.
-        let _ = mi;
-        (sys_dpi as f32 / 96.0).clamp(1.0, 3.0)
-    }
-
-    unsafe fn window_dpi_scale(hwnd: HWND) -> f32 {
-        let dpi = crate::win_compat::get_dpi_for_window(hwnd);
-        if dpi > 0 {
-            (dpi as f32 / 96.0).clamp(1.0, 3.0)
+        if GetMonitorInfoW(monitor, &mut mi).as_bool() {
+            (mi.rcWork.left, mi.rcWork.top, mi.rcWork.right, mi.rcWork.bottom)
         } else {
-            let mut rc = RECT::default();
-            let _ = GetWindowRect(hwnd, &mut rc);
-            monitor_dpi_scale(POINT {
-                x: rc.left,
-                y: rc.top,
-            })
+            virtual_screen_bounds()
         }
     }
 
@@ -1261,32 +1167,30 @@ mod win_impl {
         (vx, vy, vx + vw, vy + vh)
     }
 
-    unsafe fn ensure_initial_pos(st: &mut WinState) -> (i32, i32) {
-        let w_px = (PERF_WIN_W_DIP * st.dpi_scale).round() as i32;
-        let h_px = (PERF_WIN_H_DIP * st.dpi_scale).round() as i32;
+    /// Current place; the first time, the upper right of the screen with the main window.
+    unsafe fn window_pos(st: &mut WinState) -> (i32, i32) {
         if let Some(p) = st.pos {
-            let clamped = clamp_window_pos(p.0, p.1, w_px, h_px, virtual_screen_bounds());
-            st.pos = Some(clamped);
-            return clamped;
+            return p;
         }
+        let (w_px, h_px) = size_px(st.dpi_scale);
         let main = st.shared.main_hwnd.load(Ordering::Acquire);
-        let hmon = if main != 0 {
-            MonitorFromWindow(HWND(main as *mut _), MONITOR_DEFAULTTONEAREST)
-        } else {
-            MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTONEAREST)
-        };
-        let mut mi = MONITORINFO {
-            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
-            ..Default::default()
-        };
-        let work = if GetMonitorInfoW(hmon, &mut mi).as_bool() {
-            (mi.rcWork.left, mi.rcWork.top, mi.rcWork.right, mi.rcWork.bottom)
-        } else {
-            virtual_screen_bounds()
-        };
-        let p = default_window_pos(work, w_px, h_px, st.dpi_scale);
+        let monitor = MonitorFromWindow(HWND(main as *mut _), MONITOR_DEFAULTTONEAREST);
+        let p = default_window_pos(work_area(monitor), w_px, h_px, st.dpi_scale);
         st.pos = Some(p);
         p
+    }
+
+    /// Puts the whole window on the nearest screen: that screen may have been unplugged or resized,
+    /// and between two screens of different height there are places nobody sees.
+    unsafe fn keep_on_screen(st: &mut WinState) {
+        if st.dragging {
+            return;
+        }
+        let (x, y) = window_pos(st);
+        let (w_px, h_px) = size_px(st.dpi_scale);
+        let center = POINT { x: x + w_px / 2, y: y + h_px / 2 };
+        let monitor = MonitorFromPoint(center, MONITOR_DEFAULTTONEAREST);
+        st.pos = Some(clamp_window_pos(x, y, w_px, h_px, work_area(monitor)));
     }
 
     unsafe fn apply_topmost(hwnd: HWND, pinned: bool) {
@@ -1310,7 +1214,6 @@ mod win_impl {
             || snap.seq != st.last_seq
             || lang_u8 != st.last_lang
             || st.pinned != st.last_pinned
-            || st.hover != st.last_hover
             || dpi_bits != st.last_dpi_bits;
         if !changed {
             return;
@@ -1318,15 +1221,14 @@ mod win_impl {
         let lang = resolved_from_app_lang(u8_to_lang(lang_u8));
         if st
             .surface
-            .render(&snap, st.pinned, st.hover, lang, st.dpi_scale)
+            .render(&snap, st.pinned, st.hover, st.pressed.is_some(), lang, st.dpi_scale)
             .is_ok()
         {
-            let pos = ensure_initial_pos(st);
+            let pos = window_pos(st);
             st.surface.present_layered(st.hwnd, pos);
             st.last_seq = snap.seq;
             st.last_lang = lang_u8;
             st.last_pinned = st.pinned;
-            st.last_hover = st.hover;
             st.last_dpi_bits = dpi_bits;
             st.dirty = false;
         }
@@ -1372,8 +1274,7 @@ mod win_impl {
                             if st.dragging {
                                 let mut pt = POINT::default();
                                 if GetCursorPos(&mut pt).is_ok() {
-                                    let w_px = (PERF_WIN_W_DIP * st.dpi_scale).round() as i32;
-                                    let h_px = (PERF_WIN_H_DIP * st.dpi_scale).round() as i32;
+                                    let (w_px, h_px) = size_px(st.dpi_scale);
                                     let next = clamp_window_pos(
                                         pt.x - st.drag_offset.0,
                                         pt.y - st.drag_offset.1,
@@ -1385,7 +1286,8 @@ mod win_impl {
                                     st.surface.present_layered(hwnd, next);
                                 }
                             } else {
-                                let hit = hit_test_header_button(px / st.dpi_scale, py / st.dpi_scale);
+                                let hit = hit_test_header_button(px / st.dpi_scale, py / st.dpi_scale)
+                                    .filter(|&b| st.pressed.is_none_or(|p| p == b));
                                 if hit != st.hover {
                                     st.hover = hit;
                                     st.dirty = true;
@@ -1423,68 +1325,99 @@ mod win_impl {
             WM_LBUTTONDOWN => {
                 let px = (lp.0 as i16) as f32;
                 let py = ((lp.0 >> 16) as i16) as f32;
-                let mut post_close: Option<isize> = None;
-                let mut toggle_topmost: Option<bool> = None;
-                let mut start_drag = false;
                 TL_WIN.with(|cell| {
                     if let Ok(mut b) = cell.try_borrow_mut() {
                         if let Some(st) = b.as_mut() {
-                            match hit_test_header_button(px / st.dpi_scale, py / st.dpi_scale) {
-                                Some(HeaderButton::Close) => {
-                                    st.shared.visible.store(false, Ordering::Release);
-                                    let _ = ShowWindow(hwnd, SW_HIDE);
-                                    let main = st.shared.main_hwnd.load(Ordering::Acquire);
-                                    if main != 0 {
-                                        post_close = Some(main);
-                                    }
-                                }
-                                Some(HeaderButton::Pin) => {
-                                    st.pinned = !st.pinned;
-                                    st.dirty = true;
-                                    toggle_topmost = Some(st.pinned);
-                                    render_if_needed(st, false);
-                                }
-                                None => {
-                                    let mut pt = POINT::default();
-                                    if GetCursorPos(&mut pt).is_ok() {
-                                        let pos = ensure_initial_pos(st);
-                                        st.dragging = true;
-                                        st.drag_offset = (pt.x - pos.0, pt.y - pos.1);
-                                        start_drag = true;
-                                    }
-                                }
+                            st.pressed = hit_test_header_button(px / st.dpi_scale, py / st.dpi_scale);
+                            let mut pt = POINT::default();
+                            if st.pressed.is_some() {
+                                st.hover = st.pressed;
+                                st.dirty = true;
+                                render_if_needed(st, false);
+                            } else if GetCursorPos(&mut pt).is_ok() {
+                                let pos = window_pos(st);
+                                st.dragging = true;
+                                st.drag_offset = (pt.x - pos.0, pt.y - pos.1);
                             }
                         }
                     }
                 });
+                let _ = SetCapture(hwnd);
+                LRESULT(0)
+            }
+            WM_LBUTTONUP => {
+                let px = (lp.0 as i16) as f32;
+                let py = ((lp.0 >> 16) as i16) as f32;
+                let mut to_main: Option<(isize, PerfWindowCmd, i64)> = None;
+                let mut toggle_topmost: Option<bool> = None;
+                TL_WIN.with(|cell| {
+                    if let Ok(mut b) = cell.try_borrow_mut() {
+                        if let Some(st) = b.as_mut() {
+                            let main = st.shared.main_hwnd.load(Ordering::Acquire);
+                            let hit = hit_test_header_button(px / st.dpi_scale, py / st.dpi_scale);
+                            let clicked = st.pressed.take().filter(|&b| hit == Some(b));
+                            st.dirty = true;
+                            if std::mem::take(&mut st.dragging) {
+                                keep_on_screen(st);
+                                let packed = pack_pos(window_pos(st));
+                                if st.shared.saved_pos.swap(packed, Ordering::AcqRel) != packed {
+                                    to_main = Some((main, PerfWindowCmd::Moved, packed));
+                                }
+                            }
+                            match clicked {
+                                Some(HeaderButton::Close) => {
+                                    st.hover = None;
+                                    st.shared.visible.store(false, Ordering::Release);
+                                    let _ = ShowWindow(hwnd, SW_HIDE);
+                                    to_main = Some((main, PerfWindowCmd::Close, 0));
+                                }
+                                Some(HeaderButton::Pin) => {
+                                    st.pinned = !st.pinned;
+                                    toggle_topmost = Some(st.pinned);
+                                }
+                                None => {}
+                            }
+                            render_if_needed(st, false);
+                        }
+                    }
+                });
+                let _ = ReleaseCapture();
                 if let Some(pinned) = toggle_topmost {
                     apply_topmost(hwnd, pinned);
                 }
-                if start_drag {
-                    let _ = SetCapture(hwnd);
-                }
-                if let Some(main) = post_close {
+                if let Some((main, cmd, value)) = to_main.filter(|m| m.0 != 0) {
                     let _ = PostMessageW(
                         Some(HWND(main as *mut _)),
                         WM_APP_PERF_MONITOR_CMD,
-                        WPARAM(PerfWindowCmd::Close as usize),
-                        LPARAM(0),
+                        WPARAM(cmd as usize),
+                        LPARAM(value as isize),
                     );
                 }
                 LRESULT(0)
             }
-            WM_LBUTTONUP | WM_CAPTURECHANGED => {
-                let is_up = msg == WM_LBUTTONUP;
+            WM_CAPTURECHANGED => {
                 TL_WIN.with(|cell| {
                     if let Ok(mut b) = cell.try_borrow_mut() {
                         if let Some(st) = b.as_mut() {
                             st.dragging = false;
+                            st.pressed = None;
                         }
                     }
                 });
-                if is_up {
-                    let _ = ReleaseCapture();
-                }
+                LRESULT(0)
+            }
+            WM_DISPLAYCHANGE | WM_SETTINGCHANGE => {
+                TL_WIN.with(|cell| {
+                    if let Ok(mut b) = cell.try_borrow_mut() {
+                        if let Some(st) = b.as_mut() {
+                            if st.shared.visible.load(Ordering::Acquire) {
+                                keep_on_screen(st);
+                                st.dirty = true;
+                                render_if_needed(st, false);
+                            }
+                        }
+                    }
+                });
                 LRESULT(0)
             }
             WM_DPICHANGED => {
@@ -1493,7 +1426,19 @@ mod win_impl {
                     TL_WIN.with(|cell| {
                         if let Ok(mut b) = cell.try_borrow_mut() {
                             if let Some(st) = b.as_mut() {
-                                st.dpi_scale = (new_dpi / 96.0).clamp(1.0, 3.0);
+                                let scale = (new_dpi / 96.0).clamp(1.0, 3.0);
+                                let mut pt = POINT::default();
+                                let wanted = lp.0 as *const RECT;
+                                if st.dragging && GetCursorPos(&mut pt).is_ok() {
+                                    // The same spot of the window stays under the pointer.
+                                    let k = scale / st.dpi_scale;
+                                    let at = |v: i32| (v as f32 * k).round() as i32;
+                                    st.drag_offset = (at(st.drag_offset.0), at(st.drag_offset.1));
+                                    st.pos = Some((pt.x - st.drag_offset.0, pt.y - st.drag_offset.1));
+                                } else if !wanted.is_null() {
+                                    st.pos = Some(((*wanted).left, (*wanted).top));
+                                }
+                                st.dpi_scale = scale;
                                 st.dirty = true;
                                 render_if_needed(st, true);
                             }
@@ -1508,7 +1453,7 @@ mod win_impl {
                     if let Ok(mut b) = cell.try_borrow_mut() {
                         if let Some(st) = b.as_mut() {
                             if vis {
-                                st.dpi_scale = window_dpi_scale(hwnd);
+                                keep_on_screen(st);
                                 st.dirty = true;
                                 render_if_needed(st, true);
                                 apply_topmost(hwnd, st.pinned);
@@ -1585,13 +1530,15 @@ mod win_impl {
                 }
             };
 
-            let dpi_scale = {
-                let main = shared.main_hwnd.load(Ordering::Acquire);
-                if main != 0 {
-                    window_dpi_scale(HWND(main as *mut _))
-                } else {
-                    1.0
+            let saved = shared.saved_pos.load(Ordering::Acquire);
+            let pos = (saved != NO_POS).then(|| unpack_pos(saved));
+            let dpi_scale = match pos {
+                // The middle, as in `keep_on_screen`; the exact size does not matter for that.
+                Some((x, y)) => {
+                    let near = (x + PERF_WIN_W_DIP as i32 / 2, y + PERF_WIN_H_DIP as i32 / 2);
+                    (crate::win_compat::get_dpi_near(near) as f32 / 96.0).clamp(1.0, 3.0)
                 }
+                None => window_dpi_scale(HWND(shared.main_hwnd.load(Ordering::Acquire) as *mut _)),
             };
             let mut st = WinState {
                 shared: Arc::clone(&shared),
@@ -1599,15 +1546,15 @@ mod win_impl {
                 surface,
                 pinned: true,
                 hover: None,
+                pressed: None,
                 leave_tracked: false,
                 dragging: false,
                 drag_offset: (0, 0),
-                pos: None,
+                pos,
                 dpi_scale,
                 last_seq: u64::MAX,
                 last_lang: shared.lang.load(Ordering::Acquire),
                 last_pinned: true,
-                last_hover: None,
                 last_dpi_bits: dpi_scale.to_bits(),
                 dirty: true,
                 cursor_arrow: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
@@ -1615,6 +1562,7 @@ mod win_impl {
                 cursor_move: LoadCursorW(None, IDC_SIZEALL).unwrap_or_default(),
             };
             if shared.visible.load(Ordering::Acquire) {
+                keep_on_screen(&mut st);
                 render_if_needed(&mut st, true);
                 apply_topmost(hwnd, st.pinned);
                 let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
@@ -1703,7 +1651,7 @@ mod win_impl {
             let com_ok = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();
             let res = (|| -> Result<(u32, u32, Vec<u8>), String> {
                 let mut surf = WicD2dSurface::new()?;
-                surf.render(snap, pinned, hover, ResolvedLang::ZhCn, dpi_scale)?;
+                surf.render(snap, pinned, hover, false, i18n::active_resolved_language(), dpi_scale)?;
                 let dib = surf.dib.as_ref().ok_or("no dib")?;
                 let pixels =
                     std::slice::from_raw_parts(dib.bits, (dib.w * dib.h * 4) as usize).to_vec();
@@ -1792,7 +1740,14 @@ pub struct PerfWindowBridge;
 
 #[cfg(not(all(feature = "full-app", target_os = "windows")))]
 impl PerfWindowBridge {
-    pub fn set_visible(&mut self, _main_hwnd: usize, _visible: bool, _lang: AppLanguage) {}
+    pub fn set_visible(
+        &mut self,
+        _main_hwnd: usize,
+        _visible: bool,
+        _lang: AppLanguage,
+        _pos: Option<(i32, i32)>,
+    ) {
+    }
     pub fn shutdown(&mut self) {}
 }
 
@@ -1822,6 +1777,14 @@ mod tests {
             default_window_pos((0, 0, 1920, 1040), 276, 244, 1.0),
             (1920 - 276 - 18, 54)
         );
+    }
+
+    #[test]
+    fn a_saved_position_survives_packing() {
+        for pos in [(0, 0), (1626, 54), (-1920, -300), (-1, 2160)] {
+            assert_eq!(unpack_pos(pack_pos(pos)), pos);
+        }
+        assert_eq!(PerfWindowCmd::from_wparam(PerfWindowCmd::Moved as usize), Some(PerfWindowCmd::Moved));
     }
 
     #[cfg(all(feature = "full-app", target_os = "windows"))]

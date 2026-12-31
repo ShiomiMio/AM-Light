@@ -12,6 +12,8 @@ use crate::comments::{
     CommentPlatform, CommentSortTab, CommentsPageResult, SongCommentItem, COMMENTS_PAGE_SIZE,
 };
 use crate::lyrics::{LyricLine, LyricSyllable};
+use crate::perf_monitor::{PerfMonitorSnapshot, PerfSample};
+use crate::perf_window::HeaderButton;
 use crate::tray_menu::{self, TrayMenuItemId, TrayMenuState};
 
 const COVERS: usize = 16;
@@ -427,6 +429,8 @@ const POPUPS: &[(&str, PopupFn)] = &[
         s.ui.smtc = SmtcState::default();
         s.tray_menu(dpi, path, true, Some(TrayMenuItemId::OpenApp));
     }),
+    ("perf_window", |s, dpi, path| s.perf_window(dpi, path, None)),
+    ("perf_window_pin", |s, dpi, path| s.perf_window(dpi, path, Some(HeaderButton::Pin))),
 ];
 
 /// Name, what is on screen before, and what starts the change.
@@ -474,6 +478,36 @@ struct Stage {
 }
 
 impl Stage {
+    fn perf_window(&mut self, dpi: f32, path: &std::path::Path, hover: Option<HeaderButton>) {
+        let mut snap = PerfMonitorSnapshot { len: 100, ..Default::default() };
+        for i in 0..100 {
+            let wave = (i as f32 * 0.31).sin().abs();
+            let late = i % 37 == 30;
+            snap.samples[i] = PerfSample {
+                fps: 144.0,
+                frame_ms_peak: if late { 14.8 } else { 3.4 + wave * 1.2 },
+                frame_ms_avg: 3.4,
+                frame_budget_ms: 6.94,
+                cpu_pct: 6.0 + wave * 9.0,
+                gpu_pct: 14.0 + wave * 12.0,
+                gpu_from_pdh: hover.is_none(),
+                ram_mb: 1264.0,
+                ram_private_mb: 1198.0,
+                vram_mb: 320.0,
+                disk_read_bps: wave * 1.8e6,
+                disk_write_bps: 96.0e3,
+                net_rx_bps: (1.0 - wave) * 9.0e5,
+                net_tx_bps: 12.0e3,
+            };
+        }
+        snap.latest = snap.samples[99];
+        (snap.peak_frame_ms, snap.peak_cpu_gpu_pct, snap.peak_io_bps) = (14.8, 26.0, 1.9e6);
+        snap.vram_budget_mb = 7168.0;
+        let (w, h, px) =
+            crate::perf_window::render_perf_window_to_bgra(&snap, true, hover, dpi).expect("draw");
+        self.r.write_bgra_to_png(w, h, &px, path).expect("save png");
+    }
+
     /// `solid`: a menu without acrylic on Windows 10. Otherwise a plain wallpaper shows through.
     fn tray_menu(&mut self, dpi: f32, path: &std::path::Path, solid: bool, lit: Option<TrayMenuItemId>) {
         let ui = &self.ui;

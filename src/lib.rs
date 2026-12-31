@@ -3924,20 +3924,29 @@ mod win_app {
                 LRESULT(0)
             }
             crate::app_ui::WM_APP_PERF_MONITOR_CMD => {
-                if let Some(crate::perf_window::PerfWindowCmd::Close) =
-                    crate::perf_window::PerfWindowCmd::from_wparam(wparam.0)
-                {
+                use crate::perf_window::{unpack_pos, PerfWindowCmd};
+                if let Some(cmd) = PerfWindowCmd::from_wparam(wparam.0) {
                     WIN_CTX.with(|cell| {
                         if let Ok(mut borrow) = cell.try_borrow_mut() {
                             if let Some(ctx) = borrow.as_mut() {
-                                ctx.ui.settings.perf_monitor_overlay_enabled = false;
-                                ctx.ui.sync_perf_monitor_window();
+                                match cmd {
+                                    PerfWindowCmd::Close => {
+                                        ctx.ui.settings.perf_monitor_overlay_enabled = false;
+                                        ctx.ui.sync_perf_monitor_window();
+                                        ctx.dirty = true;
+                                    }
+                                    PerfWindowCmd::Moved => {
+                                        let pos = unpack_pos(lparam.0 as i64);
+                                        ctx.ui.settings.perf_monitor_window_pos = Some(pos);
+                                    }
+                                }
                                 ctx.ui.save_settings();
-                                ctx.dirty = true;
                             }
                         }
                     });
-                    settings::refresh();
+                    if cmd == PerfWindowCmd::Close {
+                        settings::refresh();
+                    }
                 }
                 LRESULT(0)
             }
