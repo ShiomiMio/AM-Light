@@ -1266,6 +1266,45 @@ fn the_cover_of_the_current_library_song_pauses_it() {
 }
 
 #[test]
+fn the_library_filter_is_out_of_reach_below_the_top_bar_and_ctrl_f_brings_it_back() {
+    let _sandbox = crate::paths::ScopedTestDataDir::temp_unique("library_filter_scrolled");
+    let (hwnd, com, mut r) = create_offscreen_test_renderer(w!("AMLightLibraryFilterScrolled"));
+    r.resize(1200, 800, 1.0);
+    let mut ui = ui_with_songs();
+    ui.lib_songs = ui.local_songs.clone();
+    ui.lib_songs_rev = ui.lib_songs_rev.wrapping_add(1);
+    ui.route = PageRoute::LibSongs;
+    frames(&mut ui, &mut r);
+    let click = |ui: &mut AppUi| {
+        let field = ui.local_filter_rect;
+        ui.on_mouse_down(field.center_x(), field.center_y());
+        ui.on_mouse_up(field.center_x(), field.center_y());
+        ui.filter_field_focused()
+    };
+    assert!(click(&mut ui));
+    ui.local_filter_focused = false;
+
+    let up = ui.local_filter_rect.center_y() - Theme::TOP_BAR_Y - Theme::TOP_BAR_H * 0.5;
+    (ui.scroll_y, ui.scroll_target_y) = (up, up);
+    frames(&mut ui, &mut r);
+    assert!((ui.scroll_y - up).abs() < 1.0, "{} of {}", ui.scroll_y, ui.max_scroll_y);
+    let field = ui.local_filter_rect;
+    ui.on_mouse_down(field.center_x(), field.center_y());
+    assert!(!ui.filter_field_focused(), "the top bar takes the press");
+    ui.close_menus();
+
+    ui.search_from_shortcut();
+    assert!(ui.filter_field_focused());
+    for _ in 0..90 {
+        ui.step_and_render_ex(&mut r, 0.016, true);
+    }
+    assert_eq!(ui.scroll_y, 0.0, "the field is in view");
+    drop(ui);
+    drop(r);
+    destroy_offscreen_test_window(hwnd, com);
+}
+
+#[test]
 fn another_version_of_the_song_that_plays_is_not_the_current_one() {
     let mut ui = local_ui();
     ui.smtc.title = "Song".to_string();

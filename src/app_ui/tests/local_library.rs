@@ -182,6 +182,19 @@ fn library_filter_takes_the_keys_and_belongs_to_its_page() {
 }
 
 #[test]
+fn another_source_starts_with_its_own_filter_and_tab() {
+    let _sandbox = crate::paths::ScopedTestDataDir::temp_unique("library_filter_source");
+    let mut ui = AppUi::new(0);
+    ui.settings.playback_backend = PlaybackBackend::NetEase;
+    ui.route = PageRoute::LibSongs;
+    ui.page_filter_mut().push_str("moon");
+    ui.browse_category_filter = 7;
+    ui.switch_playback_backend(PlaybackBackend::Local);
+    ui.route = PageRoute::LibSongs;
+    assert_eq!((ui.page_filter(), ui.browse_category_filter), ("", 0));
+}
+
+#[test]
 fn names_inside_a_letter_follow_pinyin_order() {
     let labels = [
         "借口", "100天", "简单爱", "Jay 10", "jay 2", "100天", "！", "夹心", "じかん", "정", "江南",

@@ -1280,6 +1280,9 @@ impl AppUi {
         self.last_dispatched_query.clear();
         self.lib_cards.clear();
         self.lib_songs.clear();
+        self.lib_filter = LibraryFilter::default();
+        // The tabs of the New page are others at every source.
+        self.browse_category_filter = 0;
         self.lib_cards_rev = self.lib_cards_rev.wrapping_add(1);
         self.lib_songs_rev = self.lib_songs_rev.wrapping_add(1);
         self.bump_sidebar_epoch();
