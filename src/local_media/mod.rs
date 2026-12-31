@@ -73,6 +73,7 @@ const MAX_LOCAL_SCAN_DEPTH: usize = 16;
 const MAX_LOCAL_FILES_PER_SOURCE: usize = 50_000;
 const MAX_WEBDAV_DEPTH: usize = 8;
 const MAX_WEBDAV_FILES: usize = 20_000;
+const MAX_WEBDAV_FOLDERS: usize = 20_000;
 /// Folders of a WebDAV server that are listed at the same time.
 const WEBDAV_CONCURRENCY: usize = 4;
 const MAX_EMBEDDED_ART_BYTES: usize = 12 * 1024 * 1024;
