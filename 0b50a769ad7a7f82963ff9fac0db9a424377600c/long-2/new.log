@@ -1,0 +1,26 @@
+[2026-12-31 01:16:57.275] [PID:2420 TID:6324] [INFO] [boot] AM Light v0.5.1 logger initialized
+[2026-12-31 01:16:57.295] [PID:2420 TID:6324] [INFO] [d2d] D3D11 initialized (fl=0xB100, warp=true, video=true, shader_profile=Sm50)
+[2026-12-31 01:16:57.343] [PID:2420 TID:1724] [INFO] [viz_shader_cache] loaded d3dcompiler_47.dll
+[2026-12-31 01:16:58.672] [PID:2420 TID:6324] [INFO] [smtc] Windows SMTC publisher initialized on UI STA thread
+[2026-12-31 01:16:58.674] [PID:2420 TID:6324] [INFO] [boot] Window ready (966x636 @ 1.00x DPI, smtc_pub=true, backend=AppleMusicNative)
+[2026-12-31 01:16:58.714] [PID:2420 TID:6324] [INFO] [boot] Window shown after 1439 ms (renderer ready at 1390 ms, interface at 1399 ms)
+[2026-12-31 01:16:58.721] [PID:2420 TID:6324] [INFO] [tray] NIM_ADD succeeded (hicon_valid=true, icon_src=res_loadimage, uid=1, struct=StandardNoGuid, proto=Version4)
+[2026-12-31 01:16:58.803] [PID:2420 TID:9052] [INFO] [viz_shader_cache] prewarm completed 6/6 shaders in 61.4 ms
+[2026-12-31 01:23:07.526] [PID:2420 TID:6324] [INFO] [window] WM_DESTROY received, shutting down
+[2026-12-31 01:23:07.546] [PID:2420 TID:6324] [INFO] [exit] Main loop exited; releasing UI and audio resources
+[2026-12-31 01:23:07.564] [PID:2420 TID:6324] [INFO] [exit] AM Light clean shutdown complete
+[2026-12-31 01:23:07.647] [PID:8456 TID:4660] [INFO] [boot] AM Light v0.5.1 logger initialized
+[2026-12-31 01:23:07.667] [PID:8456 TID:4660] [INFO] [d2d] D3D11 initialized (fl=0xB100, warp=true, video=true, shader_profile=Sm50)
+[2026-12-31 01:23:07.730] [PID:8456 TID:4660] [INFO] [smtc] Windows SMTC publisher initialized on UI STA thread
+[2026-12-31 01:23:07.734] [PID:8456 TID:4660] [INFO] [boot] Window ready (966x636 @ 1.00x DPI, smtc_pub=true, backend=AppleMusicNative)
+[2026-12-31 01:23:07.762] [PID:8456 TID:4660] [INFO] [boot] Window shown after 115 ms (renderer ready at 77 ms, interface at 87 ms)
+[2026-12-31 01:23:17.778] [PID:8884 TID:6248] [INFO] [boot] AM Light v0.5.1 logger initialized
+[2026-12-31 01:23:07.776] [PID:8456 TID:4660] [INFO] [tray] NIM_ADD succeeded (hicon_valid=true, icon_src=res_loadimage, uid=1, struct=StandardNoGuid, proto=Version4)
+[2026-12-31 01:23:07.802] [PID:8456 TID:3024] [INFO] [viz_shader_cache] prewarm completed 6/6 shaders in 0.5 ms
+[2026-12-31 01:23:17.781] [PID:8456 TID:4660] [INFO] [boot] Opening 1 file(s) from a second start
+[2026-12-31 01:23:17.781] [PID:8884 TID:6248] [INFO] [boot] Another AM-Light instance is active; focused existing window
+[2026-12-31 01:23:17.781] [PID:8456 TID:4660] [INFO] [tray] Restoring main window via WM_APP_TRAY_RESTORE_WINDOW
+[2026-12-31 01:23:17.808] [PID:8456 TID:4660] [WARN] [ui] 找不到默认音频输出设备: Element not found. (0x80070490)
+[2026-12-31 01:24:52.889] [PID:8456 TID:4660] [INFO] [window] WM_DESTROY received, shutting down
+[2026-12-31 01:24:52.899] [PID:8456 TID:4660] [INFO] [exit] Main loop exited; releasing UI and audio resources
+[2026-12-31 01:24:52.914] [PID:8456 TID:4660] [INFO] [exit] AM Light clean shutdown complete

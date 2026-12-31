@@ -1,0 +1,20 @@
+[2026-12-31 01:10:47.046] [PID:3588 TID:5824] [INFO] [boot] AM Light v0.5.1 logger initialized
+[2026-12-31 01:10:47.091] [PID:3588 TID:5824] [INFO] [d2d] D3D11 initialized (fl=0xB100, warp=true, video=true, shader_profile=Sm50)
+[2026-12-31 01:10:47.168] [PID:3588 TID:5824] [INFO] [viz_shader_cache] loaded d3dcompiler_47.dll
+[2026-12-31 01:10:48.761] [PID:3588 TID:5824] [INFO] [smtc] Windows SMTC publisher initialized on UI STA thread
+[2026-12-31 01:10:48.763] [PID:3588 TID:5824] [INFO] [boot] Window ready (966x636 @ 1.00x DPI, smtc_pub=true, backend=AppleMusicNative)
+[2026-12-31 01:10:48.771] [PID:3588 TID:5824] [INFO] [tray] NIM_ADD succeeded (hicon_valid=true, icon_src=res_loadimage, uid=1, struct=StandardNoGuid, proto=Version4)
+[2026-12-31 01:16:57.185] [PID:3588 TID:5824] [INFO] [window] WM_DESTROY received, shutting down
+[2026-12-31 01:16:57.196] [PID:3588 TID:5824] [INFO] [exit] Main loop exited; releasing UI and audio resources
+[2026-12-31 01:16:57.217] [PID:3588 TID:5824] [INFO] [exit] AM Light clean shutdown complete
+[2026-12-31 01:24:52.950] [PID:2788 TID:3064] [INFO] [boot] AM Light v0.5.1 logger initialized
+[2026-12-31 01:24:52.969] [PID:2788 TID:3064] [INFO] [d2d] D3D11 initialized (fl=0xB100, warp=true, video=true, shader_profile=Sm50)
+[2026-12-31 01:24:53.032] [PID:2788 TID:3064] [INFO] [smtc] Windows SMTC publisher initialized on UI STA thread
+[2026-12-31 01:24:53.036] [PID:2788 TID:3064] [INFO] [boot] Window ready (966x636 @ 1.00x DPI, smtc_pub=true, backend=AppleMusicNative)
+[2026-12-31 01:25:03.089] [PID:1444 TID:1408] [INFO] [boot] AM Light v0.5.1 logger initialized
+[2026-12-31 01:25:03.092] [PID:1444 TID:1408] [INFO] [boot] Another AM-Light instance is active; focused existing window
+[2026-12-31 01:24:53.045] [PID:2788 TID:3064] [INFO] [tray] NIM_ADD succeeded (hicon_valid=true, icon_src=res_loadimage, uid=1, struct=StandardNoGuid, proto=Version4)
+[2026-12-31 01:25:03.092] [PID:2788 TID:3064] [INFO] [tray] Restoring main window via WM_APP_TRAY_RESTORE_WINDOW
+[2026-12-31 01:26:38.184] [PID:2788 TID:3064] [INFO] [window] WM_DESTROY received, shutting down
+[2026-12-31 01:26:38.192] [PID:2788 TID:3064] [INFO] [exit] Main loop exited; releasing UI and audio resources
+[2026-12-31 01:26:38.206] [PID:2788 TID:3064] [INFO] [exit] AM Light clean shutdown complete
