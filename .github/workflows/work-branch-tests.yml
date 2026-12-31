@@ -1,0 +1,43 @@
+name: Work branch tests
+
+# Throwaway: runs chosen tests of a work branch on real Windows and leaves logs and pictures on <branch>-out.
+on:
+  push:
+    branches: ['ci/r2-*', '!ci/r2-*-out']
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: work-branch
+          cache-on-failure: true
+      - name: Build and run
+        shell: pwsh
+        continue-on-error: true
+        run: ./.github/ci-run.ps1
+      - name: Leave the results on a branch
+        if: always()
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git init -q res; cd res
+          git config user.name ci; git config user.email ci@users.noreply.github.com
+          git config core.autocrlf false
+          Copy-Item ../out/* . -Recurse
+          "${{ github.sha }}" | Out-File -Encoding ascii done.txt
+          git add -A; git commit -qm "results"
+          git push -q -f "https://x-access-token:$env:GH_TOKEN@github.com/${{ github.repository }}.git" "HEAD:refs/heads/${{ github.ref_name }}-out"
