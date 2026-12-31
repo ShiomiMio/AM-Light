@@ -794,3 +794,16 @@ fn player_bar_masks_hover_on_underlying_cards_behind_it() {
     assert!(hit(&ui, |a| matches!(a, UiAction::TogglePlayPause)).is_some());
     st.done();
 }
+
+#[test]
+fn a_screen_is_known_by_the_sound_driver_of_its_graphics_card() {
+    use super::context_menu::output_device_icon;
+    for (name, icon) in [
+        ("DELL U2723QE (NVIDIA High Definition Audio)", SfIcon::Monitor),
+        ("LG TV (AMD High Definition Audio Device)", SfIcon::Monitor),
+        ("耳机 (WH-1000XM5)", SfIcon::Headphones),
+        ("扬声器 (Realtek High Definition Audio)", SfIcon::SpeakerBox),
+    ] {
+        assert_eq!(output_device_icon(name), icon, "{name}");
+    }
+}

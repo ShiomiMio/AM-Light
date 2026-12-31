@@ -1079,7 +1079,7 @@ fn devices() -> Vec<AudioOutputDevice> {
         format_tag: "PCM".into(),
         spatial_audio_active: false,
     };
-    vec![dev(0, "扬声器 (Realtek(R) Audio)"), dev(1, "WH-1000XM5"), dev(2, "DELL U2723QE (NVIDIA High Definition Audio)")]
+    vec![dev(0, "扬声器 (Realtek(R) Audio)"), dev(1, "耳机 (WH-1000XM5)"), dev(2, "DELL U2723QE (NVIDIA High Definition Audio)")]
 }
 
 fn transfer(tracks: Vec<AgentTrackInput>, done: bool) -> PlaylistTransferState {

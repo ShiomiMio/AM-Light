@@ -135,7 +135,11 @@ pub(in crate::app_ui) fn output_device_icon(name: &str) -> SfIcon {
         "头戴", "ヘッドホン", "ヘッドセット", "イヤホン", "헤드폰", "헤드셋", "이어폰",
     ]) {
         SfIcon::Headphones
-    } else if is(&["hdmi", "display", "monitor", "显示", "顯示", "ディスプレイ", "디스플레이"]) {
+    } else if is(&[
+        // Windows names a screen after its model and the sound driver of the graphics card.
+        "nvidia", "amd high definition", "hdmi", "display", "monitor", "显示", "顯示",
+        "ディスプレイ", "디스플레이",
+    ]) {
         SfIcon::Monitor
     } else {
         SfIcon::SpeakerBox
@@ -2385,7 +2389,7 @@ impl AppUi {
                         && self.cached_queue_tracks.get(i) == Some(tr)
                 }) {
                     items.push(CtxMenuItem::Action {
-                        label: "从待播清单中移除".to_string(),
+                        label: crate::i18n::ui_label("从待播清单中移除").into_owned(),
                         action: UiAction::RemoveQueueIndex(row),
                     });
                 }

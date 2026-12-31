@@ -254,6 +254,12 @@ impl AppUi {
         }
     }
 
+    /// The accent colour as text. On dark clear glass a cover of the same colour may lie behind it.
+    fn queue_accent_ink(&self) -> Color {
+        let lift = if self.glass_off() || Theme::is_light() { 0.0 } else { 0.3 };
+        Theme::accent().lerp(Color::rgb(255, 255, 255), lift)
+    }
+
     fn draw_queue_header(&mut self, r: &mut D2DRenderer, pop: RectF, q: &[AgentTrackInput]) {
         let mut right = pop.right() - 16.0;
         // "Clear" acts at once and can be taken back right where it was.
@@ -276,7 +282,7 @@ impl AppUi {
                 RectF::new(right - w - 1.0, btn.y, w + 2.0, btn.h),
                 12.6,
                 500,
-                Theme::accent().with_alpha(1.0 - 0.3 * hov_t),
+                self.queue_accent_ink().with_alpha(1.0 - 0.3 * hov_t),
                 TextAlign::Right,
                 true,
                 false,
@@ -461,7 +467,7 @@ impl AppUi {
             RectF::new(pop.x + 18.0, y + 6.0, pop.w - 36.0, NEXT_LABEL_H - 8.0),
             12.0,
             600,
-            Theme::text_secondary(),
+            self.bar_secondary_ink(),
             TextAlign::Left,
             true,
             false,
@@ -547,7 +553,7 @@ impl AppUi {
             RectF::new(text_x, row.y + 6.0, text_w, 19.0),
             13.2,
             if is_cur { 600 } else { 500 },
-            if is_cur { Theme::accent() } else { ink(Theme::text_primary()) },
+            if is_cur { self.queue_accent_ink() } else { ink(Theme::text_primary()) },
             TextAlign::Left,
             true,
             false,
@@ -557,7 +563,7 @@ impl AppUi {
             RectF::new(text_x, row.y + 25.0, text_w, 16.0),
             11.6,
             400,
-            ink(Theme::text_secondary()),
+            ink(self.bar_secondary_ink()),
             TextAlign::Left,
             true,
             false,
