@@ -3698,7 +3698,7 @@ impl AppUi {
         let tint = if is_err {
             Color::rgba(195, 36, 54, 0.86)
         } else {
-            Theme::glass_regular_fill()
+            alert_glass()
         };
         r.draw_liquid_glass_ex(
             toast,

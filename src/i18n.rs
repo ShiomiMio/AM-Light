@@ -826,8 +826,8 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ("将在 Apple Music 新建一个歌单，并补齐找不到的歌曲。", ["將在 Apple Music 新增一個歌單，並補齊找不到的歌曲。", "Creates a new playlist in Apple Music and fills in the missing songs.", "Apple Music に新しいプレイリストを作り、見つからない曲を補います。", "Apple Music에 새 플레이리스트를 만들고 찾지 못한 곡을 채웁니다."]),
         ("将在网易云音乐查找这些歌曲，并新建一个歌单。", ["將在網易雲音樂尋找這些歌曲，並新增一個歌單。", "Finds these songs in NetEase Cloud Music and creates a new playlist.", "NetEase Cloud Music でこれらの曲を探し、新しいプレイリストを作ります。", "NetEase Cloud Music에서 이 곡들을 찾아 새 플레이리스트를 만듭니다."]),
         ("将在 QQ 音乐查找这些歌曲，找到后可以直接播放。", ["將在 QQ 音樂尋找這些歌曲，找到後可以直接播放。", "Finds these songs in QQ Music, ready to play.", "QQ Music でこれらの曲を探し、すぐに再生できるようにします。", "QQ 뮤직에서 이 곡들을 찾아 바로 재생할 수 있게 합니다."]),
-        ("还没有登录 Apple Music。请先在“设置”中登录，再开始复制。", ["還沒有登入 Apple Music。請先在「設定」中登入，再開始複製。", "You’re not signed in to Apple Music. Sign in from Settings first.", "Apple Music にサインインしていません。先に「設定」でサインインしてください。", "Apple Music에 로그인하지 않았습니다. 먼저 설정에서 로그인하세요."]),
-        ("还没有登录网易云音乐。请先在“设置”中登录，再开始复制。", ["還沒有登入網易雲音樂。請先在「設定」中登入，再開始複製。", "You’re not signed in to NetEase Cloud Music. Sign in from Settings first.", "NetEase Cloud Music にサインインしていません。先に「設定」でサインインしてください。", "NetEase Cloud Music에 로그인하지 않았습니다. 먼저 설정에서 로그인하세요."]),
+        ("还没有登录 Apple Music。请先在“设置”中登录，再开始复制。", ["還沒有登入 Apple Music。請先在「設定」中登入，再開始複製。", "You’re not signed in to Apple Music. Sign in from Settings first.", "Apple Music にログインしていません。先に「設定」でログインしてください。", "Apple Music에 로그인하지 않았습니다. 먼저 설정에서 로그인하세요."]),
+        ("还没有登录网易云音乐。请先在“设置”中登录，再开始复制。", ["還沒有登入網易雲音樂。請先在「設定」中登入，再開始複製。", "You’re not signed in to NetEase Cloud Music. Sign in from Settings first.", "NetEase Cloud Music にログインしていません。先に「設定」でログインしてください。", "NetEase Cloud Music에 로그인하지 않았습니다. 먼저 설정에서 로그인하세요."]),
         ("若原版 Apple Music 仍遇到点歌秒切、0:00 无声，可点击「一键修复」重置设备身份（自动备份）", [
             "若原版 Apple Music 仍遇到點歌秒切、0:00 無聲，可點擊「一鍵修復」重設裝置身分（自動備份）",
             "If official Apple Music still skips or stalls at 0:00, click 1-Click Repair to reset device identity (auto-backed up)",
@@ -854,7 +854,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ("同步房主歌单", ["同步房主歌單", "Sync Queue", "キュー同期", "플레이리스트 동기화"]),
         ("退出 / 结束房间", ["退出 / 結束房間", "Leave / End Room", "退出 / 終了", "나가기 / 종료"]),
         ("前往设置登录", ["前往設定登入", "Sign In in Settings", "設定でログイン", "설정에서 로그인"]),
-        ("登录网易云音乐后，就能和好友一起听歌。", ["登入網易雲音樂後，就能和好友一起聽歌。", "Sign in to NetEase Cloud Music to listen together with friends.", "NetEase Cloud Music にサインインすると、友だちと一緒に聴けます。", "NetEase Cloud Music에 로그인하면 친구와 함께 들을 수 있습니다."]),
+        ("登录网易云音乐后，就能和好友一起听歌。", ["登入網易雲音樂後，就能和好友一起聽歌。", "Sign in to NetEase Cloud Music to listen together with friends.", "NetEase Cloud Music にログインすると、友だちと一緒に聴けます。", "NetEase Cloud Music에 로그인하면 친구와 함께 들을 수 있습니다."]),
         ("提示：复制好友发来的网易云一起听链接后，直接按 Ctrl+V 或点击「粘贴链接加入」即可与手机端同步听歌。", [
             "提示：複製好友發來的網易雲一起聽連結後，直接按 Ctrl+V 或點擊「貼上連結加入」即可與手機端同步聽歌。",
             "Tip: Copy a friend's NetEase Listen Together link and press Ctrl+V or click Paste Link to sync with their phone.",
@@ -2385,7 +2385,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
             "フィード",
             "피드"
         ]),
-        ("还没有登录 Spotify。可以先查找歌曲，登录后才能新建歌单。", ["還沒有登入 Spotify。可以先尋找歌曲，登入後才能新增歌單。", "You’re not signed in to Spotify. Songs can be found now, but a playlist needs you to sign in.", "Spotify にサインインしていません。曲は探せますが、プレイリストの作成にはサインインが必要です。", "Spotify에 로그인하지 않았습니다. 곡은 찾을 수 있지만 플레이리스트를 만들려면 로그인해야 합니다."]),
+        ("还没有登录 Spotify。可以先查找歌曲，登录后才能新建歌单。", ["還沒有登入 Spotify。可以先尋找歌曲，登入後才能新增歌單。", "You’re not signed in to Spotify. Songs can be found now, but a playlist needs you to sign in.", "Spotify にログインしていません。曲は探せますが、プレイリストの作成にはログインが必要です。", "Spotify에 로그인하지 않았습니다. 곡은 찾을 수 있지만 플레이리스트를 만들려면 로그인해야 합니다."]),
         ("将在 Spotify 查找这些歌曲，并新建一个歌单。", ["將在 Spotify 尋找這些歌曲，並新增一個歌單。", "Finds these songs in Spotify and creates a new playlist.", "Spotify でこれらの曲を探し、新しいプレイリストを作ります。", "Spotify에서 이 곡들을 찾아 새 플레이리스트를 만듭니다."]),
         // Community feedback wave: QQ QR & Cookie diagnostics, Standalone Local Music & Lyrics Library, Trad-ZH Translation Auto-Hide
         ("QQ 扫码登录", [
