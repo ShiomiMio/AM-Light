@@ -33,8 +33,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, IsWindowVisible, LoadCursorW, PostMessageW,
     RegisterClassExW, SetForegroundWindow, SetWindowPos, ShowWindow, HWND_TOPMOST, IDC_ARROW,
-    SWP_NOACTIVATE, SW_HIDE, SW_SHOW, WA_INACTIVE, WM_ACTIVATE, WM_CHAR, WM_CLOSE, WM_KEYDOWN, WM_KILLFOCUS,
-    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WNDCLASSEXW, WS_EX_NOREDIRECTIONBITMAP,
+    SWP_NOACTIVATE, SW_HIDE, SW_SHOW, WA_INACTIVE, WM_ACTIVATE, WM_CHAR, WM_CLOSE,
+    WM_DISPLAYCHANGE, WM_KEYDOWN, WM_KILLFOCUS, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WNDCLASSEXW, WS_EX_NOREDIRECTIONBITMAP,
     WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 
@@ -537,7 +537,9 @@ pub fn render_tray_menu(
 // ============================================================================
 
 struct PopupCbState {
-    owner_hwnd: HWND,
+    /// The main window, which gets what is chosen. It does not own the popup: an owner would come
+    /// to the front with it, and again when the popup closes.
+    main_hwnd: HWND,
     layout: TrayMenuLayout,
     dpi_scale: f32,
     lit: Option<TrayMenuItemId>,
@@ -581,7 +583,7 @@ unsafe fn close_popup(hwnd: HWND) {
     let owner = with_popup(hwnd, |st| {
         let was_open = st.visible;
         st.reset(false);
-        was_open.then_some(st.owner_hwnd)
+        was_open.then_some(st.main_hwnd)
     });
     if let Some(owner) = owner.flatten() {
         let _ = ShowWindow(hwnd, SW_HIDE);
@@ -608,7 +610,7 @@ unsafe extern "system" fn tray_popup_wnd_proc(
                 let hit = st.hit(at).filter(|&id| st.pressed.is_none_or(|p| p == id));
                 let changed = std::mem::replace(&mut st.lit, hit) != hit;
                 let track = !std::mem::replace(&mut st.tracking_leave, true);
-                (changed.then_some(st.owner_hwnd), track)
+                (changed.then_some(st.main_hwnd), track)
             });
             if let Some((changed, track)) = moved {
                 if track {
@@ -630,7 +632,7 @@ unsafe extern "system" fn tray_popup_wnd_proc(
             let owner = with_popup(hwnd, |st| {
                 st.tracking_leave = false;
                 st.last_mouse = None;
-                st.lit.take().map(|_| st.owner_hwnd)
+                st.lit.take().map(|_| st.main_hwnd)
             });
             if let Some(owner) = owner.flatten() {
                 post_action(owner, None);
@@ -641,7 +643,7 @@ unsafe extern "system" fn tray_popup_wnd_proc(
             let owner = with_popup(hwnd, |st| {
                 st.pressed = st.hit(point());
                 st.lit = st.pressed;
-                st.owner_hwnd
+                st.main_hwnd
             });
             SetCapture(hwnd);
             if let Some(owner) = owner {
@@ -654,7 +656,7 @@ unsafe extern "system" fn tray_popup_wnd_proc(
                 let hit = st.hit(point());
                 let clicked = st.pressed.take().filter(|&id| hit == Some(id));
                 st.lit = hit;
-                (st.owner_hwnd, clicked)
+                (st.main_hwnd, clicked)
             });
             let _ = ReleaseCapture();
             if let Some((owner, clicked)) = released {
@@ -675,11 +677,11 @@ unsafe extern "system" fn tray_popup_wnd_proc(
                 if key == VK_RETURN.0 || key == VK_SPACE.0 {
                     // Holding the key down must not press the button again and again.
                     let repeated = lparam.0 & (1 << 30) != 0;
-                    return st.lit.filter(|_| !repeated).map(|id| (st.owner_hwnd, Some(id)));
+                    return st.lit.filter(|_| !repeated).map(|id| (st.main_hwnd, Some(id)));
                 }
                 let to = st.layout.key_target(st.lit, key)?;
                 st.lit = Some(to);
-                Some((st.owner_hwnd, None))
+                Some((st.main_hwnd, None))
             });
             if let Some((owner, item)) = used.flatten() {
                 post_action(owner, item);
@@ -691,7 +693,7 @@ unsafe extern "system" fn tray_popup_wnd_proc(
             let owner = found.and_then(|ch| {
                 with_popup(hwnd, |st| {
                     st.lit = Some(st.layout.letter_target(st.lit, ch)?);
-                    Some(st.owner_hwnd)
+                    Some(st.main_hwnd)
                 })
             });
             if let Some(owner) = owner.flatten() {
@@ -704,7 +706,8 @@ unsafe extern "system" fn tray_popup_wnd_proc(
             LRESULT(0)
         }
         // Alt+F4 would destroy the window, and the menu could not open again.
-        WM_KILLFOCUS | WM_CLOSE => {
+        // The place was chosen for the screens as they were before WM_DISPLAYCHANGE.
+        WM_KILLFOCUS | WM_CLOSE | WM_DISPLAYCHANGE => {
             close_popup(hwnd);
             LRESULT(0)
         }
@@ -758,7 +761,7 @@ impl TrayMenuWindow {
     }
 
     pub unsafe fn create(
-        owner_hwnd: HWND,
+        main_hwnd: HWND,
         d2d_device: &ID2D1Device,
         dxgi_device: &IDXGIDevice,
         dcomp_device: &IDCompositionDevice,
@@ -774,7 +777,7 @@ impl TrayMenuWindow {
             0,
             268,
             360,
-            Some(owner_hwnd),
+            None,
             None,
             Some(hinst.into()),
             None,
@@ -822,7 +825,7 @@ impl TrayMenuWindow {
             cell.borrow_mut().insert(
                 hwnd.0 as usize,
                 PopupCbState {
-                    owner_hwnd,
+                    main_hwnd,
                     layout,
                     dpi_scale: 1.0,
                     lit: None,
@@ -1022,6 +1025,81 @@ mod tests {
         let lay = compute_tray_menu_layout(&TrayMenuState::default());
         for rect in [lay.song_row, lay.prev_rect, lay.play_rect, lay.next_rect] {
             assert_eq!(lay.hit_test(rect.center_x(), rect.center_y()), None);
+        }
+    }
+
+    #[test]
+    fn tray_popup_takes_the_keyboard_and_leaves_the_main_window_where_it_is() {
+        use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
+        use windows::Win32::UI::Input::KeyboardAndMouse::GetFocus;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetWindow, PeekMessageW, SendMessageW, GW_HWNDNEXT, GW_OWNER, MSG, PM_REMOVE, WS_VISIBLE,
+        };
+        unsafe fn posted(main: HWND) -> Vec<(u32, usize, isize)> {
+            let mut msg = MSG::default();
+            let mut out = Vec::new();
+            let (first, last) = (WM_APP_TRAY_POPUP_ACTION, WM_APP_TRAY_POPUP_CLOSED);
+            while PeekMessageW(&mut msg, Some(main), first, last, PM_REMOVE).as_bool() {
+                out.push((msg.message, msg.wParam.0, msg.lParam.0));
+            }
+            out
+        }
+        unsafe fn is_above(upper: HWND, lower: HWND) -> bool {
+            let mut at = upper;
+            while let Ok(next) = GetWindow(at, GW_HWNDNEXT) {
+                if next == lower {
+                    return true;
+                }
+                at = next;
+            }
+            false
+        }
+        unsafe {
+            let com = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();
+            let window = |title| {
+                CreateWindowExW(
+                    WS_EX_TOOLWINDOW, w!("STATIC"), title, WS_POPUP | WS_VISIBLE, 0, 0, 500, 400,
+                    None, None, None, None,
+                )
+                .unwrap()
+            };
+            let main = window(w!("Main"));
+            let other = window(w!("Another app"));
+            let mut r = crate::d2d_renderer::D2DRenderer::new(main, 500, 400, 1.0).unwrap();
+            let Some(dcomp) = r.dcomp_device.clone() else {
+                return;
+            };
+            assert!(is_above(other, main));
+
+            let mut popup =
+                TrayMenuWindow::create(main, &r.d2d_device, &r.dxgi_device, &dcomp).unwrap();
+            popup.prepare_at((200, 300), &mut r, TrayMenuState::default()).unwrap();
+            assert!(!popup.is_visible());
+            show(popup.hwnd());
+            assert!(popup.is_visible());
+            assert_eq!(GetFocus(), popup.hwnd(), "key presses have to reach it");
+            assert!(GetWindow(popup.hwnd(), GW_OWNER).is_err());
+            assert!(is_above(other, main), "the main window stays behind");
+
+            let press = |vk: u16| SendMessageW(popup.hwnd(), WM_KEYDOWN, Some(WPARAM(vk as usize)), None);
+            let _ = posted(main);
+            press(VK_UP.0);
+            press(VK_RETURN.0);
+            let exit = TrayMenuItemId::ExitApp.to_cmd_id();
+            let action = WM_APP_TRAY_POPUP_ACTION;
+            assert_eq!(posted(main), [(action, 0, 1), (action, exit, 0)]);
+            press(VK_ESCAPE.0);
+            assert!(!popup.is_visible());
+            assert_eq!(posted(main), [(WM_APP_TRAY_POPUP_CLOSED, 0, 0)]);
+            assert!(is_above(other, main), "nor does it come forward afterwards");
+
+            drop(popup);
+            drop(r);
+            let _ = DestroyWindow(other);
+            let _ = DestroyWindow(main);
+            if com {
+                CoUninitialize();
+            }
         }
     }
 
