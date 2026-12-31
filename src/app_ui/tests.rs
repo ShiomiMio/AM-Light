@@ -10001,7 +10001,10 @@ fn unit2_transitions_light_glass_idle_note_and_local_copy_proof() {
         card_radius: 90.0,
     });
     ui.album_bg_expand_spring.snap(1.0);
-    ui.step_and_render_ex(&mut renderer, 0.016, false);
+    // The page it came from fades out above it.
+    for _ in 0..40 {
+        ui.step_and_render_ex(&mut renderer, 0.016, false);
+    }
     let settled_red_pal = ui
         .album_bg_expand
         .as_ref()
@@ -24960,6 +24963,7 @@ fn dev_051_menus_backdrop_audiolink_perf_hud_proof() {
     let (hwnd, com_init, mut r) = create_offscreen_test_renderer(w!("AMLightDev051Proof"));
     r.resize(1280, 800, 1.0);
     let mut ui = AppUi::new(0);
+    ui.settings.language = i18n::AppLanguage::ZhCn;
     ui.settings.playback_backend = PlaybackBackend::AppleMusicNative;
     ui.settings.theme_mode = AppThemeMode::Dark;
     ui.settings.reduce_motion = true;
