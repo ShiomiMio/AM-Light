@@ -1,0 +1,115 @@
+===== local_library
+    Finished `test` profile [unoptimized] target(s) in 0.22s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 25 tests
+test app_ui::tests::local_library::a_locked_playlist_file_is_read_again_before_it_is_replaced ... ok
+test app_ui::tests::local_library::a_restored_list_that_did_not_start_can_be_started_again ... ok
+test app_ui::tests::local_library::a_scan_lets_failed_local_covers_load_again ... ok
+test app_ui::tests::local_library::a_song_that_fails_after_pause_does_not_start_the_next_one ... ok
+test app_ui::tests::local_library::cache_rows_that_name_kept_data_translate_in_all_languages ... ok
+test app_ui::tests::local_library::covers_do_not_sort_the_library_again ... ok
+test app_ui::tests::local_library::downloads_page_buttons_fit_their_labels_in_every_language ... ok
+test app_ui::tests::local_library::every_local_playlist_is_reachable_from_the_more_menu ... ok
+test app_ui::tests::local_library::every_playlist_is_reachable_from_the_batch_menu ... ok
+test app_ui::tests::local_library::file_changes_during_a_scan_queue_exactly_one_more_scan ... ok
+test app_ui::tests::local_library::imported_lyrics_reach_only_the_song_they_were_chosen_for ... ok
+test app_ui::tests::local_library::library_filter_takes_the_keys_and_belongs_to_its_page ... ok
+test app_ui::tests::local_library::library_pages_sort_and_filter ... ok
+test app_ui::tests::local_library::library_view_is_kept_until_something_changes ... ok
+test app_ui::tests::local_library::local_playlist_dialogs_draw_and_block_the_page_below ... ok
+test app_ui::tests::local_library::local_playlist_messages_translate_in_all_languages ... ok
+test app_ui::tests::local_library::local_playlists_are_created_edited_and_kept_after_restart ... ok
+test app_ui::tests::local_library::lyrics_offset_comes_back_with_its_song ... ok
+test app_ui::tests::local_library::names_inside_a_letter_follow_pinyin_order ... ok
+test app_ui::tests::local_library::playlist_file_holds_no_server_login ... ok
+test app_ui::tests::local_library::removed_local_songs_stay_removed_after_a_scan_until_restored ... ok
+test app_ui::tests::local_library::searching_a_sorted_library_gives_the_same_list_as_sorting_the_matches ... ok
+test app_ui::tests::local_library::sorting_a_large_library_stays_fast ... ok
+test app_ui::tests::local_library::switching_the_lyrics_source_keeps_imported_lyrics ... ok
+test app_ui::tests::local_library::the_link_field_of_a_page_that_was_left_takes_no_clicks ... ok
+
+test result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 1672 filtered out; finished in 7.44s
+
+===== large_library
+    Finished `test` profile [unoptimized] target(s) in 0.18s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 5 tests
+test app_ui::tests::large_library::a_list_in_use_elsewhere_still_gets_its_covers ... ok
+test app_ui::tests::large_library::found_covers_reach_every_kept_list_without_working_it_out_again ... ok
+test app_ui::tests::large_library::songs_on_screen_get_their_covers_looked_up_before_those_scrolled_away ... ok
+test app_ui::tests::large_library::typing_in_the_filter_keeps_the_sorted_library ... ok
+test app_ui::tests::local_library::sorting_a_large_library_stays_fast ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 1692 filtered out; finished in 0.17s
+
+===== library_view
+    Finished `test` profile [unoptimized] target(s) in 0.17s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 1 test
+test app_ui::tests::local_library::library_view_is_kept_until_something_changes ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1696 filtered out; finished in 0.00s
+
+===== key_focus
+    Finished `test` profile [unoptimized] target(s) in 0.18s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 10 tests
+test app_ui::key_focus::tests::a_dialog_keeps_the_focus_until_it_closes ... ok
+test app_ui::key_focus::tests::a_finger_moves_the_page_under_it ... ok
+test app_ui::key_focus::tests::arrows_change_a_focused_slider ... ok
+test app_ui::key_focus::tests::arrows_follow_the_layout ... ok
+test app_ui::key_focus::tests::arrows_scroll_the_page_until_the_ring_shows ... ok
+test app_ui::key_focus::tests::enter_activates_space_plays_and_a_click_hides_the_ring ... ok
+test app_ui::key_focus::tests::focus_follows_the_row_and_scrolls_it_into_view ... ok
+test app_ui::key_focus::tests::keys_ignore_position_but_not_content ... ok
+test app_ui::key_focus::tests::reveal_scrolls_no_further_than_needed ... ok
+test app_ui::key_focus::tests::tab_visits_each_list_once_and_goes_round ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 1687 filtered out; finished in 0.02s
+
+===== sidebar
+    Finished `test` profile [unoptimized] target(s) in 0.19s
+     Running unittests src\lib.rs (target\debug\build\am-light/481307bc906a92d4\out\am_light_lib-481307bc906a92d4.exe)
+
+running 34 tests
+test app_ui::context_menu::footer_popover_layout_tests::sidebar_footer_popover_stays_above_anchor_and_comfortable_with_many_plugins ... ok
+test app_ui::detail_tests::a_cut_title_stays_in_its_gap_while_the_sidebar_moves ... ok
+test app_ui::input_tests::escape_closes_the_sidebar_drawer_and_edit_mode ... ok
+test app_ui::player_tests::custom_bg_transform_and_sidebar_transparency_actions ... ok
+test app_ui::player_tests::sidebar_search_row_opens_the_search_page_with_a_centred_search_bar ... ok
+test app_ui::sidebar::sidebar_zero_copy_tests::offscreen_d2d_json_slot_layout_reorder_inject_and_safemode_proof ... ok
+test app_ui::sidebar::sidebar_zero_copy_tests::sidebar_virtual_playlist_extras_matches_merged_list_and_deduplicates ... ok
+test app_ui::sidebar_edit::tests::a_row_follows_the_pointer_and_stays_where_it_is_dropped ... ok
+test app_ui::sidebar_edit::tests::rows_the_user_never_moved_stay_behind_their_neighbour ... ok
+test app_ui::sidebar_edit::tests::the_edge_of_the_sidebar_drags_between_its_limits ... ok
+test app_ui::sidebar_nav::tests::edge_fades_show_only_where_rows_continue ... ok
+test app_ui::sidebar_nav::tests::escape_and_back_close_the_overlay_sidebar_first ... ok
+test app_ui::sidebar_nav::tests::folded_sections_survive_a_restart ... ok
+test app_ui::sidebar_nav::tests::overlay_sidebar_floats_inside_the_window_and_leaves_it_completely ... ok
+test app_ui::sidebar_nav::tests::pages_without_a_row_have_no_selection ... ok
+test app_ui::sidebar_nav::tests::revealing_a_row_moves_only_as_far_as_needed ... ok
+test app_ui::sidebar_nav::tests::selection_stays_on_its_row_while_a_section_above_moves ... ok
+test app_ui::tests::am_sidebar_cache_refresh_and_auth_clears_isolate_other_backends ... ok
+test app_ui::tests::concentric_top_bar_and_sidebar_footer_corner_math ... ok
+test app_ui::tests::cover_flow_no_banner_sidebar_adaptation_and_full_window_stage_proof ... ok
+test app_ui::tests::external_smtc_sidebar_and_library_never_fall_through_to_apple_music ... ok
+test app_ui::tests::netease_backend_never_restores_bilibili_sidebar_playlists_from_disk_cache ... ok
+test app_ui::tests::netease_ui::netease_sidebar_split_inbox_and_non_glass_listen_together_proofs ... ok
+test app_ui::tests::round6_frosted_4way_border_switch_and_bili_sidebar_overhaul ... ok
+test app_ui::tests::sidebar_footer_identity_icons_and_theme_hover_proof ... ok
+test app_ui::tests::sidebar_footer_popover_d2d_visual_proof ... ok
+test app_ui::tests::sidebar_footer_real_double_click_opens_settings_and_outside_closes ... ok
+test app_ui::tests::sidebar_footer_user_profile_toggle_proof ... ok
+test app_ui::tests::sidebar_frosted_glass_right_reflection_real_d2d_proof ... ok
+test app_ui::tests::sidebar_reflection_continuous_during_album_open_settled_and_close ... ok
+test app_ui::tests::stale_async_sidebar_and_library_cards_rejected_after_switch_and_logout ... ok
+test app_ui::tests::unit4_batch1_sidebar_reflect_cache_local_rows_and_exclusive_rev_proof ... ok
+test backends::adapters::tests::backend_adapters_report_consistent_sidebar_labels_and_auth_status ... ok
+test d2d_renderer::glass::sidebar_banding_tests::sidebar_frosted_glass_zero_banding_fp16_and_tpdf_dither_proof ... ok
+
+test result: ok. 34 passed; 0 failed; 0 ignored; 0 measured; 1663 filtered out; finished in 12.71s
+
