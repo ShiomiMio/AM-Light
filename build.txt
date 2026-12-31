@@ -1,0 +1,6 @@
+    Updating crates.io index
+   Compiling am-light v0.5.1 (D:\a\AM-Light\AM-Light)
+   Compiling windows v0.62.2
+    Finished `test` profile [unoptimized] target(s) in 3m 16s
+  Executable unittests src\lib.rs (target\debug\build\am-light/7f3f0078e980caf8\out\am_light_lib-7f3f0078e980caf8.exe)
+  Executable tests\regression.rs (target\debug\build\am-light/050b41a547702b31\out\regression-050b41a547702b31.exe)
