@@ -28,7 +28,7 @@ impl SettingsSurface {
     pub(in crate::app_ui) fn spots(&self, ui: &AppUi) -> Vec<SettingsSpot<'_>> {
         let open = ui.settings_nav.active_subpage.unwrap_or(Section::General);
         let mut spots: Vec<SettingsSpot> = Vec::new();
-        for (i, (rect, link)) in self.links.iter().enumerate() {
+        for (rect, link) in &self.links {
             let (spot, focused) = match link {
                 Link::Search => {
                     let on = self.focused || self.key_focus == Some(KeyFocus::Search);
@@ -42,7 +42,15 @@ impl SettingsSurface {
                 Link::Target(_) => (Spot::Result, false),
                 Link::WindowControl(cmd) => (Spot::Window(*cmd), false),
             };
-            spots.push(SettingsSpot { key: debug_key(&("settings", i)), rect: *rect, spot, focused });
+            // Not its number, which changes when a search begins.
+            let key = match link {
+                Link::Search => debug_key(&"settings search"),
+                Link::Clear => debug_key(&"settings clear"),
+                Link::Category(section) => debug_key(&("settings", section)),
+                Link::Target(item) => debug_key(&("settings", item.section, item.label)),
+                Link::WindowControl(cmd) => debug_key(&("settings", cmd)),
+            };
+            spots.push(SettingsSpot { key, rect: *rect, spot, focused });
         }
         let first = spots.len();
         for h in &self.hits {

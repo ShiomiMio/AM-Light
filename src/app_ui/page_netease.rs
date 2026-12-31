@@ -1061,7 +1061,7 @@ impl AppUi {
                 RectF::new(tx, rect.y + 10.0, tw, 21.0),
                 13.8,
                 600,
-                if current.is_some() { accent } else { Theme::text_primary() },
+                if current.is_some() { Theme::accent_ink() } else { Theme::text_primary() },
                 TextAlign::Left,
                 true,
                 false,
@@ -1209,7 +1209,7 @@ impl AppUi {
                     let item = ShelfItems::Cards(items).get(mi);
                     let current = self.shelf_card_current(&item);
                     let name = RectF::new(cover.x, cover.bottom() + 6.0, cover.w, 32.0);
-                    let color = if current.is_some() { Theme::accent() } else { Theme::text_primary() };
+                    let color = if current.is_some() { Theme::accent_ink() } else { Theme::text_primary() };
                     let title = i18n::translate_ui_text(&card.title);
                     r.draw_text_wrapped_ellipsis(&title, name, 12.0, 500, color, TextAlign::Left);
                     self.draw_ne_card_buttons(r, &page, &item, whole, cover, 10.0, art, hov_t);

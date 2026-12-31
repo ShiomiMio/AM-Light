@@ -3630,7 +3630,7 @@ impl AppUi {
                     12.5,
                     if is_active { 600 } else { 500 },
                     if is_active {
-                        Theme::accent()
+                        Theme::accent_ink_over(Theme::sidebar_opaque(), Theme::row_active())
                     } else {
                         Theme::text_primary()
                     },
@@ -3645,7 +3645,7 @@ impl AppUi {
                     12.3,
                     if is_active { 600 } else { 500 },
                     if is_active {
-                        Theme::accent()
+                        Theme::accent_ink_over(Theme::sidebar_opaque(), Theme::row_active())
                     } else {
                         Theme::text_primary()
                     },

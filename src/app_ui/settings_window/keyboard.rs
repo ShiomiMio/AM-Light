@@ -101,7 +101,8 @@ impl SettingsSurface {
         ctrl: bool,
         shift: bool,
     ) -> bool {
-        if ctrl || self.prompt_open || ui.show_output_device_popover || ui.settings_overlay_has_child_modal() {
+        let modal = self.scoped(ui, |_, ui| ui.settings_overlay_has_child_modal());
+        if ctrl || self.prompt_open || ui.show_output_device_popover || modal {
             return false;
         }
         if vk == TAB {
@@ -140,8 +141,14 @@ impl SettingsSurface {
                 HOME => 0,
                 _ => last,
             };
+            let on_list = self.one_column && !self.page_open;
             if next != section || ui.settings_nav.active_detail.is_some() {
                 self.select(ui, Section::ALL[next], None, None);
+            }
+            if on_list {
+                // Moves the ring; Space or Enter opens the page.
+                self.page_open = false;
+                self.slide = None;
             }
             return true;
         }
@@ -231,6 +238,11 @@ impl SettingsSurface {
         match self.key_focus {
             None | Some(KeyFocus::Search) => return false,
             Some(_) if repeated => {}
+            Some(KeyFocus::Sidebar) if self.one_column => {
+                let section = ui.settings_nav.active_subpage.unwrap_or(Section::General);
+                self.select(ui, section, None, None);
+                self.key_focus = Some(KeyFocus::Back);
+            }
             Some(KeyFocus::Sidebar) => self.tab_steps += 1,
             Some(KeyFocus::Back) => self.navigate(ui, UiAction::CloseSettingsDetail),
             Some(KeyFocus::Page(..)) => {
@@ -254,24 +266,28 @@ impl SettingsSurface {
             return None;
         }
         let stops = stops(ui);
-        let before = 2 + usize::from(has_back);
+        // What stands before the page. One column shows only part of it at a time.
+        let first: &[KeyFocus] = match (self.one_column, has_back) {
+            (false, false) => &[KeyFocus::Search, KeyFocus::Sidebar],
+            (false, true) => &[KeyFocus::Search, KeyFocus::Sidebar, KeyFocus::Back],
+            (true, true) => &[KeyFocus::Back],
+            (true, false) if self.query.trim().is_empty() => &[KeyFocus::Search, KeyFocus::Sidebar],
+            (true, false) => &[KeyFocus::Search],
+        };
+        let before = first.len();
+        // Without a ring Tab goes to the page, or to the first control of the one column.
+        let start = if !self.one_column { 1 } else { -i32::from(steps > 0) };
         let current = match self.key_focus {
-            Some(KeyFocus::Search) => 0,
-            Some(KeyFocus::Back) if has_back => 2,
             Some(KeyFocus::Page(x, y)) => {
-                nearest(&stops, x, y - ui.scroll_y).map_or(1, |i| before + i)
+                nearest(&stops, x, y - ui.scroll_y).map_or(start, |i| (before + i) as i32)
             }
-            _ => 1,
+            focus => first.iter().position(|f| Some(*f) == focus).map_or(start, |i| i as i32),
         };
         let count = (before + stops.len()) as i32;
-        let next = (current as i32 + steps).rem_euclid(count) as usize;
-        if next < before {
-            self.key_focus = Some(match next {
-                0 => KeyFocus::Search,
-                1 => KeyFocus::Sidebar,
-                _ => KeyFocus::Back,
-            });
-            if next == 0 {
+        let next = (current + steps).rem_euclid(count) as usize;
+        if let Some(focus) = first.get(next).copied() {
+            self.key_focus = Some(focus);
+            if focus == KeyFocus::Search {
                 self.focused = true;
                 self.query_edit.select_all(TextFieldId::SettingsSearch, &self.query);
             }

@@ -335,6 +335,24 @@ const SCENES: &[(&str, SceneFn)] = &[
         s.frames(3);
         s.act(UiAction::ClearUpcomingQueue);
     }),
+    ("queue_removed", |s| {
+        s.home();
+        s.ui.hybrid_queue = s.tracks(0..12);
+        s.ui.hybrid_queue_index = 4;
+        s.ui.hybrid_queue_active = true;
+        s.frames(3);
+        s.act(UiAction::ToggleQueuePopover);
+        s.frames(3);
+        s.act(UiAction::RemoveQueueIndex(6));
+    }),
+    ("home_failed", |s| {
+        s.home();
+        s.ui.home_sections.clear();
+        s.ui.home_shelves.clear();
+        s.ui.home_playlists.clear();
+        s.ui.home_albums.clear();
+        s.ui.home_songs.clear();
+    }),
     ("player_link", |s| {
         s.home();
         s.act(UiAction::SetSleepTimer(30));
@@ -1054,6 +1072,10 @@ const STRIPS: &[(&str, SceneFn, SceneFn)] = &[
         s.settings_click(|a| matches!(a, UiAction::OpenSettingsDetail(SettingsDetailPage::DesktopLyrics)));
     }),
     ("move_settings_pop", |s| s.settings_detail(SettingsDetailPage::DesktopLyrics), |s| {
+        s.settings_click(|a| matches!(a, UiAction::CloseSettingsDetail));
+    }),
+    // Only in a narrow window, where the list of sections and the page take turns.
+    ("move_settings_list", |s| s.settings(SettingsSectionId::Lyrics), |s| {
         s.settings_click(|a| matches!(a, UiAction::CloseSettingsDetail));
     }),
     ("move_toast", |s| s.home(), |s| s.toast("已添加到资料库", false)),

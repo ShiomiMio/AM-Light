@@ -992,6 +992,7 @@ impl AppUi {
         }
         if edited && id == TextFieldId::DetailFilter {
             self.detail_data_rev = self.detail_data_rev.wrapping_add(1);
+            self.reveal_detail_filter();
         }
     }
 

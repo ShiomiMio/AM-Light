@@ -1516,6 +1516,22 @@ pub fn append_to_queue(track: AgentTrackInput) -> bool {
     true
 }
 
+/// Songs that come back to a shuffled list go to the end of its order from before the shuffle. This
+/// puts that order right again, if `order` has the same songs.
+pub fn restore_unshuffled_order(order: &[AgentTrackInput]) {
+    let Ok(mut g) =
+        PLAYER.lock_timeout(PLAYER_QUICK_LOCK_TIMEOUT, "native_player::restore_unshuffled_order")
+    else {
+        return;
+    };
+    if !g.original_queue.is_empty()
+        && order.len() == g.original_queue.len()
+        && g.original_queue.iter().all(|t| order.contains(t))
+    {
+        g.original_queue = order.to_vec();
+    }
+}
+
 /// Makes `q` the live queue starting at `idx`, shuffled around that track when shuffle is on.
 fn install_queue_locked(g: &mut PlayerShared, q: Vec<AgentTrackInput>, idx: usize, gen: u64) {
     if q.is_empty() {

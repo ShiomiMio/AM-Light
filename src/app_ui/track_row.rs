@@ -312,7 +312,7 @@ impl AppUi {
         }
 
         let title_color = if active {
-            Theme::accent()
+            Theme::accent_row_ink()
         } else if is_ne_inline && ne.play == netease_api::NePlayAccess::Unavailable {
             Theme::text_muted()
         } else {
@@ -456,7 +456,7 @@ impl AppUi {
     fn paint_row_number(r: &mut D2DRenderer, lead: RectF, number: usize, p: &TrackRowPaint<'_>) {
         let glyph = |s: f32| RectF::new(lead.center_x() - s * 0.5, lead.center_y() - s * 0.5, s, s);
         let hov = p.hov_t.clamp(0.0, 1.0);
-        let accent = Theme::accent();
+        let accent = Theme::accent_row_ink();
         if p.is_cur && p.is_playing && !p.is_loading {
             if hov < 0.98 {
                 r.draw_live_equalizer_bars(glyph(20.0), accent.with_alpha(1.0 - hov), &p.bars, true);
