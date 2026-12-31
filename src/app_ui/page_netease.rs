@@ -69,6 +69,23 @@ pub(in crate::app_ui) fn parse_toplist_preview(card: &PlatformCard) -> (String, 
     (freq, tracks)
 }
 
+const NE_GRID_GAP: f32 = 15.0;
+
+/// Playlist covers side by side on a page `w` wide.
+fn ne_grid_columns(w: f32) -> usize {
+    if w >= 920.0 {
+        6
+    } else if w >= 720.0 {
+        5
+    } else if w >= 520.0 {
+        4
+    } else if w >= 380.0 {
+        3
+    } else {
+        2
+    }
+}
+
 /// Draws the top-left headphone icon + compact play-count pill on NetEase playlist/podcast covers.
 fn draw_play_count_badge(r: &mut D2DRenderer, cover: RectF, play_count: u64) {
     let label = netease_api::format_compact_play_count(play_count);
@@ -470,6 +487,21 @@ impl AppUi {
         y + rows as f32 * card_h + rows.saturating_sub(1) as f32 * 14.0
     }
 
+    /// Two rows of placeholders where `draw_ne_playlist_grid` will put its cards.
+    fn draw_ne_grid_skeleton(&self, r: &mut D2DRenderer, x0: f32, y: f32, w: f32) -> f32 {
+        let cols = ne_grid_columns(w);
+        let card_w = (w - NE_GRID_GAP * (cols - 1) as f32) / cols as f32;
+        let step = card_w + 46.0 + 16.0;
+        for i in 0..cols * 2 {
+            let (row, col) = (i / cols, i % cols);
+            let a = self.skeleton_pulse_alpha(row as f32 * 0.48 + col as f32 * 0.24);
+            let x = x0 + col as f32 * (card_w + NE_GRID_GAP);
+            let rect = RectF::new(x, y + row as f32 * step, card_w, card_w + 46.0);
+            Self::draw_skeleton_card(r, rect, a, row * 5 + col * 3);
+        }
+        y + 2.0 * step
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn draw_ne_playlist_grid(
         &mut self,
@@ -482,18 +514,8 @@ impl AppUi {
         max_items: usize,
         one_row: bool,
     ) -> f32 {
-        let gap = 15.0f32;
-        let cols = if w >= 920.0 {
-            6
-        } else if w >= 720.0 {
-            5
-        } else if w >= 520.0 {
-            4
-        } else if w >= 380.0 {
-            3
-        } else {
-            2
-        };
+        let gap = NE_GRID_GAP;
+        let cols = ne_grid_columns(w);
         let shown = if one_row {
             items.len().min(cols).min(max_items)
         } else {
@@ -615,9 +637,11 @@ impl AppUi {
             r.stroke_rounded_rect_inset(rect, radius, Theme::separator(), 0.9);
 
             let (freq, tracks) = parse_toplist_preview(card);
+            let title_w = (rect.w * 0.62).max(100.0);
+            let freq_w = (rect.w - 44.0 - title_w).max(104.0);
             r.draw_text(
                 &card.title,
-                RectF::new(rect.x + 18.0, rect.y + 13.0, (rect.w * 0.62).max(100.0), 24.0),
+                RectF::new(rect.x + 18.0, rect.y + 13.0, title_w, 24.0),
                 16.2,
                 700,
                 Theme::text_primary(),
@@ -627,7 +651,7 @@ impl AppUi {
             );
             r.draw_text(
                 &freq,
-                RectF::new(rect.right() - 122.0, rect.y + 15.0, 104.0, 20.0),
+                RectF::new(rect.right() - 18.0 - freq_w, rect.y + 15.0, freq_w, 20.0),
                 11.4,
                 400,
                 Theme::text_muted(),
@@ -876,10 +900,10 @@ impl AppUi {
                 // An empty list is still loading; a category that failed has no entry.
                 let cat = NE_BROWSE_TABS[active_tab];
                 if let Some(cards) = self.ne_browse_cat_cards.get(cat).cloned() {
+                    y = draw_ne_heading(self, r, area, x0, y, w, cat, None, None);
                     if cards.is_empty() {
-                        y = self.draw_skeleton_card_grid(r, x0, y, w, 2);
+                        y = self.draw_ne_grid_skeleton(r, x0, y, w);
                     } else {
-                        y = draw_ne_heading(self, r, area, x0, y, w, cat, None, None);
                         y = self.draw_ne_playlist_grid(r, win_h, x0, y, w, &cards, 24, false);
                         y += 24.0;
                     }

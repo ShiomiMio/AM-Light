@@ -662,9 +662,10 @@ impl AppUi {
             RectF::new(pop.x + 26.0, iy + 4.0, 16.0, 16.0),
             Theme::text_primary().with_alpha(0.86),
         );
+        let sleep_w = Self::fitted_w(r, "定时关闭", 13.0, 500, 2.0, 86.0).min(pop.w - 68.0);
         r.draw_text(
             "定时关闭",
-            RectF::new(pop.x + 50.0, iy + 3.0, 86.0, 18.0),
+            RectF::new(pop.x + 50.0, iy + 3.0, sleep_w, 18.0),
             13.0,
             500,
             Theme::text_primary(),
@@ -683,7 +684,7 @@ impl AppUi {
             };
             r.draw_text(
                 &sleep_status,
-                RectF::new(pop.x + 136.0, iy + 3.0, pop.w - 154.0, 18.0),
+                RectF::new(pop.x + 50.0 + sleep_w, iy + 3.0, pop.w - 68.0 - sleep_w, 18.0),
                 11.4,
                 600,
                 sleep_accent,

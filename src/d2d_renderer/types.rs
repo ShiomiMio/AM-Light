@@ -163,7 +163,7 @@ impl UiSurfaceStyle {
         match self {
             Self::LiquidGlass => "液态玻璃",
             Self::FrostedGlass => "毛玻璃",
-            Self::Solid => "Solid",
+            Self::Solid => "不透明",
         }
     }
 

@@ -1288,7 +1288,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ("播放与音频", ["播放與音訊", "Playback & Audio", "再生とオーディオ", "재생 및 오디오"]),
         ("外观与主题", ["外觀與主題", "Appearance & Themes", "外観とテーマ", "외관 및 테마"]),
         ("搜索设置", ["搜尋設定", "Search settings", "設定を検索", "설정 검색"]),
-        ("搜索结果", ["搜尋結果", "Search results", "検索結果", "검색 결과"]),
+        ("搜索结果", ["搜尋結果", "Search Results", "検索結果", "검색 결과"]),
         ("快捷键", ["快速鍵", "Keyboard Shortcuts", "キーボードショートカット", "단축키"]),
         ("网络代理", ["網路代理", "Network Proxy", "ネットワークプロキシ", "네트워크 프록시"]),
         ("毛玻璃边框", ["磨砂玻璃邊框", "Frosted Glass Borders", "すりガラスの境界線", "반투명 유리 테두리"]),
@@ -2546,6 +2546,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         // Surface style (3-way), 4-slot custom theme & solid/gradient background
         ("表面材质", ["表面材質", "Surface Style", "サーフェスの質感", "표면 스타일"]),
         ("毛玻璃", ["毛玻璃", "Frosted Glass", "すりガラス", "반투명 유리"]),
+        ("不透明", ["不透明", "Solid", "不透明", "불투명"]),
         ("毛玻璃不透明度", [
             "毛玻璃不透明度",
             "Frosted Glass Opacity",

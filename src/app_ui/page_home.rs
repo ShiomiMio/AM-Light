@@ -2673,11 +2673,9 @@ impl AppUi {
             line(r, detail, detail_h - 6.0, 13.5, 400, Theme::text_secondary());
         }
         if let Some((label, action)) = button {
-            let bw = r.measure_single_line_text_width(&i18n::ui_label(label), 12.0, 600) + 44.0;
-            let bw = bw.ceil().max(112.0);
-            let accent = Theme::accent();
+            let bw = Self::fitted_w(r, label, 13.0, 600, 34.0, 112.0);
             let rect = RectF::new(cx - bw * 0.5, cy + 20.0, bw, 34.0);
-            self.draw_ipad_pill_btn(r, rect, label, Some(accent), false, Some(action));
+            self.draw_empty_state_button(r, rect, label, Some(Theme::accent()), action);
             cy += button_h;
         }
         // The page adds room for the player bar below this. A message that fits must not scroll.
@@ -2898,7 +2896,7 @@ impl AppUi {
     }
 
     /// Placeholder of a square card. `seed` varies the length of its text lines.
-    fn draw_skeleton_card(r: &mut D2DRenderer, rect: RectF, a: f32, seed: usize) {
+    pub(in crate::app_ui) fn draw_skeleton_card(r: &mut D2DRenderer, rect: RectF, a: f32, seed: usize) {
         let cover = RectF::new(rect.x, rect.y, rect.w, rect.w);
         r.fill_rounded_rect(cover, COVER_RADIUS, Theme::ink(a));
         r.stroke_rounded_rect_inset(cover, COVER_RADIUS, Theme::ink(0.05 + a * 0.65), 1.0);
@@ -3046,6 +3044,29 @@ impl AppUi {
             true,
             false,
         );
+        if self.route == PageRoute::LibPlaylists && !cards.is_empty() {
+            // A small count beside the title, as on the other library pages.
+            let n = cards.len();
+            let count = if self.settings.playback_backend == PlaybackBackend::Bilibili {
+                format!("{n} 项")
+            } else {
+                format!("{n} 个播放列表")
+            };
+            let count_x = x0 + Self::fitted_w(r, heading, 28.0, 700, 6.0, 0.0) + 8.0;
+            let count_w = Self::fitted_w(r, &count, 12.8, 500, 2.0, 0.0);
+            if count_x + count_w <= x0 + head_w {
+                r.draw_text(
+                    &count,
+                    RectF::new(count_x, y + 8.0, count_w, 26.0),
+                    12.8,
+                    500,
+                    Theme::text_secondary(),
+                    TextAlign::Left,
+                    true,
+                    false,
+                );
+            }
+        }
         if show_pl_refresh {
             self.draw_playlists_refresh_header_pill(r, x0, y + 2.0, w, pl_refresh_w);
         }

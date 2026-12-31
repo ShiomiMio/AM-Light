@@ -1179,14 +1179,19 @@ impl AppUi {
 
         // Filter segmented pills (`BiliDynamicFilter::ALL`: 视频 / 全部动态).
         let active_filter = self.bili_social.dyn_filter;
-        let mut fx = x0 + title_w + 22.0;
-        for filter in BiliDynamicFilter::ALL {
+        let widths = BiliDynamicFilter::ALL.map(|f| {
+            (r.measure_single_line_text_width(&ui_label(f.label()), 12.6, 600) + 24.0).max(74.0)
+        });
+        // Too narrow for one line: the filters go below the title.
+        let beside = title_w + 22.0 + widths.iter().map(|pw| pw + 8.0).sum::<f32>() < w - 82.0;
+        let mut fx = if beside { x0 + title_w + 22.0 } else { x0 };
+        let fy = if beside { y + 3.0 } else { y + 43.0 };
+        for (filter, pw) in BiliDynamicFilter::ALL.into_iter().zip(widths) {
             let lbl = filter.label();
-            let pw = (r.measure_single_line_text_width(&ui_label(lbl), 12.6, 600) + 24.0).max(74.0);
-            if fx + pw < x0 + w - 90.0 {
+            if fx + pw <= x0 + w {
                 self.draw_bili_pill_button(
                     r,
-                    RectF::new(fx, y + 3.0, pw, 30.0),
+                    RectF::new(fx, fy, pw, 30.0),
                     "bili_dyn_f",
                     lbl,
                     None,
@@ -1207,7 +1212,7 @@ impl AppUi {
             false,
             UiAction::RefreshBiliDynamic,
         );
-        y += 48.0;
+        y += if beside { 48.0 } else { 86.0 };
 
         // Followed UP horizontal avatar strip.
         let ups = std::mem::take(&mut self.bili_social.dyn_ups);
@@ -1385,9 +1390,11 @@ impl AppUi {
         w: f32,
     ) -> f32 {
         let is_light = Theme::is_light();
+        // Two buttons stand beside the title once signed in.
+        let title_w = if self.bili_is_logged_in() { (w - 200.0).max(120.0) } else { w };
         r.draw_text(
             "我的收藏",
-            RectF::new(x0, y - 2.0, (w - 200.0).max(120.0), 38.0),
+            RectF::new(x0, y - 2.0, title_w, 38.0),
             28.0,
             700,
             bili_text_primary(is_light),

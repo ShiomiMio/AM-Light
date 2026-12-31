@@ -1480,7 +1480,7 @@ static ROWS: &[Row] = &[
     ("请使用哔哩哔哩 App 扫码登录", ["請使用嗶哩嗶哩 App 掃碼登入", "Scan with the Bilibili app to sign in", "Bilibili アプリで QR コードをスキャンしてログインしてください", "Bilibili 앱으로 QR 코드를 스캔해 로그인하세요"]),
     ("登录成功！正在同步 B 站账号与收藏夹...", ["登入成功！正在同步 B 站帳號與收藏夾…", "Signed in! Syncing your Bilibili account and favorites…", "ログインしました！Bilibili のアカウントとお気に入りを同期中…", "로그인 성공! Bilibili 계정과 즐겨찾기 동기화 중…"]),
     ("已扫码，请在手机端确认登录", ["已掃碼，請在手機端確認登入", "Scanned. Confirm on your phone", "スキャンしました。スマートフォンでログインを確認してください", "스캔됨. 휴대폰에서 로그인을 확인하세요"]),
-    ("二维码已过期，请点击刷新", ["QR Code 已過期，請點擊重新整理", "The QR code expired. Click to refresh", "QR コードの有効期限が切れました。クリックして更新してください", "QR 코드가 만료되었습니다. 클릭하여 새로고침하세요"]),
+    ("二维码已过期，请点击刷新", ["QR Code 已過期，請點擊重新整理", "The QR code expired. Click to refresh", "QR コードの期限が切れました。クリックで更新", "QR 코드가 만료되었습니다. 클릭하여 새로고침하세요"]),
     ("等待扫码响应...", ["等待掃碼回應…", "Waiting for the scan…", "スキャンを待っています…", "스캔 대기 중…"]),
     ("B 站用户", ["B 站使用者", "Bilibili User", "Bilibili ユーザー", "Bilibili 사용자"]),
     ("Cookie 已过期或无效，请重新扫码登录或粘贴最新 SESSDATA", ["Cookie 已過期或無效，請重新掃碼登入或貼上最新 SESSDATA", "The cookie is expired or invalid. Scan to sign in again or paste a new SESSDATA", "Cookie が期限切れか無効です。QR コードで再度ログインするか、最新の SESSDATA を貼り付けてください", "쿠키가 만료되었거나 잘못되었습니다. 다시 스캔해 로그인하거나 최신 SESSDATA를 붙여넣으세요"]),

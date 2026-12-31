@@ -277,7 +277,8 @@ impl AppUi {
         let panel_bg = if is_light {
             Color::rgb(255, 255, 255)
         } else {
-            Theme::settings_canvas_bg().with_alpha(1.0)
+            // Brighter than the page below it, like every other surface that floats.
+            Theme::popover_surface().with_alpha(1.0)
         };
 
         // Light scrim so clicking outside cleanly closes the popover
