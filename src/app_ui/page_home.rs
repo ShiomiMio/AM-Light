@@ -894,7 +894,7 @@ impl AppUi {
         let tw = (rect.right() - tx - 40.0).max(40.0);
         let accent = Theme::accent();
         let lines = [
-            (title, 9.0, 20.0, 13.8, 500, if current.is_some() { accent } else { Theme::text_primary() }),
+            (title, 9.0, 20.0, 13.8, 500, if current.is_some() { Theme::accent_ink() } else { Theme::text_primary() }),
             (subtitle, 31.0, 17.0, 12.0, 400, Theme::text_secondary()),
         ];
         for (text, top, h, size, weight, color) in lines {
@@ -1511,7 +1511,7 @@ impl AppUi {
                 &joined
             };
             let lines = [
-                (title, 7.0, 20.0, 13.8, 500, if current.is_some() { accent } else { Theme::text_primary() }),
+                (title, 7.0, 20.0, 13.8, 500, if current.is_some() { Theme::accent_ink() } else { Theme::text_primary() }),
                 (second_line, 29.0, 17.0, 12.0, 400, Theme::text_secondary()),
             ];
             for (text, top, h, size, weight, color) in lines {
@@ -2225,7 +2225,8 @@ impl AppUi {
                 let fill = if Theme::is_light() { 0.12 } else { 0.20 };
                 r.fill_rounded_rect(badge, 11.0, accent.with_alpha(fill));
                 r.stroke_rounded_rect_inset(badge, 11.0, accent.with_alpha(0.32), 0.8);
-                r.draw_text(badge_txt, badge, 11.2, 600, accent, TextAlign::Center, true, false);
+                let ink = Theme::accent_ink_over(Theme::bg_primary(), accent.with_alpha(fill));
+                r.draw_text(badge_txt, badge, 11.2, 600, ink, TextAlign::Center, true, false);
             }
         }
         y = content_y - 4.0;

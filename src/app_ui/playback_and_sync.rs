@@ -97,6 +97,15 @@ impl AppUi {
                 || kind.starts_with("webdav-")
                 || kind.starts_with("subsonic-")
         };
+        // A menu of a song knows where that song comes from, whatever page is behind it.
+        let menu_song = match self.context_menu.as_ref().map(|m| &m.target) {
+            Some(ContextMenuTarget::Track(tr)) => Some(tr.id.as_str()),
+            Some(ContextMenuTarget::NowPlaying) => self.smtc.adam_id.as_deref(),
+            _ => None,
+        };
+        if let Some(id) = menu_song.filter(|id| !id.is_empty()) {
+            return is_local_id(id);
+        }
         if self.route == PageRoute::LocalMusic {
             return true;
         }
@@ -105,14 +114,8 @@ impl AppUi {
         }
         if let Some(ref cm) = self.context_menu {
             match &cm.target {
-                ContextMenuTarget::Track(tr) if is_local_id(&tr.id) => return true,
                 ContextMenuTarget::Container { kind, .. } if is_local_kind(kind) => return true,
                 ContextMenuTarget::PlaylistCard { card, .. } if is_local_kind(&card.kind) => {
-                    return true;
-                }
-                ContextMenuTarget::NowPlaying
-                    if self.smtc.adam_id.as_deref().is_some_and(is_local_id) =>
-                {
                     return true;
                 }
                 _ => {}
@@ -133,8 +136,18 @@ impl AppUi {
             && !self.smtc.adam_id.as_deref().is_none_or(is_local_id)
     }
 
+    /// The same for a link to one of the current song's artists.
+    pub(in crate::app_ui) fn is_artist_of_online_song(&self, artist: &str) -> bool {
+        let artist = artist.trim();
+        self.context_menu.is_none()
+            && !self.smtc.adam_id.as_deref().is_none_or(is_local_id)
+            && (self.smtc.artist.trim() == artist
+                || backends::split_artist_names(&self.smtc.artist, None).iter().any(|a| a == artist))
+    }
+
     pub(in crate::app_ui) fn navigate_to_artist_exact(&mut self, artist_name: String) {
-        let is_local_ctx = self.is_current_nav_context_local();
+        let is_local_ctx =
+            self.is_current_nav_context_local() && !self.is_artist_of_online_song(&artist_name);
         self.context_menu = None;
         self.show_more_popover = false;
         self.more_popover_artist_submenu_open = false;

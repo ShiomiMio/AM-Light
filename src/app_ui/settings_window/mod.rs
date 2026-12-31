@@ -2334,7 +2334,7 @@ impl SettingsSurface {
         let mut x = rect.x;
         for (part, weight, color) in [
             (&label[..a], 400, ink),
-            (&label[a..b], 600, Theme::accent()),
+            (&label[a..b], 600, Theme::accent_ink_over(Theme::bg_elevated(), Theme::accent_soft())),
             (&label[b..], 400, ink),
         ] {
             let w = r.measure_single_line_text_width(part, SIZE, weight);

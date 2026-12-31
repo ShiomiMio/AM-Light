@@ -827,6 +827,8 @@ impl AppUi {
 
         // 3: Optional WASAPI Exclusive (AM Native) or Lossless Bit-Perfect Pass-Through (other platforms)
         if let Some((title, ex_sub, ex_sub_col, ex_on, action)) = exclusive_row {
+            let ex_sub_col =
+                ensure_contrast(ex_sub_col, self.popover_ground(), TEXT_MIN_CONTRAST);
             r.draw_line(pop.x + 20.0, iy - 4.0, pop.right() - 20.0, iy - 4.0, lgd_div_col, 1.0);
             let ex_row = RectF::new(pop.x + 12.0, iy, pop.w - 24.0, exclusive_sec_h - 8.0);
             let ex_hov = ex_row.contains(self.mouse_pos.0, self.mouse_pos.1);
@@ -910,7 +912,11 @@ impl AppUi {
                     RectF::new(dl_row.x + 38.0, dl_row.y + 23.0, dl_row.w - right_reserve, dl_sub_h),
                     10.8,
                     500,
-                    Color::rgb(255, 159, 10),
+                    ensure_contrast(
+                        Color::rgb(255, 159, 10),
+                        self.popover_ground(),
+                        TEXT_MIN_CONTRAST,
+                    ),
                     TextAlign::Left,
                     true,
                     dl_sub_h > 16.5,

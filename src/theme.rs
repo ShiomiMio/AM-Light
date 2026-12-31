@@ -1100,6 +1100,23 @@ impl Theme {
         Self::accent().with_alpha(if Self::is_light() { 0.12 } else { 0.16 })
     }
 
+    /// The accent as small text on `surface` under a translucent `wash` such as `row_active()`:
+    /// a deeper shade in light, a lighter one in dark, where the plain accent is below 4.5:1.
+    pub fn accent_ink_over(surface: Color, wash: Color) -> Color {
+        let row = surface.with_alpha(1.0).lerp(wash.with_alpha(1.0), wash.a);
+        ensure_contrast(Self::accent(), row, TEXT_MIN_CONTRAST)
+    }
+
+    /// `accent_ink_over` for the plain page, also under the pointer.
+    pub fn accent_ink() -> Color {
+        Self::accent_ink_over(Self::bg_primary(), Self::row_hover())
+    }
+
+    /// `accent_ink_over` for the row of the playing song and other selected rows of a page.
+    pub fn accent_row_ink() -> Color {
+        Self::accent_ink_over(Self::bg_primary(), Self::row_active())
+    }
+
     // --- Global Active Theme State ---
     #[inline]
     pub fn set_light_mode(light: bool) {
@@ -1931,6 +1948,33 @@ mod light_theme_token_tests {
         Theme::set_accent_rgb(None);
         assert!(!Theme::has_custom_accent());
         assert_eq!(Theme::accent(), Theme::ACCENT_RED);
+        Theme::set_light_mode(prev);
+    }
+
+    #[test]
+    fn accent_text_stays_readable_on_rows_washed_with_it() {
+        let prev = Theme::is_light();
+        for light in [false, true] {
+            Theme::set_light_mode(light);
+            for accent in [None, Some([10, 132, 255]), Some([94, 92, 230]), Some([255, 159, 10])] {
+                Theme::set_accent_rgb(accent);
+                for surface in [Theme::bg_primary(), Theme::bg_elevated(), Theme::sidebar_opaque()] {
+                    for wash in [Theme::row_active(), Theme::accent_soft(), Theme::ink(0.07)] {
+                        let ink = Theme::accent_ink_over(surface, wash);
+                        let row = surface.lerp(wash.with_alpha(1.0), wash.a);
+                        let ratio = ink.contrast_ratio(row);
+                        assert!(ratio >= TEXT_MIN_CONTRAST, "{accent:?} light={light}: {ratio}");
+                        // Still the accent, not a grey.
+                        let spread = |c: Color| c.r.max(c.g).max(c.b) - c.r.min(c.g).min(c.b);
+                        assert!(spread(ink) >= 0.5 * spread(Theme::accent()), "{accent:?} {ink:?}");
+                    }
+                }
+            }
+        }
+        // Where the red is readable already it stays the red.
+        Theme::set_accent_rgb(None);
+        Theme::set_light_mode(false);
+        assert_eq!(Theme::accent_row_ink(), Theme::ACCENT_RED);
         Theme::set_light_mode(prev);
     }
 
