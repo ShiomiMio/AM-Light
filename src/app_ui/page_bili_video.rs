@@ -3481,8 +3481,10 @@ impl AppUi {
 
         // Real-time Direct2D Danmaku Sprite-Batch Overlay clipped to `dm_clip_rect`.
         // Skipped inside `launch_frame` (`skip_danmaku == true`) so `SetTarget` never runs under
-        // an active opacity layer.
+        // an active opacity layer, and over the card that says why there is no picture.
+        let failed_card = frame_opt.is_none() && matches!(status, BiliVideoStatus::Unavailable(_));
         if !skip_danmaku
+            && !failed_card
             && self.bili_video_stage.danmaku_enabled
             && !self.bili_video_stage.danmaku_items.is_empty()
             && dm_clip_rect.w > 20.0
@@ -5127,6 +5129,7 @@ impl AppUi {
                 };
                 let full_q =
                     format!("{side}P · {} · {}", codec.short_label(), backend.badge_label());
+                let full_q = ui_label(&full_q).into_owned();
                 let prefer_compact = video_cutout.is_some() && right_space < 448.0;
                 let (q_txt, q_w) = if prefer_compact {
                     let w = (r.measure_single_line_text_width(&compact_q, 11.2, 600) + 16.0)
@@ -5657,7 +5660,7 @@ impl AppUi {
         // In the window the title bar stays free.
         let top = win_rect.y + if self.is_window_fullscreen { 8.0 } else { 50.0 };
         if py < top {
-            let below = anchor.bottom() + 8.0;
+            let below = (anchor.bottom() + 8.0).max(top);
             if below + items_h <= win_rect.bottom() - 8.0 {
                 py = below - slide;
             } else {
@@ -7437,8 +7440,11 @@ impl AppUi {
                     false,
                     true,
                 );
-                let retry_r = RectF::new(cx - 102.0, card.bottom() - 46.0, 94.0, 32.0);
-                let back_r = RectF::new(cx + 8.0, card.bottom() - 46.0, 94.0, 32.0);
+                let text_w = ["重试加载", "返回歌词"]
+                    .map(|label| r.measure_single_line_text_width(&ui_label(label), 13.0, 600).ceil());
+                let btn_w = (text_w[0].max(text_w[1]) + 32.0).clamp(94.0, card.w * 0.5 - 16.0);
+                let retry_r = RectF::new(cx - 8.0 - btn_w, card.bottom() - 46.0, btn_w, 32.0);
+                let back_r = RectF::new(cx + 8.0, card.bottom() - 46.0, btn_w, 32.0);
                 r.fill_rounded_rect(retry_r, 16.0, BILI_PINK);
                 r.draw_text(
                     "重试加载",
@@ -7569,6 +7575,7 @@ impl AppUi {
             if *height > 0 {
                 let side = bilibili_api::video_short_side(*width, *height);
                 let q_txt = format!("{side}P · {} · {}", codec.short_label(), backend.badge_label());
+                let q_txt = ui_label(&q_txt).into_owned();
                 let q_w =
                     (r.measure_single_line_text_width(&q_txt, 11.4, 600) + 20.0).clamp(96.0, 210.0);
                 let q_r = RectF::new(right_cursor - q_w, win_rect.y + 19.0, q_w, 26.0);
