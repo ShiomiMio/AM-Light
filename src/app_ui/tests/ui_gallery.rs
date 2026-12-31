@@ -333,6 +333,24 @@ const SCENES: &[(&str, SceneFn)] = &[
         s.frames(3);
         s.act(UiAction::ClearUpcomingQueue);
     }),
+    ("queue_removed", |s| {
+        s.home();
+        s.ui.hybrid_queue = s.tracks(0..12);
+        s.ui.hybrid_queue_index = 4;
+        s.ui.hybrid_queue_active = true;
+        s.frames(3);
+        s.act(UiAction::ToggleQueuePopover);
+        s.frames(3);
+        s.act(UiAction::RemoveQueueIndex(6));
+    }),
+    ("home_failed", |s| {
+        s.home();
+        s.ui.home_sections.clear();
+        s.ui.home_shelves.clear();
+        s.ui.home_playlists.clear();
+        s.ui.home_albums.clear();
+        s.ui.home_songs.clear();
+    }),
     ("player_link", |s| {
         s.home();
         s.act(UiAction::SetSleepTimer(30));

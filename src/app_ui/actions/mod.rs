@@ -971,6 +971,10 @@ impl AppUi {
                         self.bili_home.partition_cache.remove(&tab.cache_key());
                         self.fetch_bili_home_tab(tab, false);
                         self.fetch_bili_message_unread();
+                        // The narrow window lists these instead of the feed.
+                        if self.home_sections.is_empty() {
+                            self.fetch_home_charts();
+                        }
                     }
                     PageRoute::BiliDynamic => self.fetch_bili_dynamic_page(false),
                     PageRoute::BiliMessages => {
