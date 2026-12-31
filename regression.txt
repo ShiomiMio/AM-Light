@@ -1,0 +1,58 @@
+===== --ignored
+    Finished `test` profile [unoptimized] target(s) in 0.25s
+     Running tests\regression.rs (target\debug\build\am-light/050b41a547702b31\out\regression-050b41a547702b31.exe)
+
+running 5 tests
+test app_lifecycle::a_second_start_calls_on_the_first_or_waits_until_it_has_closed ... window icons: 32 and 16 pixels
+second start: 263.9588ms
+exit: 123.2838ms
+end of the Windows session: 41.5842ms
+[2026-12-31 02:27:25.013] [PID:7144 TID:2496] [INFO] [boot] AM Light v0.5.1 logger initialized
+[2026-12-31 02:27:25.015] [PID:8972 TID:2164] [INFO] [boot] AM Light v0.5.1 logger initialized
+[2026-12-31 02:27:25.059] [PID:8972 TID:2164] [INFO] [boot] Another AM-Light instance is active; focused existing window
+[2026-12-31 02:27:25.047] [PID:7144 TID:2496] [INFO] [d2d] D3D11 initialized (fl=0xB100, warp=true, video=true, shader_profile=Sm50)
+[2026-12-31 02:27:25.130] [PID:7144 TID:2612] [INFO] [viz_shader_cache] loaded d3dcompiler_47.dll
+[2026-12-31 02:27:26.368] [PID:7144 TID:2496] [INFO] [smtc] Windows SMTC publisher initialized on UI STA thread
+[2026-12-31 02:27:26.376] [PID:7144 TID:2496] [INFO] [boot] Window ready (966x636 @ 1.00x DPI, smtc_pub=true, backend=AppleMusicNative)
+[2026-12-31 02:27:26.431] [PID:7144 TID:2496] [INFO] [boot] Window shown after 1418 ms (renderer ready at 1309 ms, interface at 1363 ms)
+[2026-12-31 02:27:26.500] [PID:4964 TID:7372] [INFO] [boot] AM Light v0.5.1 logger initialized
+[2026-12-31 02:27:26.447] [PID:7144 TID:2496] [INFO] [tray] NIM_ADD succeeded (hicon_valid=true, icon_src=res_loadimage, uid=1, struct=StandardNoGuid, proto=Version4)
+[2026-12-31 02:27:26.470] [PID:7144 TID:2496] [INFO] [tray] Restoring main window via WM_APP_TRAY_RESTORE_WINDOW
+[2026-12-31 02:27:26.698] [PID:7144 TID:2496] [INFO] [boot] Opening 1 file(s) from a second start
+[2026-12-31 02:27:26.698] [PID:4964 TID:7372] [INFO] [boot] Another AM-Light instance is active; focused existing window
+[2026-12-31 02:27:26.699] [PID:7144 TID:2496] [INFO] [tray] Restoring main window via WM_APP_TRAY_RESTORE_WINDOW
+[2026-12-31 02:27:26.711] [PID:7144 TID:5688] [WARN] [wav_decoder] streaming WAV open failed (读取 WAV 文件头失败: failed to fill whole buffer); trying Symphonia/MF fallback
+[2026-12-31 02:27:26.736] [PID:7144 TID:2496] [INFO] [window] WM_DESTROY received, shutting down
+[2026-12-31 02:27:26.797] [PID:5960 TID:9312] [INFO] [boot] AM Light v0.5.1 logger initialized
+[2026-12-31 02:27:26.854] [PID:7144 TID:2496] [INFO] [exit] Main loop exited; releasing UI and audio resources
+[2026-12-31 02:27:26.867] [PID:7144 TID:2496] [INFO] [exit] AM Light clean shutdown complete
+[2026-12-31 02:27:26.907] [PID:5960 TID:9312] [INFO] [d2d] D3D11 initialized (fl=0xB100, warp=true, video=true, shader_profile=Sm50)
+[2026-12-31 02:27:26.955] [PID:5960 TID:3868] [INFO] [viz_shader_cache] loaded d3dcompiler_47.dll
+[2026-12-31 02:27:28.106] [PID:5960 TID:9312] [INFO] [smtc] Windows SMTC publisher initialized on UI STA thread
+[2026-12-31 02:27:28.109] [PID:5960 TID:9312] [INFO] [boot] Window ready (966x636 @ 1.00x DPI, smtc_pub=true, backend=AppleMusicNative)
+[2026-12-31 02:27:28.148] [PID:5960 TID:9312] [INFO] [boot] Window shown after 1350 ms (renderer ready at 1303 ms, interface at 1312 ms)
+
+ok
+test audio_dsp_and_viz::live_verify_amp_agent_callbacks_forensic_and_rods ... FAILED
+test ui_visual_and_glass::capture_v0211_qa_screenshots ... ok
+test ui_visual_and_glass::capture_v0211_round2_hidpi_perf_qa ... ok
+test ui_visual_and_glass::generate_readme_screenshots ... ok
+
+failures:
+
+---- audio_dsp_and_viz::live_verify_amp_agent_callbacks_forensic_and_rods stdout ----
+[LIVE] CoInitializeSecurity HRESULT = 0x00000000
+[LIVE] Output devices (0): None
+[LIVE] Found track: 下一个天亮 - 郭静 (id=535391944, traits=["atmos", "lossless", "lossy-stereo", "spatial"])
+
+thread 'audio_dsp_and_viz::live_verify_amp_agent_callbacks_forensic_and_rods' (10012) panicked at tests\regression\audio_dsp_and_viz.rs:674:68:
+ensure_agent_connected: "连接 Apple Music 播放服务 (AMPLibraryAgent) 失败 (HRESULT=0x80040154)。请确认系统已安装 Apple Music。"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    audio_dsp_and_viz::live_verify_amp_agent_callbacks_forensic_and_rods
+
+test result: FAILED. 4 passed; 1 failed; 0 ignored; 0 measured; 109 filtered out; finished in 95.06s
+
+error: test failed, to rerun pass `--test regression`
