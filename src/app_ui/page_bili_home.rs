@@ -704,7 +704,7 @@ impl AppUi {
         self.hit_regions.push(HitRegion { rect, action });
     }
 
-    /// Renders an inline error banner or card with a `重试` action button.
+    /// A strip above old content, or the view of a page that has none, with a `重试` button.
     #[allow(clippy::too_many_arguments)]
     pub(in crate::app_ui) fn draw_bili_error_card(
         &mut self,
@@ -743,58 +743,19 @@ impl AppUi {
             self.draw_bili_pill_button(r, btn, "bili_err", "retry_c", None, button, false, retry_action);
             return y + h + 12.0;
         }
-        let card_w = w.min(460.0);
-        let card_h = 152.0;
-        let card = RectF::new(x0 + (w - card_w) * 0.5, y + 28.0, card_w, card_h);
-        r.fill_rounded_rect(card, 12.0, bili_surface(is_light));
-        r.stroke_rounded_rect(card, 12.0, bili_border(is_light), 1.0);
-        r.draw_text(
-            "加载失败",
-            RectF::new(card.x + 20.0, card.y + 24.0, card.w - 40.0, 24.0),
-            16.0,
-            700,
-            bili_text_primary(is_light),
-            TextAlign::Center,
-            true,
-            false,
-        );
-        let msg_r = RectF::new(card.x + 24.0, card.y + 52.0, card.w - 48.0, 38.0);
-        r.push_clip(msg_r);
-        r.draw_text(
-            err,
-            msg_r,
-            12.8,
-            400,
-            bili_text_secondary(is_light),
-            TextAlign::Center,
-            true,
-            true,
-        );
-        r.pop_clip();
-        let btn = RectF::new(card.center_x() - 48.0, card.y + 100.0, 96.0, 32.0);
-        let hov =
-            self.mouse_pos.1 >= TOP_BAR_GUARD_H && btn.contains(self.mouse_pos.0, self.mouse_pos.1);
-        let hov_t = self.eval_hover_alpha(fnv1a_hover_key("bili_err", "retry"), hov);
-        r.fill_rounded_rect(
-            btn,
-            16.0,
-            BILI_PINK.lerp(Color::rgb(255, 134, 168), hov_t),
-        );
-        r.draw_text(
-            &ui_label(button),
-            btn,
-            13.0,
-            600,
-            Color::rgb(255, 255, 255),
-            TextAlign::Center,
-            true,
-            false,
-        );
-        self.hit_regions.push(HitRegion {
-            rect: btn,
-            action: retry_action,
-        });
-        card.bottom() + 24.0
+        self.draw_empty_state(
+            r,
+            x0,
+            y,
+            w,
+            EmptyState {
+                icon: SfIcon::BiliTv,
+                title: "加载失败",
+                body: err,
+                actions: vec![(button, retry_action)],
+                accent: BILI_PINK_TEXT_LIGHT,
+            },
+        )
     }
 
     /// Renders a responsive 16:9 skeleton placeholder grid matching Bilibili video cards.
@@ -2714,8 +2675,7 @@ impl AppUi {
             y = self.draw_bili_home_feed_body(r, x0, y, w, &[], true);
         }
 
-        // Extra bottom clearance for the floating MiniPlayer capsule.
-        y + 110.0
+        y
     }
 
     /// Renders a single Bilibili 16:9 video card with scrim telemetry, hover actions, and UP meta.

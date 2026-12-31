@@ -735,6 +735,8 @@ impl AppUi {
                         ),
                         DownloadTaskStatus::Completed { .. } => {
                             let label = if let Some(ref note) = task.tag_note {
+                                let lang = i18n::active_resolved_language();
+                                let note = crate::audio_tags::tag_badge_text(note, lang);
                                 format!("已完成 · {} · {note}", task.file_name)
                             } else {
                                 format!("已完成 · {}", task.file_name)

@@ -1603,7 +1603,7 @@ impl AppUi {
                 "清空记录",
                 None,
                 true,
-                Some(UiAction::ClearLocalPlayHistory),
+                Some(UiAction::AskBefore(Box::new(UiAction::ClearLocalPlayHistory))),
             );
         }
         y += 46.0;

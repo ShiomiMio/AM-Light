@@ -1105,6 +1105,8 @@ impl AppUi {
                 } => match outcome {
                     Ok(out) => {
                         if let Some(badge) = crate::audio_tags::format_tag_outcome_badge(&out) {
+                            let lang = i18n::active_resolved_language();
+                            let badge = crate::audio_tags::tag_badge_text(&badge, lang);
                             self.set_banner(format!("已为《{title}》写入音频标签（{badge}）"), false);
                         } else {
                             self.set_banner(format!("《{title}》的标签已是最新，无需更新"), false);
