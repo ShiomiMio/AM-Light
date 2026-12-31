@@ -5337,7 +5337,16 @@ impl AppUi {
         let speed = self.bili_video_stage.speed;
         let speed_lbl = if speed == 1.0 { ui_label("倍速").into_owned() } else { bili_speed_label(speed) };
         let speed_act = UiAction::ToggleBiliVideoPopover(BiliVideoPopover::Speed);
-        place(self, r, &mut rx, left + 4.0 + volume_slot, &speed_lbl, on(speed != 1.0), speed_act);
+        // Clear of the clock. In a narrow window the danmaku menu goes before a speed not in use.
+        let speed_min_x = if fullscreen {
+            min_x + 26.0
+        } else if speed == 1.0 {
+            let dm_w = hud_pill_width(r, &dm_menu_lbl, m.text, true, m.pill_h * 2.0);
+            min_x + volume_slot + dm_w + m.gap
+        } else {
+            min_x + volume_slot
+        };
+        place(self, r, &mut rx, speed_min_x, &speed_lbl, on(speed != 1.0), speed_act);
         if fullscreen {
             place(self, r, &mut rx, min_x + 26.0, &codec_lbl, codec_tint, codec_act.clone());
             place(self, r, &mut rx, min_x, &dm_menu_lbl, None, dm_menu_act.clone());
