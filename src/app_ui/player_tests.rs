@@ -820,6 +820,33 @@ fn the_album_in_the_player_bar_is_looked_up_where_the_song_comes_from() {
 }
 
 #[test]
+fn an_artist_is_looked_up_where_the_song_comes_from() {
+    let mut ui = AppUi::new(0);
+    ui.route = PageRoute::LocalMusic;
+    ui.smtc.artist = "Mina Lin & Echo Park".to_string();
+    ui.smtc.adam_id = Some("1440857781".to_string());
+    assert!(ui.is_artist_of_online_song("Echo Park"));
+    assert!(!ui.is_artist_of_online_song("Kuroi Wave"), "a row of the page");
+    assert!(ui.is_current_nav_context_local());
+
+    // The menu of a song in the queue, above the page of the local library and above another one.
+    let menu = |id: &str| {
+        let mut song = AgentTrackInput::default();
+        song.id = id.to_string();
+        Some(ContextMenuState::new(RectF::default(), ContextMenuTarget::Track(song), false))
+    };
+    ui.context_menu = menu("1440857782");
+    assert!(!ui.is_current_nav_context_local());
+    ui.route = PageRoute::Home;
+    ui.context_menu = menu("local:a");
+    assert!(ui.is_current_nav_context_local());
+
+    ui.context_menu = None;
+    ui.smtc.adam_id = Some("local:a".to_string());
+    assert!(!ui.is_artist_of_online_song("Echo Park"));
+}
+
+#[test]
 fn a_screen_is_known_by_the_sound_driver_of_its_graphics_card() {
     use super::context_menu::output_device_icon;
     for (name, icon) in [
