@@ -111,12 +111,22 @@ impl AppUi {
         // Measured from where the page starts, so the block does not drift while scrolling.
         let top = y + self.scroll_y;
         let win_h = r.logical_height();
-        let floor =
-            win_h - Theme::MINI_PLAYER_HEIGHT - Theme::MINI_PLAYER_BOTTOM_MARGIN - 12.0;
+        let bars = if r.logical_width() < Theme::COMPACT_WIDTH && !self.minimal_mode {
+            compact::DOCK_HEIGHT
+        } else {
+            Theme::MINI_PLAYER_HEIGHT + Theme::MINI_PLAYER_BOTTOM_MARGIN
+        };
+        let floor = win_h - bars - 12.0;
         let l = layout(x0, w, top, floor, title_h, body_h, &widths);
-        let shift = |rect: RectF| RectF::new(rect.x, rect.y - self.scroll_y, rect.w, rect.h);
+        // Where not everything fits above the player, the words are worth more than the picture.
+        let picture = l.bottom <= floor;
+        let gain = if picture { 0.0 } else { ICON_SIZE + 14.0 };
+        let up = self.scroll_y + gain;
+        let shift = |rect: RectF| RectF::new(rect.x, rect.y - up, rect.w, rect.h);
 
-        r.draw_icon(state.icon, shift(l.icon), Theme::text_muted());
+        if picture {
+            r.draw_icon(state.icon, shift(l.icon), Theme::text_muted());
+        }
         r.draw_text(
             state.title,
             shift(l.title),
@@ -139,37 +149,49 @@ impl AppUi {
                 true,
             );
         }
-        let glass_off = self.glass_off();
         for (i, ((label, action), rect)) in state.actions.into_iter().zip(&l.buttons).enumerate() {
-            let rect = RectF::new(rect.x, rect.y - self.scroll_y, rect.w, rect.h);
-            let main = i == 0;
-            let hov = self.mouse_pos.1 >= TOP_BAR_GUARD_H
-                && rect.contains(self.mouse_pos.0, self.mouse_pos.1);
-            r.draw_liquid_glass_button(
-                rect,
-                rect.h * 0.5,
-                if main { GlassBtnVariant::Tinted(state.accent) } else { GlassBtnVariant::Regular },
-                hov,
-                self.mouse_down && hov,
-                self.mouse_pos,
-                glass_off,
-            );
-            r.draw_text(
-                label,
-                rect,
-                13.0,
-                if main { 600 } else { 500 },
-                if main { label_on(state.accent) } else { Theme::text_primary() },
-                TextAlign::Center,
-                true,
-                false,
-            );
-            self.hit_regions.push(HitRegion { rect, action });
+            let fill = (i == 0).then_some(state.accent);
+            self.draw_empty_state_button(r, shift(*rect), label, fill, action);
         }
         // The page adds room for the player bar below what is returned here. `floor` already
         // keeps clear of it, so a block that fits must not make the page scroll.
-        let end = if l.bottom <= floor { l.bottom.min(win_h - 164.0) } else { l.bottom };
+        let bottom = l.bottom - gain;
+        let end = if bottom <= floor { bottom.min(win_h - 164.0) } else { bottom };
         end - self.scroll_y
+    }
+
+    /// Capsule button of a page without content; `fill` for the main one.
+    pub(in crate::app_ui) fn draw_empty_state_button(
+        &mut self,
+        r: &mut D2DRenderer,
+        rect: RectF,
+        label: &str,
+        fill: Option<Color>,
+        action: UiAction,
+    ) {
+        let hov = self.mouse_pos.1 >= TOP_BAR_GUARD_H
+            && rect.contains(self.mouse_pos.0, self.mouse_pos.1);
+        let glass_off = self.glass_off();
+        r.draw_liquid_glass_button(
+            rect,
+            rect.h * 0.5,
+            fill.map_or(GlassBtnVariant::Regular, GlassBtnVariant::Tinted),
+            hov,
+            self.mouse_down && hov,
+            self.mouse_pos,
+            glass_off,
+        );
+        r.draw_text(
+            label,
+            rect,
+            13.0,
+            if fill.is_some() { 600 } else { 500 },
+            fill.map_or(Theme::text_primary(), label_on),
+            TextAlign::Center,
+            true,
+            false,
+        );
+        self.hit_regions.push(HitRegion { rect, action });
     }
 }
 

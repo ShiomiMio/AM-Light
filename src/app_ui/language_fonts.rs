@@ -329,10 +329,10 @@ impl AppUi {
                 Theme::text_secondary(),
             );
             let query = &self.settings_nav.lyrics_font_language_query;
-            let text = if query.is_empty() {
+            let text = if query.is_empty() && !(focused && is_composing()) {
                 i18n::translate_ui_text("搜索语种").into_owned()
             } else if focused {
-                format!("{query}▏")
+                format!("{query}{}▏", text_edit::composing_text())
             } else {
                 query.clone()
             };

@@ -110,6 +110,20 @@ pub fn format_tag_outcome_badge(outcome: &TagWriteOutcome) -> Option<String> {
     }
 }
 
+/// The text of [`format_tag_outcome_badge`] in the language of the app.
+pub fn tag_badge_text(badge: &str, lang: crate::i18n::ResolvedLang) -> String {
+    use crate::i18n::{translate_ui_text_for, ui_label_for, ResolvedLang};
+    let Some(parts) = badge.strip_prefix("已内嵌") else {
+        return translate_ui_text_for(badge, lang).into_owned();
+    };
+    let sep = match lang {
+        ResolvedLang::En | ResolvedLang::Ko => ", ",
+        _ => "、",
+    };
+    let parts: Vec<_> = parts.split('·').map(|p| ui_label_for(p.trim(), lang)).collect();
+    translate_ui_text_for("已内嵌{}", lang).replacen("{}", &parts.join(sep), 1)
+}
+
 /// Detects common image MIME types from raw header magic bytes.
 pub fn sniff_image_mime(bytes: &[u8]) -> Option<&'static str> {
     if bytes.len() >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF {
@@ -546,6 +560,16 @@ pub async fn enrich_staged_audio_file(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tag_badge_is_in_the_language_of_the_app() {
+        use crate::i18n::ResolvedLang::{En, Ja, ZhCn};
+        let badge = "已内嵌标签·封面·歌词· .lrc";
+        assert_eq!(tag_badge_text(badge, En), "Embedded Tags, Artwork, Lyrics, .lrc");
+        assert_eq!(tag_badge_text(badge, Ja), "タグ、アートワーク、歌詞、.lrcを埋め込みました");
+        assert_eq!(tag_badge_text(badge, ZhCn), "已内嵌标签、封面、歌词、.lrc");
+        assert_eq!(tag_badge_text("已导出 .lrc", En), "Exported .lrc");
+    }
     use std::sync::atomic::{AtomicU64, Ordering};
 
     static TEST_SEQ: AtomicU64 = AtomicU64::new(1);

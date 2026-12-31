@@ -466,14 +466,24 @@ impl AppUi {
                 let tab = self.ne_inbox.active_tab;
                 self.dispatch_netease_inbox_tab_fetch(tab);
             }
+            UiAction::EditText(key) => {
+                self.context_menu = None;
+                if key == 'V' {
+                    if let Some(text) = read_clipboard_unicode_text() {
+                        self.on_paste_text(&text);
+                    }
+                } else if let Some(text) = self.on_text_key_down(key as u16, true, false).1 {
+                    let _ = write_clipboard_unicode_text(&text);
+                }
+            }
             UiAction::FocusSearch => {
                 self.search_focused = true;
                 self.search_cursor = self.search_query.len();
                 if self.route != PageRoute::Search {
-                    // The search box is in the drawer, so that has to stay.
-                    let drawer = self.narrow_sidebar_overlay_open;
                     self.navigate_to(PageRoute::Search);
-                    self.narrow_sidebar_overlay_open = drawer;
+                } else if self.narrow_sidebar_overlay_open {
+                    // The field is on the page, below the drawer.
+                    self.execute_action(UiAction::CloseNarrowSidebarOverlay);
                 }
             }
             UiAction::ClearSearch => {
@@ -497,7 +507,9 @@ impl AppUi {
                 self.search_songs.clear();
                 self.search_local_cards.clear();
                 self.search_local_songs.clear();
-                self.search_results_rev = self.search_results_rev.wrapping_add(1);
+                self.search_filter = 0;
+                self.scroll_target_y = 0.0;
+                self.search_results_changed();
                 self.search_focused = true;
             }
             UiAction::SetSearchFilter(f) => {
@@ -522,6 +534,7 @@ impl AppUi {
                     self.search_cursor = clean.len();
                     self.search_sel_anchor = None;
                     self.search_focused = false;
+                    self.search_filter = 0;
                     self.dispatch_search(clean);
                     self.store_recent_searches();
                 }
@@ -787,8 +800,16 @@ impl AppUi {
             UiAction::ToggleRepeatMode => {
                 self.apply_repeat_mode(self.repeat_mode.cycle());
             }
+            // The small window has no room for the lyrics.
+            UiAction::ToggleLyricsOverlay if self.minimal_mode => {
+                self.execute_action(UiAction::ExitMinimalModeAndOpenLyrics);
+            }
             UiAction::ToggleLyricsOverlay => {
                 self.show_lyrics_overlay = !self.show_lyrics_overlay;
+                if self.show_lyrics_overlay {
+                    // Opened by a shortcut, the page covers the field with the caret.
+                    self.search_focused = false;
+                }
                 if self.show_lyrics_overlay
                     && self.current_lyrics.is_none()
                     && !self.lyrics_loading
@@ -798,9 +819,7 @@ impl AppUi {
                     self.lyrics_view.center_layout_spring.snap(1.0);
                 }
                 self.show_queue_popover = false;
-                self.show_more_popover = false;
-                self.show_output_device_popover = false;
-                self.show_sidebar_footer_popover = false;
+                self.close_menus();
                 self.sync_fullscreen_eligibility();
                 self.update_viz_subscription();
             }
@@ -848,6 +867,7 @@ impl AppUi {
                         self.settings.reduce_motion,
                     );
                     self.queue_fx = QueueFx::default();
+                    self.cleared_queue = None;
                 }
             }
             UiAction::ToggleMorePopover => {
@@ -938,6 +958,7 @@ impl AppUi {
                 self.remove_queue_row(idx);
             }
             UiAction::ClearUpcomingQueue => self.clear_upcoming_queue(),
+            UiAction::RestoreClearedQueue => self.restore_cleared_queue(),
             UiAction::RefreshCurrentView => {
                 self.failed_art.clear();
                 let cur = self.route.clone();
@@ -3163,6 +3184,7 @@ impl AppUi {
                 self.settings.follow_system_default_output = false;
                 self.settings.preferred_output_device_id = dev_id.clone();
                 self.show_output_device_popover = false;
+                self.close_output_device_menu();
                 audio_viz::set_preferred_output_device_id(Some(dev_id.clone()));
                 native_player::notify_output_device_changed();
                 if self.wake_hwnd == 0 {
@@ -3226,10 +3248,28 @@ impl AppUi {
             UiAction::CloseOutputDevicePopover => {
                 self.show_output_device_popover = false;
             }
+            UiAction::OpenOutputDeviceMenu => {
+                self.show_volume_popover = false;
+                self.show_queue_popover = false;
+                self.show_more_popover = false;
+                self.show_sidebar_footer_popover = false;
+                self.context_menu = Some(ContextMenuState::new(
+                    self.output_device_menu_anchor(),
+                    ContextMenuTarget::OutputDevices,
+                    false,
+                ));
+                self.context_submenu_open_spring.snap(0.0);
+                Self::trigger_open_spring(
+                    &mut self.context_menu_open_spring,
+                    self.settings.reduce_motion,
+                );
+                self.refresh_output_devices_if_stale();
+            }
             UiAction::SelectFollowSystemDefaultOutput => {
                 self.settings.follow_system_default_output = true;
                 self.settings.preferred_output_device_id.clear();
                 self.show_output_device_popover = false;
+                self.close_output_device_menu();
                 audio_viz::set_preferred_output_device_id(None);
                 native_player::notify_output_device_changed();
                 if self.wake_hwnd == 0 {
@@ -4272,14 +4312,15 @@ impl AppUi {
                     };
                     let notes_lines = format_release_notes_preview(&info.notes, 6);
                     let status_text = if staged.is_some() {
-                        Some("已下载就绪，点击「自动更新」立即静默安装".to_string())
+                        Some("更新已下载好，可以马上安装。".to_string())
                     } else {
                         None
                     };
+                    let downloading = self.update_download_tag.as_ref() == Some(&info.tag);
                     self.update_modal = Some(UpdateAvailableModalState {
                         info,
                         notes_lines,
-                        downloading: false,
+                        downloading,
                         download_progress: if staged.is_some() { 1.0 } else { 0.0 },
                         downloaded_bytes: 0,
                         total_bytes: None,
@@ -4293,6 +4334,15 @@ impl AppUi {
                 if self.update_modal.as_ref().is_some_and(|m| m.downloading) {
                     self.cancel_update_download();
                 }
+                if let Some(m) = self.update_modal.take() {
+                    self.closing_update_modal = Some(m);
+                }
+            }
+            UiAction::MinimizeUpdateModal => {
+                // Without its dialog the update must not close the app in the middle of a song.
+                self.update_download_auto_launch
+                    .store(false, std::sync::atomic::Ordering::Release);
+                self.update_in_background = true;
                 if let Some(m) = self.update_modal.take() {
                     self.closing_update_modal = Some(m);
                 }
@@ -4324,7 +4374,7 @@ impl AppUi {
                         m.staged_installer_path = Some(staged_path.clone());
                         m.download_progress = 1.0;
                         m.error_msg = None;
-                        m.status_text = Some("正在准备静默更新并重启...".to_string());
+                        m.status_text = Some("正在安装更新，稍后会重新打开…".to_string());
                     }
                     if self.wake_hwnd != 0 {
                         match updater::launch_installer_silent_now(&staged_path, None, Some(&info))
@@ -4348,6 +4398,7 @@ impl AppUi {
                     m.error_msg = None;
                     m.status_text = Some("正在下载更新安装包...".to_string());
                 }
+                self.update_in_background = false;
                 if self.wake_hwnd != 0 {
                     self.start_update_download_async(info, true);
                 }
@@ -4948,7 +4999,7 @@ impl AppUi {
                 if self.more_popover_artist_submenu_open
                     && self.more_popover_submenu_devices == devices
                 {
-                    self.more_popover_artist_submenu_open = false;
+                    self.more_popover_artist_submenu_open = self.menu_nav.just_opened();
                 } else {
                     self.open_more_popover_submenu(devices);
                 }
@@ -4999,6 +5050,14 @@ impl AppUi {
             UiAction::ToggleDetailDescription => {
                 self.detail_ui.desc_open = !self.detail_ui.desc_open;
                 self.detail_desc_scroll_target_y = 0.0;
+            }
+            UiAction::FocusDetailFilter => {
+                self.detail_ui.filter_focused = true;
+                self.search_focused = false;
+            }
+            UiAction::ClearDetailFilter => {
+                self.detail_ui.filter.clear();
+                self.detail_data_rev = self.detail_data_rev.wrapping_add(1);
             }
             UiAction::ToggleAllTopSongs => {
                 self.detail_ui.all_top_songs = !self.detail_ui.all_top_songs;
@@ -5496,6 +5555,7 @@ impl AppUi {
                 self.close_bili_video_stage_ex(false);
                 if !self.show_lyrics_overlay {
                     self.show_lyrics_overlay = true;
+                    self.search_focused = false;
                     self.update_viz_subscription();
                 }
             }
@@ -7242,6 +7302,9 @@ impl AppUi {
                 self.show_sidebar_footer_popover = false;
                 self.context_menu = None;
                 self.listen_together.modal_open = false;
+                if self.transfer_modal.as_ref().is_some_and(|tm| !tm.running) {
+                    self.closing_transfer_modal = self.transfer_modal.take();
+                }
                 if self.request_settings_window(Some(section)) {
                     return;
                 }

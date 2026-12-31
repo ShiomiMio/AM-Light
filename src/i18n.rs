@@ -285,9 +285,9 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ("选择要前往的艺人", ["選擇要前往的藝人", "Choose Artist", "アーティストを選択", "아티스트 선택"]),
         ("添加到资料库", ["加入資料庫", "Add to Library", "ライブラリに追加", "보관함에 추가"]),
         ("跨平台复制", ["跨平台複製", "Transfer", "別サービスへコピー", "플랫폼 복사"]),
-        ("跨平台歌单复制", ["跨平台歌單複製", "Cross-Platform Playlist Transfer", "別サービスへコピー", "크로스 플랫폼 플레이리스트 복사"]),
+        ("复制歌单到其他平台", ["複製歌單到其他平台", "Copy Playlist to Another Service", "プレイリストを別のサービスにコピー", "플레이리스트를 다른 서비스로 복사"]),
         ("选择目标平台：", ["選擇目標平台：", "Destination platform:", "コピー先プラットフォーム：", "대상 플랫폼 선택:"]),
-        ("开始跨平台复制", ["開始跨平台複製", "Start Transfer", "コピーを開始", "복사 시작"]),
+        ("开始复制", ["開始複製", "Copy", "コピー", "복사"]),
         ("切换平台并播放", ["切換平台並播放", "Switch & Play", "切替えて再生", "전환 후 재생"]),
         ("Apple Music 云端歌单", ["Apple Music 雲端歌單", "Apple Music Cloud", "Apple Music クラウド", "Apple Music 클라우드"]),
         ("网易云云端歌单", ["網易雲雲端歌單", "NetEase Cloud", "NetEase クラウド", "넷이즈 클라우드"]),
@@ -768,7 +768,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ("漩涡流丝", ["漩渦流絲", "Swirl Silk", "渦巻きシルク", "소용돌이 실크"]),
         ("万花镜影", ["萬花鏡影", "Kaleidoscope", "万華鏡", "만화경"]),
         ("织带星芒", ["織帶星芒", "Comb Ribbon", "リボン星芒", "리본 성망"]),
-        ("丝绸流光", ["絲綢流光", "Silk Sheen", "シルクシェーン", "실크 쉰"]),
+        ("丝绸流光", ["絲綢流光", "Silk Sheen", "シルクの光沢", "실크 광택"]),
         ("夏日波纹", ["夏日波紋", "Summer Pool", "サマープール", "여름 물결"]),
         ("隐现像素", ["隱現像素", "Latent Pixels", "レイテントピクセル", "레이턴트 픽셀"]),
         ("立体声频谱", ["立體聲頻譜", "Stereo Spectrum", "ステレオスペクトラム", "스테레오 스펙트럼"]),
@@ -821,53 +821,23 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
             "Cookie未設定（ゲストモードで全曲検索・無料曲再生が可能）",
             "쿠키 미설정 (게스트 모드로 탐색 및 무료 곡 재생 가능)"
         ]),
-        ("已连接 Apple Music 账号：将自动逐首匹配曲库歌曲并新建 Apple Music 云端歌单。", [
-            "已連結 Apple Music 帳號：將自動逐首配對曲庫歌曲並新建 Apple Music 雲端歌單。",
-            "Apple Music connected: tracks will be matched one by one and saved to a new cloud playlist.",
-            "Apple Music連携済み：1曲ずつ照合して新しいクラウドプレイリストを作成します。",
-            "Apple Music 연결됨: 곡을 하나씩 매칭하여 새 클라우드 플레이리스트로 생성합니다."
+        ("将在 Apple Music 查找这些歌曲，并新建一个歌单。", ["將在 Apple Music 尋找這些歌曲，並新增一個歌單。", "Finds these songs in Apple Music and creates a new playlist.", "Apple Music でこれらの曲を探し、新しいプレイリストを作ります。", "Apple Music에서 이 곡들을 찾아 새 플레이리스트를 만듭니다."]),
+        ("将在 Apple Music 新建一个歌单，并补齐找不到的歌曲。", ["將在 Apple Music 新增一個歌單，並補齊找不到的歌曲。", "Creates a new playlist in Apple Music and fills in the missing songs.", "Apple Music に新しいプレイリストを作り、見つからない曲を補います。", "Apple Music에 새 플레이리스트를 만들고 찾지 못한 곡을 채웁니다."]),
+        ("将在网易云音乐查找这些歌曲，并新建一个歌单。", ["將在網易雲音樂尋找這些歌曲，並新增一個歌單。", "Finds these songs in NetEase Cloud Music and creates a new playlist.", "NetEase Music でこれらの曲を探し、新しいプレイリストを作ります。", "넷이즈 클라우드에서 이 곡들을 찾아 새 플레이리스트를 만듭니다."]),
+        ("将在 QQ 音乐查找这些歌曲，找到后可以直接播放。", ["將在 QQ 音樂尋找這些歌曲，找到後可以直接播放。", "Finds these songs in QQ Music, ready to play.", "QQ Music でこれらの曲を探し、すぐに再生できるようにします。", "QQ 뮤직에서 이 곡들을 찾아 바로 재생할 수 있게 합니다."]),
+        ("还没有登录 Apple Music。请先在“设置”中登录，再开始复制。", ["還沒有登入 Apple Music。請先在「設定」中登入，再開始複製。", "You're not signed in to Apple Music. Sign in from Settings first.", "Apple Music にログインしていません。先に「設定」でログインしてください。", "Apple Music에 로그인하지 않았습니다. 먼저 설정에서 로그인하세요."]),
+        ("还没有登录网易云音乐。请先在“设置”中登录，再开始复制。", ["還沒有登入網易雲音樂。請先在「設定」中登入，再開始複製。", "You're not signed in to NetEase Cloud Music. Sign in from Settings first.", "NetEase Music にログインしていません。先に「設定」でログインしてください。", "넷이즈 클라우드에 로그인하지 않았습니다. 먼저 설정에서 로그인하세요."]),
+        ("若原版 Apple Music 仍遇到点歌秒切、0:00 无声，可点击「修复」重置设备身份（自动备份）", [
+            "若原版 Apple Music 仍遇到點歌秒切、0:00 無聲，可點擊「修復」重設裝置身分（自動備份）",
+            "If official Apple Music still skips or stalls at 0:00, click “Repair” to reset the device identity (backed up first)",
+            "公式 Apple Music でスキップや 0:00 停止が続く場合は、「修復」でデバイス ID をリセットできます（自動バックアップ）",
+            "공식 Apple Music에서 계속 건너뛰거나 0:00에 멈추면 ‘복구’로 기기 ID를 재설정하세요 (자동 백업)"
         ]),
-        ("已开启未命中自动补录：曲库命中的歌曲直接写入云端歌单，未命中歌曲自动下载并转为 ALAC/MP3 导入 Apple Music 资料库。", [
-            "已開啟未命中自動補錄：曲庫命中的歌曲直接寫入雲端歌單，未命中歌曲自動下載並轉為 ALAC/MP3 匯入 Apple Music 資料庫。",
-            "Fallback auto-upload enabled: matched tracks go to the cloud playlist; unmatched tracks are downloaded, converted to ALAC/MP3, and staged into Apple Music Library.",
-            "未一致曲の自動補完オン：一致曲はクラウドプレイリストへ追加し、未一致曲は自動ダウンロード・ALAC/MP3変換してライブラリへ取り込みます。",
-            "미일치 곡 자동 보완 켜짐: 일치 곡은 클라우드 플레이리스트에 추가되고, 미일치 곡은 자동 다운로드 후 ALAC/MP3로 변환하여 Apple Music 보관함에 가져옵니다."
-        ]),
-        ("已连接网易云音乐账号：将自动逐首匹配网易云曲库并新建云端歌单。", [
-            "已連結網易雲音樂帳號：將自動逐首配對網易雲曲庫並新建雲端歌單。",
-            "NetEase account connected: tracks will be matched and saved to a new NetEase cloud playlist.",
-            "NetEase連携済み：1曲ずつ照合して新しいクラウドプレイリストを作成します。",
-            "넷이즈 계정 연결됨: 곡을 하나씩 매칭하여 새 클라우드 플레이리스트로 생성합니다."
-        ]),
-        ("将在 QQ 音乐全库逐首匹配并生成可一键切换直出播放的跨平台队列。", [
-            "將在 QQ 音樂全庫逐首配對並產生可一鍵切換直出播放的跨平台佇列。",
-            "Matches tracks across QQ Music and builds a ready-to-play cross-platform queue.",
-            "QQ Musicから1曲ずつ照合し、そのまま切替再生できるキューを生成します。",
-            "QQ 뮤직에서 곡을 매칭하여 바로 전환 재생할 수 있는 큐를 생성합니다."
-        ]),
-        ("提示：尚未绑定 Apple Music Media-User-Token，请先前往「设置」绑定后再复制。", [
-            "提示：尚未綁定 Apple Music Media-User-Token，請先前往「設定」綁定後再複製。",
-            "Note: Bind your Apple Music Media-User-Token in Settings before transferring to Apple Music.",
-            "ヒント：設定で Apple Music Media-User-Token を登録してからコピーしてください。",
-            "안내: Apple Music으로 복사하려면 먼저 설정에서 Media-User-Token을 등록하세요."
-        ]),
-        ("提示：尚未登录网易云音乐账号，请先前往「设置」扫码或粘贴 Cookie 登录。", [
-            "提示：尚未登入網易雲音樂帳號，請先前往「設定」掃碼或貼上 Cookie 登入。",
-            "Note: Sign in to NetEase via QR or Cookie in Settings before transferring to NetEase.",
-            "ヒント：設定で NetEase にQRまたはCookieログインしてからコピーしてください。",
-            "안내: 넷이즈로 복사하려면 먼저 설정에서 QR 또는 쿠키로 로그인하세요."
-        ]),
-        ("若原版 Apple Music 仍遇到点歌秒切、0:00 无声，可点击「一键修复」重置设备身份（自动备份）", [
-            "若原版 Apple Music 仍遇到點歌秒切、0:00 無聲，可點擊「一鍵修復」重設裝置身分（自動備份）",
-            "If official Apple Music still skips or stalls at 0:00, click 1-Click Repair to reset device identity (auto-backed up)",
-            "公式 Apple Music でスキップや 0:00 停止が続く場合、「ワンクリック修復」でデバイスIDをリセット（自動バックアップ）",
-            "공식 Apple Music에서 계속 건너뛰거나 0:00에 멈추면 ‘원클릭 복구’로 기기 ID를 재설정하세요 (자동 백업)"
-        ]),
-        ("若原版 Apple Music 出现无法播放或秒切，可点击「一键修复」备份并清理重定向", [
-            "若原版 Apple Music 出現無法播放或秒切，可點擊「一鍵修復」備份並清理重新導向",
-            "If official Apple Music can't play or skips tracks, click 1-Click Repair to back up and clear redirections",
-            "公式 Apple Music が再生できない場合、「ワンクリック修復」でリダイレクトをバックアップ・解除してください",
-            "공식 Apple Music이 재생되지 않거나 건너뛰면 ‘원클릭 복구’로 리디렉션을 백업 후 정리하세요"
+        ("若原版 Apple Music 出现无法播放或秒切，可点击「修复」备份并清理重定向", [
+            "若原版 Apple Music 出現無法播放或秒切，可點擊「修復」備份並清理重新導向",
+            "If official Apple Music can't play or skips tracks, click “Repair” to back up and clear the redirects",
+            "公式 Apple Music が再生できない場合は、「修復」でリダイレクトをバックアップ・解除してください",
+            "공식 Apple Music이 재생되지 않거나 건너뛰면 ‘복구’로 리디렉션을 백업 후 정리하세요"
         ]),
         ("已读取登录", ["已讀取登入", "Signed In", "ログイン済", "로그인됨"]),
         ("跟随系统", ["跟隨系統", "Auto (System)", "システムに従う", "시스템 자동"]),
@@ -881,15 +851,9 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ("加入房间", ["加入房間", "Join Room", "参加", "참가"]),
         ("复制邀请链接", ["複製邀請連結", "Copy Invite Link", "招待リンクコピー", "초대 링크 복사"]),
         ("同步房主歌单", ["同步房主歌單", "Sync Queue", "キュー同期", "플레이리스트 동기화"]),
-        ("立即校准进度", ["立即校準進度", "Resync Now", "再生位置同期", "지금 동기화"]),
         ("退出 / 结束房间", ["退出 / 結束房間", "Leave / End Room", "退出 / 終了", "나가기 / 종료"]),
         ("前往设置登录", ["前往設定登入", "Sign In in Settings", "設定でログイン", "설정에서 로그인"]),
-        ("使用网易云「一起听」需要先登录网易云账号（支持扫码或粘贴 Cookie）。", [
-            "使用網易雲「一起聽」需要先登入網易雲帳號（支援掃碼或貼上 Cookie）。",
-            "Sign in to your NetEase account (QR or Cookie in Settings) to use Listen Together.",
-            "一緒に聴くを使うには NetEase アカウントのログイン（QRまたはCookie）が必要です。",
-            "함께 듣기를 사용하려면 설정에서 넷이즈 계정에 로그인하세요."
-        ]),
+        ("登录网易云音乐后，就能和好友一起听歌。", ["登入網易雲音樂後，就能和好友一起聽歌。", "Sign in to NetEase Cloud Music to listen together with friends.", "NetEase Music にログインすると、友だちと一緒に聴けます。", "넷이즈 클라우드에 로그인하면 친구와 함께 들을 수 있습니다."]),
         ("提示：复制好友发来的网易云一起听链接后，直接按 Ctrl+V 或点击「粘贴链接加入」即可与手机端同步听歌。", [
             "提示：複製好友發來的網易雲一起聽連結後，直接按 Ctrl+V 或點擊「貼上連結加入」即可與手機端同步聽歌。",
             "Tip: Copy a friend's NetEase Listen Together link and press Ctrl+V or click Paste Link to sync with their phone.",
@@ -908,12 +872,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
             "招待リンクからの友達の参加を待機中…",
             "초대 링크로 친구가 입장하길 기다리는 중…"
         ]),
-        ("在 AM Light 任意播放一首网易云歌曲，将自动同步到一起听房间队列。", [
-            "在 AM Light 任意播放一首網易雲歌曲，將自動同步到一起聽房間佇列。",
-            "Play any NetEase song in AM Light to sync it automatically with the room.",
-            "AM Light で NetEase の曲を再生すると、ルームに自動で同期されます。",
-            "AM Light에서 넷이즈 곡을 재생하면 방 대기열에 자동 동기화됩니다."
-        ]),
+        ("播放任意一首网易云歌曲，好友就会同时听到。", ["播放任意一首網易雲歌曲，好友就會同時聽到。", "Play any NetEase song and your friends hear it too.", "NetEase の曲を再生すると、友だちにも同時に流れます。", "넷이즈 곡을 재생하면 친구에게도 함께 들립니다."]),
         ("已复制一起听邀请链接，发给好友用网易云打开即可加入", [
             "已複製一起聽邀請連結，發給好友用網易雲開啟即可加入",
             "Invite link copied. Friends open it in the NetEase app to join",
@@ -932,7 +891,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
             "一緒に聴くルームを退出しました",
             "함께 듣기 방에서 나갔습니다"
         ]),
-        ("粘贴口令/链接加入", ["貼上口令/連結加入", "Paste Code / Link", "コード・リンク貼付", "초대 링크 붙여넣기"]),
+        ("粘贴邀请加入", ["貼上邀請加入", "Paste Invitation", "招待を貼り付けて参加", "초대 붙여넣어 참여"]),
         ("创建房间与邀请互关", ["建立房間與邀請互關", "Room & Mutuals", "ルーム・相互フォロー", "방 만들기 · 맞팔 초대"]),
         ("房间控制与互关邀请", ["房間控制與互關邀請", "Room & Mutuals", "ルーム管理・招待", "방 제어 · 맞팔 초대"]),
         ("私信邀请", ["私訊邀請", "Inbox Invites", "DM 招待", "받은 초대"]),
@@ -953,12 +912,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ("播放进度已与对方同步", ["播放進度已與對方同步", "Playback is synced with partner", "再生位置を相手と同期しました", "재생 위치가 상대방과 동기화되었습니다"]),
         ("已将进度校准至对方当前位置", ["已將進度校準至對方目前位置", "Synced playhead to partner", "相手の再生位置に合わせました", "상대방 재생 위치로 동기화했습니다"]),
         ("正在解析网易云一起听短链...", ["正在解析網易雲一起聽短網址…", "Resolving NetEase short link…", "短縮リンクを解析中…", "단축 링크 확인 중…"]),
-        ("支持网易云手机口令短链（如 https://163cn.tv/...）、完整分享链接或房间号，可直接按 Ctrl+V 加入。", [
-            "支援網易雲手機口令短網址（如 https://163cn.tv/…）、完整分享連結或房間號，可直接按 Ctrl+V 加入。",
-            "Supports NetEase mobile short links (https://163cn.tv/…), full invite URLs, or room IDs. Press Ctrl+V to join.",
-            "スマホの短縮リンク (https://163cn.tv/…) や招待URL、ルームIDに対応。Ctrl+V ですぐ参加できます。",
-            "모바일 단축 링크(https://163cn.tv/…), 초대 URL, 방 ID를 지원합니다. Ctrl+V로 바로 참가하세요."
-        ]),
+        ("复制好友发来的邀请、链接或房间号，按 Ctrl+V 即可加入。", ["複製好友傳來的邀請、連結或房間號，按 Ctrl+V 即可加入。", "Copy a friend's invitation, link, or room number and press Ctrl+V to join.", "友だちからの招待、リンク、ルーム番号をコピーし、Ctrl+V を押すと参加できます。", "친구가 보낸 초대, 링크 또는 방 번호를 복사하고 Ctrl+V를 누르면 참여합니다."]),
 
         // --- Lyrics Menu, Queue, Liquid Glass v2 & Page Cache ---
         ("待播清单", ["待播清單", "Up Next", "再生キュー", "재생 대기열"]),
@@ -1334,7 +1288,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ("播放与音频", ["播放與音訊", "Playback & Audio", "再生とオーディオ", "재생 및 오디오"]),
         ("外观与主题", ["外觀與主題", "Appearance & Themes", "外観とテーマ", "외관 및 테마"]),
         ("搜索设置", ["搜尋設定", "Search settings", "設定を検索", "설정 검색"]),
-        ("搜索结果", ["搜尋結果", "Search results", "検索結果", "검색 결과"]),
+        ("搜索结果", ["搜尋結果", "Search Results", "検索結果", "검색 결과"]),
         ("快捷键", ["快速鍵", "Keyboard Shortcuts", "キーボードショートカット", "단축키"]),
         ("网络代理", ["網路代理", "Network Proxy", "ネットワークプロキシ", "네트워크 프록시"]),
         ("毛玻璃边框", ["磨砂玻璃邊框", "Frosted Glass Borders", "すりガラスの境界線", "반투명 유리 테두리"]),
@@ -1387,37 +1341,21 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
             "자동 무인 업데이트를 켜면 새 버전을 백그라운드에서 다운로드·검증 후 다음 시작 시 자동 설치합니다. 가사 모션은 LyricsBlossom을 참고했으며, WASAPI 단독 출력은 AMExclusive (MIT)를 통합했습니다."
         ]),
         ("发现新版本", ["發現新版本", "Update Available", "新しいバージョンが利用可能", "새 업데이트 사용 가능"]),
-        ("自动更新", ["自動更新", "Auto Update", "自動アップデート", "자동 업데이트"]),
-        ("跳过本次更新", ["跳過本次更新", "Skip This Version", "今回はスキップ", "이번 버전 건너뛰기"]),
+        ("更新并重启", ["更新並重新啟動", "Update and Restart", "アップデートして再起動", "업데이트 후 재시작"]),
+        ("跳过此版本", ["略過此版本", "Skip This Version", "このバージョンをスキップ", "이 버전 건너뛰기"]),
         ("正在下载更新安装包...", [
             "正在下載更新安裝包…",
             "Downloading update installer…",
             "アップデータをダウンロード中…",
             "업데이트 설치 파일 다운로드 중…"
         ]),
-        ("正在准备静默更新并重启...", [
-            "正在安裝更新並重新啟動…",
-            "Installing the update and restarting…",
-            "アップデートをインストールして再起動します…",
-            "업데이트를 설치하고 다시 시작하는 중…"
-        ]),
-        ("已下载就绪，点击「自动更新」立即静默安装", [
-            "已下載完成，點擊「自動更新」即可安裝",
-            "Ready to install. Click Auto Update to install it now",
-            "準備完了。「自動アップデート」ですぐに更新できます",
-            "설치 준비 완료. ‘자동 업데이트’를 누르면 바로 설치합니다"
-        ]),
+        ("正在安装更新，稍后会重新打开…", ["正在安裝更新，稍後會重新開啟…", "Installing the update. AM Light will open again shortly.", "アップデートをインストール中です。まもなく開き直します。", "업데이트를 설치하는 중입니다. 곧 다시 열립니다."]),
+        ("更新已下载好，可以马上安装。", ["更新已下載好，可以馬上安裝。", "The update is downloaded and ready to install.", "アップデートはダウンロード済みです。すぐにインストールできます。", "업데이트를 다운로드했습니다. 바로 설치할 수 있습니다."]),
         ("更新概要", ["更新概要", "What's New", "アップデート概要", "업데이트 요약"]),
         ("已更新至最新版本", ["已更新至最新版本", "Updated to the Latest Version", "最新バージョンに更新されました", "최신 버전으로 업데이트되었습니다"]),
         ("知道了", ["知道了", "Got It", "了解", "확인"]),
-        ("下载中...", ["下載中…", "Downloading…", "ダウンロード中…", "다운로드 중…"]),
         ("停止并关闭", ["停止並關閉", "Stop & Close", "中止して閉じる", "중지 및 닫기"]),
-        ("点击「自动更新」下载并静默安装最新安装包，更新完成后自动重启。", [
-            "點擊「自動更新」下載並安裝最新版本，完成後會自動重新啟動。",
-            "Click Auto Update to download and install the update. AM Light restarts when it is done.",
-            "「自動アップデート」をクリックすると、最新版をダウンロードしてインストールし、自動で再起動します。",
-            "‘자동 업데이트’를 누르면 최신 버전을 다운로드해 설치하고 자동으로 다시 시작합니다."
-        ]),
+        ("下载后会自动安装，并重新打开 AM Light。", ["下載後會自動安裝，並重新開啟 AM Light。", "AM Light downloads the update, installs it, and opens again by itself.", "ダウンロード後に自動でインストールし、AM Light を開き直します。", "다운로드 후 자동으로 설치하고 AM Light를 다시 엽니다."]),
         ("• 体验优化与问题修复", [
             "• 體驗最佳化與問題修復",
             "• Experience improvements and bug fixes",
@@ -1956,13 +1894,13 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ("Spotify (实验性)", [
             "Spotify (實驗性)",
             "Spotify (Beta)",
-            "Spotify (実験的)",
+            "Spotify (試験的)",
             "Spotify (실험적)"
         ]),
         ("实验性功能：通过内置 Edge 网页引擎（Widevine）与 Spotify Web API 播放与控制曲库，目前处于测试阶段，可能存在较多 Bug", [
             "實驗性功能：透過內建 Edge 網頁引擎（Widevine）與 Spotify Web API 播放與控制曲庫，目前處於測試階段，可能存在較多 Bug",
             "Experimental: plays & controls Spotify via embedded Edge (Widevine) and Web API — beta feature, bugs expected",
-            "実験的機能：内蔵 Edge（Widevine）と Spotify Web API で再生・操作（テスト段階のため不具合が生じる場合があります）",
+            "試験的機能：内蔵 Edge（Widevine）と Spotify Web API で再生・操作（テスト段階のため不具合が生じる場合があります）",
             "실험적 기능: 내장 Edge(Widevine) 및 Spotify Web API로 재생 및 제어 (테스트 단계로 버그가 있을 수 있습니다)"
         ]),
         ("搜索 Spotify 歌曲、专辑、艺人，或粘贴 Spotify 链接", [
@@ -1974,7 +1912,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ("Spotify (实验性) · 主页", [
             "Spotify (實驗性) · 首頁",
             "Spotify (Beta) · Home",
-            "Spotify (実験的) · ホーム",
+            "Spotify (試験的) · ホーム",
             "Spotify (실험적) · 홈"
         ]),
         ("Spotify · 发现与新发行", [
@@ -1994,25 +1932,25 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         ("Spotify 网页播放引擎 (实验性)", [
             "Spotify 網頁播放引擎 (實驗性)",
             "Spotify Web Player Engine (Experimental)",
-            "Spotify Web 再生エンジン (実験的)",
+            "Spotify Web 再生エンジン (試験的)",
             "Spotify 웹 재생 엔진 (실험적)"
         ]),
         ("实验性 / 测试功能：基于内置 Edge 网页引擎与 Spotify Web API，当前可能存在登录失效、限流或播控异常，欢迎反馈", [
             "實驗性 / 測試功能：基於內建 Edge 網頁引擎與 Spotify Web API，目前可能存在登入失效、限流或播控異常，歡迎回饋",
             "Experimental / Beta: powered by embedded Edge & Spotify Web API. Sign-in expiry, rate limits, or playback issues may occur — feedback welcome.",
-            "実験的 / ベータ機能：内蔵 Edge と Spotify Web API を使用。認証切れ・レート制限・再生不具合が発生する場合があります。",
+            "試験的 / ベータ機能：内蔵 Edge と Spotify Web API を使用。認証切れ・レート制限・再生不具合が発生する場合があります。",
             "실험적 / 베타 기능: 내장 Edge 및 Spotify Web API 기반. 로그인 만료, 속도 제한 또는 재생 오류가 발생할 수 있습니다."
         ]),
         ("实验性 / 测试功能：当前可能存在登录失效、限流或播控异常，欢迎反馈", [
             "實驗性 / 測試功能：目前可能存在登入失效、限流或播控異常，歡迎回饋",
             "Experimental / Beta: sign-in expiry, rate limits, or playback issues may occur — feedback welcome",
-            "実験的 / ベータ機能：認証切れ・レート制限・再生不具合が発生する場合があります",
+            "試験的 / ベータ機能：認証切れ・レート制限・再生不具合が発生する場合があります",
             "실험적 / 베타 기능: 로그인 만료, 속도 제한 또는 재생 오류가 발생할 수 있습니다"
         ]),
         ("连接 Spotify 账号 (实验性)", [
             "連結 Spotify 帳號 (實驗性)",
             "Connect Spotify Account (Experimental)",
-            "Spotify アカウントに接続 (実験的)",
+            "Spotify アカウントに接続 (試験的)",
             "Spotify 계정 연결 (실험적)"
         ]),
         ("点击下方按钮打开内置 Edge Spotify 网页窗口并登录，登录后自动捕获令牌并同步你的歌单、收藏歌曲与完整曲库播放。", [
@@ -2057,12 +1995,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
             "Spotify Web エンジンを終了しました",
             "Spotify 웹 엔진이 종료되었습니다"
         ]),
-        ("多源上传资料库 (实验性)", [
-            "多源上傳資料庫 (實驗性)",
-            "Multi-Source Library Upload (Beta)",
-            "マルチソースライブラリ追加 (試験的)",
-            "멀티소스 보관함 업로드 (실험적)"
-        ]),
+        ("补齐找不到的歌曲（实验性）", ["補齊找不到的歌曲（實驗性）", "Fill In Missing Songs (Experimental)", "見つからない曲を補う（試験運用）", "찾지 못한 곡 채우기(실험 기능)"]),
         ("未命中自动下载 · NCM解密 · FLAC转ALAC · 写入资料库目录（测试阶段）", [
             "未命中自動下載 · NCM解密 · FLAC轉ALAC · 寫入資料庫目錄（測試階段）",
             "Auto-download · NCM decrypt · FLAC→ALAC · Stage to Library (Beta)",
@@ -2451,18 +2384,8 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
             "フィード",
             "피드"
         ]),
-        ("提示：尚未登录 Spotify 账号，将先在 Spotify 曲库逐首匹配（登录后可自动写入云端歌单）。", [
-            "提示：尚未登入 Spotify 帳號，將先在 Spotify 曲庫逐首配對（登入後可自動寫入雲端歌單）。",
-            "Not signed in to Spotify. Songs are matched in the Spotify catalog first; sign in to save them as a playlist.",
-            "ヒント：Spotify 未ログインのため先に曲目のみ照合します（ログインするとクラウドプレイリストへ自動作成できます）。",
-            "안내: Spotify에 로그인되어 있지 않아 먼저 카탈로그에서 곡을 매칭합니다 (로그인 시 클라우드 플레이리스트에 자동 저장됩니다)."
-        ]),
-        ("已连接 Spotify 账号：将自动逐首匹配 Spotify 曲库并新建云端歌单。", [
-            "已連接 Spotify 帳號：將自動逐首配對 Spotify 曲庫並新建雲端歌單。",
-            "Spotify account connected: tracks will be matched across Spotify and saved to a new cloud playlist.",
-            "Spotify アカウント接続済：Spotify ライブラリから曲を照合し、新しいクラウドプレイリストを作成します。",
-            "Spotify 계정 연결됨: Spotify 카탈로그에서 곡을 매칭하고 새 클라우드 플레이리스트를 생성합니다."
-        ]),
+        ("还没有登录 Spotify。可以先查找歌曲，登录后才能新建歌单。", ["還沒有登入 Spotify。可以先尋找歌曲，登入後才能新增歌單。", "You're not signed in to Spotify. Songs can be found now, but a playlist needs you to sign in.", "Spotify にログインしていません。曲は探せますが、プレイリストの作成にはログインが必要です。", "Spotify에 로그인하지 않았습니다. 곡은 찾을 수 있지만 플레이리스트를 만들려면 로그인해야 합니다."]),
+        ("将在 Spotify 查找这些歌曲，并新建一个歌单。", ["將在 Spotify 尋找這些歌曲，並新增一個歌單。", "Finds these songs in Spotify and creates a new playlist.", "Spotify でこれらの曲を探し、新しいプレイリストを作ります。", "Spotify에서 이 곡들을 찾아 새 플레이리스트를 만듭니다."]),
         // Community feedback wave: QQ QR & Cookie diagnostics, Standalone Local Music & Lyrics Library, Trad-ZH Translation Auto-Hide
         ("QQ 扫码登录", [
             "QQ 掃碼登入",
@@ -2623,6 +2546,7 @@ static EXACT_TABLE: Lazy<HashMap<&'static str, [&'static str; 4]>> = Lazy::new(|
         // Surface style (3-way), 4-slot custom theme & solid/gradient background
         ("表面材质", ["表面材質", "Surface Style", "サーフェスの質感", "표면 스타일"]),
         ("毛玻璃", ["毛玻璃", "Frosted Glass", "すりガラス", "반투명 유리"]),
+        ("不透明", ["不透明", "Solid", "不透明", "불투명"]),
         ("毛玻璃不透明度", [
             "毛玻璃不透明度",
             "Frosted Glass Opacity",
@@ -3015,7 +2939,7 @@ pub(crate) fn kind_label(kind: &'static str) -> Cow<'static, str> {
     kind_label_for(kind, active_resolved_language())
 }
 
-fn kind_label_for(kind: &'static str, lang: ResolvedLang) -> Cow<'static, str> {
+pub(crate) fn kind_label_for(kind: &'static str, lang: ResolvedLang) -> Cow<'static, str> {
     let one = match (lang, kind) {
         (ResolvedLang::En, "歌曲") => "Song",
         (ResolvedLang::En, "专辑") => "Album",
@@ -3027,11 +2951,11 @@ fn kind_label_for(kind: &'static str, lang: ResolvedLang) -> Cow<'static, str> {
 }
 
 /// Text of an error message. One that has no translation is a technical detail: other languages
-/// than Chinese say where to find it instead.
+/// than Chinese say where to find it instead. A message with a path keeps its folder names.
 pub(crate) fn error_text_for(input: &str, lang: ResolvedLang) -> Cow<'_, str> {
     let text = translate_ui_text_for(input, lang);
     let chinese = matches!(lang, ResolvedLang::ZhCn | ResolvedLang::ZhTw);
-    if chinese || text != input || !contains_cjk(input) {
+    if chinese || text != input || !contains_cjk(input) || input.contains('\\') {
         return text;
     }
     translate_ui_text_for("出现问题，请查看日志", lang)
@@ -4133,7 +4057,7 @@ fn translate_local_lyrics_segment(seg: &str, lang: ResolvedLang) -> Option<Strin
 fn translate_cache_detail_segment(seg: &str, lang: ResolvedLang) -> Option<String> {
     const HEADS: [(&str, [&str; 4]); 4] = [
         ("在线封面 ", ["線上封面 ", "Online artwork ", "オンラインアートワーク ", "온라인 아트워크 "]),
-        ("本地封面 ", ["本地封面 ", "Local artwork ", "ローカルアートワーク ", "로컬 아트워크 "]),
+        ("本地封面 ", ["本機封面 ", "Local artwork ", "ローカルアートワーク ", "로컬 아트워크 "]),
         ("歌词 ", ["歌詞 ", "Lyrics ", "歌詞 ", "가사 "]),
         ("索引/歌单 ", ["索引/歌單 ", "Index/playlists ", "索引/プレイリスト ", "색인/플레이리스트 "]),
     ];
@@ -4978,8 +4902,8 @@ mod tests {
             "检查更新使用代理",
             "更新代理地址",
             "按 Enter 保存，Esc 取消。",
-            "提示：尚未登录 Spotify 账号，将先在 Spotify 曲库逐首匹配（登录后可自动写入云端歌单）。",
-            "已连接 Spotify 账号：将自动逐首匹配 Spotify 曲库并新建云端歌单。",
+            "还没有登录 Spotify。可以先查找歌曲，登录后才能新建歌单。",
+            "将在 Spotify 查找这些歌曲，并新建一个歌单。",
         ];
         for key in exact_keys {
             assert_eq!(translate_ui_text_for(key, ResolvedLang::ZhCn), zh_text(key));

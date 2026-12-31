@@ -37,6 +37,9 @@ impl AppUi {
             self.glide_wheel(GlideList::TransferUnmatched, px);
             return;
         }
+        if self.update_modal.is_some() || self.ne_inbox.create_playlist_open {
+            return;
+        }
         if let Some(ref cm) = self.context_menu {
             let (mx, my) = self.mouse_pos;
             if cm.has_floating_submenu()
@@ -505,7 +508,7 @@ impl AppUi {
             &mut self.search_cursor,
             &mut self.search_sel_anchor,
         );
-        let out = run(&mut edit);
+        let out = self.search_history.track(&mut edit, run);
         if edit.edited {
             self.mark_search_query_edited();
         }
@@ -521,29 +524,19 @@ impl AppUi {
         self.edit_search(|e| e.insert(s));
     }
 
-    pub(in crate::app_ui) fn search_hit_test_x(&self, mouse_x: f32) -> usize {
-        if self.search_query.is_empty() {
-            return 0;
-        }
-        let text_left = self.search_box_rect.x + 36.0;
-        let rel_x = (mouse_x - text_left + self.search_scroll_x).max(0.0);
-        if self.search_char_xs.len() >= 2 {
-            let mut best_idx = 0usize;
-            let mut best_dist = f32::MAX;
-            for &(b_idx, cx) in &self.search_char_xs {
-                let d = (cx - rel_x).abs();
-                if d < best_dist {
-                    best_dist = d;
-                    best_idx = b_idx;
-                }
-            }
-            return self.clamp_search_byte_idx(best_idx);
-        }
-        self.search_query.len()
+    /// The query with what an input method is composing in it.
+    pub(in crate::app_ui) fn search_composed(&self) -> Option<text_edit::Composed> {
+        text_edit::composed(&self.search_query, self.search_cursor, self.search_sel_anchor)
+            .filter(|_| self.search_focused)
+    }
+
+    /// Where a pointer at `mouse_x` is within the text of the search box.
+    fn search_text_x(&self, mouse_x: f32) -> f32 {
+        mouse_x - (self.search_box_rect.x + 36.0) + self.search_scroll_x
     }
 
     pub(in crate::app_ui) fn search_byte_to_x(&self, byte_idx: usize) -> f32 {
-        let target = self.clamp_search_byte_idx(byte_idx);
+        let target = text_edit::clamp_idx(&self.search_char_xs_query, byte_idx);
         if target == 0 {
             return 0.0;
         }
@@ -570,13 +563,24 @@ impl AppUi {
         if !self.search_focused {
             return (false, None);
         }
+        let mut edit = text_edit::TextEdit::new(
+            &mut self.search_query,
+            &mut self.search_cursor,
+            &mut self.search_sel_anchor,
+        );
+        if self.search_history.key_down(&mut edit, vk, ctrl, shift) {
+            if edit.edited {
+                self.mark_search_query_edited();
+            }
+            return (true, None);
+        }
         let out = self.edit_search(|e| e.key_down(vk, ctrl, shift, false));
         (out.handled, out.copied)
     }
 
     pub fn on_char_input(&mut self, ch: char) -> bool {
         self.note_user_interaction();
-        if self.activate_key_focus(ch) {
+        if self.popup_swallows_enter(ch) || self.activate_key_focus(ch) {
             return true;
         }
         if self.qr_zoom_open {
@@ -586,32 +590,18 @@ impl AppUi {
             return true;
         }
         if self.close_prompt_open {
-            if let Some(prompt) = self.confirm_prompt.as_ref() {
-                if ch == '\r' {
-                    let accept = !prompt.destructive;
-                    self.execute_action(if accept {
-                        UiAction::ConfirmPromptAccept
-                    } else {
-                        UiAction::ClosePromptCancel
-                    });
-                }
-                return true;
-            }
+            return self.dialog_char_input(ch);
         }
         if self.ne_inbox.create_playlist_open {
-            if ch == '\u{1b}' {
-                self.execute_action(UiAction::CloseNetEaseCreatePlaylist);
-            } else if ch == '\r' || ch == '\n' {
+            if ch == '\r' {
                 self.execute_action(UiAction::SubmitNetEaseCreatePlaylist);
-            } else {
+            } else if self.focused_text_field() == Some(TextFieldId::NetEasePlaylistName) {
                 self.text_field_char(TextFieldId::NetEasePlaylistName, ch);
             }
             return true;
         }
-        if self.ne_inbox.open && self.ne_inbox.active_thread.is_some() && self.ne_inbox.composer_focused {
-            if ch == '\u{1b}' {
-                self.execute_action(UiAction::CloseNetEaseInbox);
-            } else if ch == '\r' || ch == '\n' {
+        if self.focused_text_field() == Some(TextFieldId::NetEaseMessage) {
+            if ch == '\r' {
                 self.execute_action(UiAction::NetEaseInboxSend);
             } else {
                 self.text_field_char(TextFieldId::NetEaseMessage, ch);
@@ -624,6 +614,13 @@ impl AppUi {
         if self.menu_has_keys() {
             self.menu_char_input(ch);
             return true;
+        }
+        if self.has_blocking_modal() {
+            // Of what is typed only Space passes a dialog.
+            if ch == ' ' {
+                self.execute_action(UiAction::TogglePlayPause);
+            }
+            return ch == ' ';
         }
         if self.show_settings_overlay && !self.settings_window_view {
             return self.settings_overlay_text(ch);
@@ -684,6 +681,13 @@ impl AppUi {
             }
             return self.text_field_char(TextFieldId::LocalFilter, ch);
         }
+        if self.detail_filter_focused() {
+            if ch == '\u{1b}' || ch == '\r' || ch == '\n' {
+                self.detail_ui.filter_focused = false;
+                return true;
+            }
+            return self.text_field_char(TextFieldId::DetailFilter, ch);
+        }
         if self.bili_video_stage.open && self.bili_video_stage.confirm.is_some() {
             return true;
         }
@@ -717,7 +721,7 @@ impl AppUi {
             }
             return self.text_field_char(TextFieldId::Danmaku, ch);
         }
-        if !self.search_focused {
+        if !self.search_focused || self.has_blocking_modal() {
             // Global shortcuts when not typing in search box
             match ch {
                 // The key press already did it, in `on_bili_video_key_down`.
@@ -742,14 +746,14 @@ impl AppUi {
                 h.abort();
             }
             self.last_search_typed = None;
+            if let Some(text) = self.chosen_suggestion() {
+                self.execute_action(UiAction::RunSearchQuery(text));
+                return true;
+            }
+            self.dismiss_search_suggestions();
             let q = self.search_query.trim().to_string();
             if !q.is_empty() {
                 self.dispatch_search(q);
-                if self.narrow_sidebar_overlay_open {
-                    // The results lie below the drawer.
-                    self.search_focused = false;
-                    self.execute_action(UiAction::CloseNarrowSidebarOverlay);
-                }
                 self.store_recent_searches();
             }
             return true;
@@ -815,16 +819,27 @@ impl AppUi {
 
     pub fn on_paste_text(&mut self, pasted: &str) -> bool {
         self.note_user_interaction();
+        if self.qr_zoom_open || self.close_prompt_open {
+            return false;
+        }
         if self.local_playlist_dialog.is_some() {
             if self.focused_text_field() == Some(TextFieldId::PlaylistName) {
                 self.text_field_paste(TextFieldId::PlaylistName, pasted);
             }
             return true;
         }
-        if self.qr_zoom_open {
-            return false;
+        if self.ne_inbox.create_playlist_open || self.ne_inbox.open {
+            if let Some(id) = self.focused_text_field() {
+                self.text_field_paste(id, pasted);
+            }
+            return true;
         }
-        if self.close_prompt_open {
+        if self.listen_together.modal_open && !self.listen_together.in_room {
+            if self.join_listen_together_from_text(pasted) {
+                return true;
+            }
+        }
+        if self.has_blocking_modal() {
             return false;
         }
         if self.show_settings_overlay && !self.settings_window_view {
@@ -834,19 +849,6 @@ impl AppUi {
             self.settings_nav.lyrics_font_language_query = pasted.trim().chars()
                 .filter(|c| !c.is_control()).take(24).collect();
             return true;
-        }
-        if self.ne_inbox.create_playlist_open {
-            self.text_field_paste(TextFieldId::NetEasePlaylistName, pasted);
-            return true;
-        }
-        if self.ne_inbox.open && self.ne_inbox.active_thread.is_some() && self.ne_inbox.composer_focused {
-            self.text_field_paste(TextFieldId::NetEaseMessage, pasted);
-            return true;
-        }
-        if self.listen_together.modal_open && !self.listen_together.in_room {
-            if self.join_listen_together_from_text(pasted) {
-                return true;
-            }
         }
         if self.show_lyrics_overlay {
             let trimmed = pasted.trim().trim_matches('"');
@@ -898,6 +900,10 @@ impl AppUi {
         }
         if self.filter_field_focused() {
             self.text_field_paste(TextFieldId::LocalFilter, &clean);
+            return true;
+        }
+        if self.detail_filter_focused() {
+            self.text_field_paste(TextFieldId::DetailFilter, &clean);
             return true;
         }
         if self.handle_plugin_paste_text(&clean) {
@@ -1281,6 +1287,14 @@ impl AppUi {
             || self.has_active_glass_motion
     }
 
+    /// A finger that is lifted leaves no pointer behind, so nothing stays highlighted. What only
+    /// shows while the pointer is there stays: the volume slider and the controls of a video.
+    pub fn on_finger_up(&mut self) {
+        if !self.show_volume_popover && !self.bili_video_stage.open {
+            self.mouse_pos = (-9999.0, -9999.0);
+        }
+    }
+
     /// Immediately clears pointer position to `(-9999.0, -9999.0)` when the cursor exits the
     /// window (`WM_MOUSELEAVE` / `WM_NCMOUSELEAVE`), waking the render loop so every active hover
     /// control starts its smooth ease-out fade on the very next frame.
@@ -1349,7 +1363,11 @@ impl AppUi {
 
         self.menu_press = false;
         if self.is_menu_button_at(x, y) {
-            if !self.show_lyrics_overlay {
+            let for_text = self
+                .context_menu
+                .as_ref()
+                .is_some_and(|m| matches!(m.target, ContextMenuTarget::TextField { .. }));
+            if !self.show_lyrics_overlay && !for_text {
                 // No field is meant, even if one lies beneath an open menu's surroundings.
                 self.focus_field_at(f32::MIN, f32::MIN);
                 self.search_sel_anchor = None;
@@ -1360,6 +1378,13 @@ impl AppUi {
             return true;
         }
 
+        if self.local_playlist_dialog.is_some()
+            && !self.close_prompt_open
+            && self.press_text_field(TextFieldId::PlaylistName, x, y)
+        {
+            self.active_drag = Some(ActiveDrag::FieldTextSelect);
+            return true;
+        }
         if self.center_prompt_open()
             || self.artist_picker_modal.is_some()
             || self.comments_modal.open
@@ -1373,12 +1398,8 @@ impl AppUi {
             return self.settings_overlay_mouse_down(x, y);
         }
 
-        if self.show_lyrics_overlay {
-            if self.context_menu.is_some()
-                || self.listen_together.modal_open
-                || self.update_modal.is_some()
-                || self.whats_new_modal.is_some()
-            {
+        if self.show_lyrics_overlay && !self.has_blocking_modal() {
+            if self.context_menu.is_some() || self.region_above_lyrics(x, y).is_some() {
                 return true;
             }
             if let Some(hz) = self
@@ -1637,6 +1658,7 @@ impl AppUi {
         // starts when pressing directly on the portrait video surface outside buttons/controls.
         if self.bili_video_stage.open
             && !self.is_window_fullscreen
+            && !self.has_blocking_modal()
             && self.bili_video_stage.active_aspect_class
                 == page_bili_video::BiliVideoAspectClass::Portrait
             && self.bili_video_stage.active_popover.is_none()
@@ -1661,24 +1683,17 @@ impl AppUi {
             }
         }
 
-        if self.local_playlist_dialog.is_some()
-            && self.field_edit.begin_select(TextFieldId::PlaylistName, x, y)
-        {
-            self.active_drag = Some(ActiveDrag::FieldTextSelect);
-            return true;
-        }
         if self.ne_inbox.open || self.ne_inbox.create_playlist_open {
-            if let Some(id) = self.ne_inbox.focused_text_field() {
-                if self.field_edit.begin_select(id, x, y) {
+            if let Some(id) = self.focused_text_field() {
+                if self.press_text_field(id, x, y) {
                     self.active_drag = Some(ActiveDrag::FieldTextSelect);
                 }
             }
             return true;
         }
-        if self.center_prompt_open()
+        if self.has_blocking_modal()
             || self.show_output_device_popover
             || self.show_sidebar_footer_popover
-            || self.local_folder_modal.is_some()
         {
             return true;
         }
@@ -1691,6 +1706,16 @@ impl AppUi {
             });
         }
 
+        if self.search_suggestions_open() && self.search_suggest.rect.contains(x, y) {
+            // Letting go picks the row; until then the field stays as it is.
+            return true;
+        }
+        let top = self.hit_regions.iter().rev().find(|h| h.rect.contains(x, y));
+        if top.is_some_and(|h| matches!(h.action, UiAction::EditText(_))) {
+            // The row of a menu for the field with the caret, which has to keep it.
+            return true;
+        }
+        let was_search = self.search_focused;
         let focus_changed = self.focus_field_at(x, y);
         let in_search = self.search_focused;
         let in_search_clear = in_search
@@ -1698,26 +1723,23 @@ impl AppUi {
             && x >= self.search_box_rect.right() - sidebar::SEARCH_CLEAR_W;
 
         if in_search && !in_search_clear {
-            let now = Instant::now();
-            let is_dbl = self
-                .search_last_click_at
-                .is_some_and(|t| now.duration_since(t) <= std::time::Duration::from_millis(400));
-            if is_dbl && !self.search_query.is_empty() {
-                self.search_select_all();
-                self.search_last_click_at = None;
-            } else {
-                let idx = self.search_hit_test_x(x);
-                self.search_cursor = idx;
-                self.search_sel_anchor = Some(idx);
-                self.active_drag = Some(ActiveDrag::SearchTextSelect);
-                self.search_last_click_at = Some(now);
-            }
+            let extend = was_search && selection_modifiers().1;
+            let at = self.search_text_x(x);
+            self.search_pointer.note_click(x, y);
+            self.search_pointer.press(
+                &self.search_query,
+                (&mut self.search_cursor, &mut self.search_sel_anchor),
+                &self.search_char_xs,
+                at,
+                extend,
+            );
+            self.active_drag = Some(ActiveDrag::SearchTextSelect);
             return true;
         } else if !in_search {
             self.search_sel_anchor = None;
         }
         if let Some(id) = self.focused_text_field() {
-            if self.field_edit.begin_select(id, x, y) {
+            if self.press_text_field(id, x, y) {
                 self.active_drag = Some(ActiveDrag::FieldTextSelect);
                 return true;
             }
@@ -1731,6 +1753,7 @@ impl AppUi {
         let was_tok = self.token_box_focused;
         let was_nas = self.nas_editor.focused_field;
         let was_local_filter = self.local_filter_focused;
+        let was_detail_filter = self.detail_ui.filter_focused;
         let was_cs_url = self.custom_source_ui.url_focused;
         let was_dm = self.bili_video_stage.danmaku_focused;
         let was_dm_block = self.bili_video_stage.dm_block_focused;
@@ -1738,9 +1761,18 @@ impl AppUi {
         self.search_focused = in_search;
         self.token_box_focused =
             self.route == PageRoute::Settings && self.token_box_rect.contains(x, y);
+        // The library pages scroll their field below the top bar, and panels open above it.
         self.local_filter_focused = (self.route == PageRoute::LocalMusic
             || self.library_page().is_some())
-            && self.local_filter_rect.contains(x, y);
+            && self.local_filter_rect.contains(x, y)
+            && self.hit_regions.iter().rev().find(|h| h.rect.contains(x, y)).is_some_and(|h| {
+                matches!(h.action, UiAction::FocusLocalFilter | UiAction::ClearLocalFilter)
+            });
+        self.detail_ui.filter_focused = matches!(self.route, PageRoute::ContainerDetail { .. })
+            && self.detail_ui.filter_rect.contains(x, y)
+            && self.hit_regions.iter().rev().find(|h| h.rect.contains(x, y)).is_some_and(|h| {
+                matches!(h.action, UiAction::FocusDetailFilter | UiAction::ClearDetailFilter)
+            });
         self.custom_source_ui.url_focused = self.custom_source_url_box_shown()
             && self.custom_source_ui.url_box_rect.w > 10.0
             && self.custom_source_ui.url_box_rect.contains(x, y);
@@ -1768,6 +1800,7 @@ impl AppUi {
             || was_tok != self.token_box_focused
             || was_nas != self.nas_editor.focused_field
             || was_local_filter != self.local_filter_focused
+            || was_detail_filter != self.detail_ui.filter_focused
             || was_cs_url != self.custom_source_ui.url_focused
             || plugin_focus_changed
             || was_dm != self.bili_video_stage.danmaku_focused
@@ -1962,11 +1995,7 @@ impl AppUi {
         }
 
         if self.show_lyrics_overlay {
-            if self.context_menu.is_some()
-                || self.listen_together.modal_open
-                || self.update_modal.is_some()
-                || self.whats_new_modal.is_some()
-            {
+            if self.context_menu.is_some() || self.has_blocking_modal() {
                 let hit = self
                     .hit_regions
                     .iter()
@@ -1981,15 +2010,7 @@ impl AppUi {
                 }
                 return true;
             }
-            if let Some(act) = self
-                .hit_regions
-                .iter()
-                .rev()
-                .find(|hr| {
-                    matches!(hr.action, UiAction::ToggleBiliVideoStage) && hr.rect.contains(x, y)
-                })
-                .map(|hr| hr.action.clone())
-            {
+            if let Some(act) = self.region_above_lyrics(x, y).map(|hr| hr.action.clone()) {
                 self.execute_action(act);
                 return true;
             }
@@ -2098,11 +2119,8 @@ impl AppUi {
             return false;
         }
         if self.show_lyrics_overlay && self.context_menu.is_none() {
-            let video_button = self.hit_regions.iter().any(|h| {
-                matches!(h.action, UiAction::ToggleBiliVideoStage) && h.rect.contains(x, y)
-            });
             let top = self.lyrics_view.hit_zones.iter().rev().find(|z| z.rect.contains(x, y));
-            return !video_button
+            return self.region_above_lyrics(x, y).is_none()
                 && top.is_some_and(|z| {
                     matches!(
                         z.action,
@@ -2130,6 +2148,15 @@ impl AppUi {
         })
     }
 
+    /// The video button or the toast at this point: they lie above the lyrics page, which finds its
+    /// own targets in `hit_zones`.
+    fn region_above_lyrics(&self, x: f32, y: f32) -> Option<&HitRegion> {
+        self.hit_regions.iter().rev().find(|h| {
+            matches!(h.action, UiAction::ToggleBiliVideoStage | UiAction::DismissBanner)
+                && h.rect.contains(x, y)
+        })
+    }
+
     /// Identifies what a click at this point would act on; 0 for nothing.
     fn pointer_target(&self, x: f32, y: f32) -> u64 {
         // The settings surface compares its own presses.
@@ -2138,10 +2165,11 @@ impl AppUi {
         }
         let on_lyrics =
             self.show_lyrics_overlay && !self.has_blocking_modal() && self.context_menu.is_none();
-        let hit = self.hit_regions.iter().rev().find(|h| {
-            h.rect.contains(x, y)
-                && (!on_lyrics || matches!(h.action, UiAction::ToggleBiliVideoStage))
-        });
+        let hit = if on_lyrics {
+            self.region_above_lyrics(x, y)
+        } else {
+            self.hit_regions.iter().rev().find(|h| h.rect.contains(x, y))
+        };
         if let Some(h) = hit {
             return key_focus::action_key(&h.action);
         }
@@ -2416,7 +2444,10 @@ impl AppUi {
         if self.settings.global_hotkeys_enabled
             && GlobalHotkeySlot::ALL
                 .iter()
-                .any(|&slot| self.settings.global_hotkey_for(slot) == binding)
+                .any(|&slot| {
+                    self.settings.is_global_hotkey_slot_enabled(slot)
+                        && self.settings.global_hotkey_for(slot) == binding
+                })
         {
             return false;
         }
@@ -2486,6 +2517,9 @@ impl AppUi {
         if self.recording_global_hotkey.is_some() {
             return false;
         }
+        if alt && self.on_queue_key(vk, ctrl, alt, shift) {
+            return true;
+        }
         match (vk, ctrl, alt, shift) {
             (UP | DOWN, false, true, false) => return self.move_focused_sidebar_row(vk == UP),
             (BROWSER_BACK, ..) | (OEM_LBRACKET, true, false, false) => {
@@ -2531,7 +2565,7 @@ impl AppUi {
         }
     }
 
-    /// Puts the caret into the search box, which may first have to come on screen.
+    /// Puts the caret into the field of the search page.
     pub fn search_from_shortcut(&mut self) {
         if self.has_blocking_modal() || self.minimal_mode {
             return;
@@ -2540,6 +2574,7 @@ impl AppUi {
             self.settings_overlay_focus_search();
             return;
         }
+        self.close_menus();
         if self.focus_page_filter() {
             return;
         }
@@ -2551,16 +2586,6 @@ impl AppUi {
         self.execute_action(UiAction::FocusSearch);
         if !self.search_query.is_empty() {
             self.search_select_all();
-        }
-        let narrow = self.last_win_w < Theme::SIDEBAR_AUTO_COLLAPSE_WIDTH;
-        let sidebar_shown = if narrow {
-            self.narrow_sidebar_overlay_open
-        } else {
-            !self.settings.sidebar_collapsed
-        };
-        // The compact layout and the video pages have a search box of their own.
-        if !sidebar_shown && self.last_win_w >= Theme::COMPACT_WIDTH && !self.is_bili_video_mode() {
-            self.execute_action(UiAction::ToggleSidebar);
         }
     }
 
@@ -2760,6 +2785,23 @@ impl AppUi {
             );
             return true;
         }
+        let has_caret = match top.map(|h| &h.action) {
+            Some(UiAction::FocusSearch) => Some(self.search_focused),
+            Some(UiAction::FocusLocalFilter) => Some(self.local_filter_focused),
+            Some(UiAction::FocusDetailFilter) => Some(self.detail_filter_focused()),
+            _ => None,
+        };
+        if let Some(has_caret) = has_caret {
+            if !has_caret || self.on_text_key_down(b'C' as u16, true, false).1.is_none() {
+                // Puts the caret there, as a click would.
+                self.on_mouse_down(x, y);
+                self.active_drag = None;
+                self.press_target = None;
+                self.mouse_down = false;
+            }
+            self.open_text_menu(RectF::new(x, y, 1.0, 1.0));
+            return true;
+        }
         match self.context_menu_action_at(x, y) {
             Some(act) => {
                 self.execute_action(act);
@@ -2800,13 +2842,36 @@ impl AppUi {
     /// A line of the lyrics as the page shows it, with its translation below.
     fn lyrics_line_text(&self, line: usize) -> Option<String> {
         let line = self.current_lyrics.as_ref()?.lines.get(line)?;
+        let text = line.text.trim();
+        if text.is_empty() {
+            return None;
+        }
         let translation = line.translation.as_deref().map(str::trim).filter(|t| {
             !t.is_empty() && self.lyrics_view.effective_show_translation()
         });
         Some(match translation {
-            Some(translation) => format!("{}\n{translation}", line.text.trim()),
-            None => line.text.trim().to_string(),
+            Some(translation) => format!("{text}\n{translation}"),
+            None => text.to_string(),
         })
+    }
+
+    /// Cut, copy, paste and select all for the search box or the filter with the caret.
+    pub(in crate::app_ui) fn open_text_menu(&mut self, anchor: RectF) {
+        let has_text = if self.search_focused {
+            !self.search_query.is_empty()
+        } else if self.detail_filter_focused() {
+            !self.detail_ui.filter.is_empty()
+        } else {
+            !self.page_filter().is_empty()
+        };
+        let has_selection = self.on_text_key_down(b'C' as u16, true, false).1.is_some();
+        let target = ContextMenuTarget::TextField { has_text, has_selection };
+        self.context_menu = Some(ContextMenuState::new(anchor, target, false));
+        self.context_submenu_open_spring.snap(0.0);
+        Self::trigger_open_spring(
+            &mut self.context_menu_open_spring,
+            self.settings.reduce_motion,
+        );
     }
 
     /// The current song as a list entry, for its menu.
@@ -2913,6 +2978,14 @@ impl AppUi {
                 }
                 UiAction::OpenDetailContextMenu { .. } => {
                     Some(UiAction::OpenDetailContextMenu { anchor })
+                }
+                // Volume and output device belong together.
+                UiAction::ToggleBiliMute
+                | UiAction::ScrubPopoverVolume(_)
+                | UiAction::ScrubVerticalVolume(_)
+                    if self.bar_volume_visible =>
+                {
+                    Some(UiAction::OpenOutputDeviceMenu)
                 }
                 UiAction::OpenPlaylistCardContextMenu { card, .. } => {
                     Some(UiAction::OpenPlaylistCardContextMenu {
@@ -3337,10 +3410,15 @@ impl AppUi {
             ActiveDrag::AlphaIndexScrub(strip_rect) => {
                 self.apply_alpha_index_scrub(strip_rect, y);
             }
-            ActiveDrag::FieldTextSelect => self.field_edit.drag_to(x),
+            ActiveDrag::FieldTextSelect => self.drag_text_field(x),
             ActiveDrag::SearchTextSelect => {
-                let idx = self.search_hit_test_x(x);
-                self.search_cursor = idx;
+                let at = self.search_text_x(x);
+                self.search_pointer.drag(
+                    &self.search_query,
+                    (&mut self.search_cursor, &mut self.search_sel_anchor),
+                    &self.search_char_xs,
+                    at,
+                );
                 if commit && self.search_sel_anchor == Some(self.search_cursor) {
                     self.search_sel_anchor = None;
                 }
@@ -3375,6 +3453,15 @@ impl AppUi {
             || self.recording_global_hotkey.is_some()
             || !self.settings.is_global_hotkey_slot_enabled(slot)
         {
+            return false;
+        }
+        let opens_page = match slot {
+            GlobalHotkeySlot::ToggleMinimalMode => !self.minimal_mode,
+            GlobalHotkeySlot::ToggleLyricsOverlay => !self.show_lyrics_overlay,
+            _ => false,
+        };
+        if opens_page && self.has_blocking_modal() {
+            // Not every dialog shows there, but each keeps the keyboard.
             return false;
         }
         match slot {
@@ -3472,7 +3559,7 @@ impl AppUi {
     /// 5. Sidebar edit mode / Minimal Mode subpage back / Cover Flow / Settings docked overview
     /// 6. The keyboard focus ring
     pub fn handle_escape_key(&mut self) -> bool {
-        if self.cancel_sidebar_row_drag() {
+        if self.cancel_sidebar_row_drag() || self.cancel_queue_row_drag() {
             return true;
         }
         if self.route == PageRoute::Settings && self.settings_nav.lyrics_font_language_picker_open {
@@ -3504,6 +3591,18 @@ impl AppUi {
         if self.local_playlist_dialog_input('\u{1b}') {
             return true;
         }
+        if self.whats_new_modal.is_some() {
+            self.execute_action(UiAction::DismissWhatsNewModal);
+            return true;
+        }
+        if let Some(update) = &self.update_modal {
+            self.execute_action(if update.downloading {
+                UiAction::MinimizeUpdateModal
+            } else {
+                UiAction::CloseUpdateModal
+            });
+            return true;
+        }
         if self.local_folder_modal.is_some() {
             self.execute_action(UiAction::CloseLocalFolderPickerModal);
             return true;
@@ -3514,10 +3613,6 @@ impl AppUi {
         }
         if self.local_batch.playlist_menu_open {
             self.execute_action(UiAction::LocalBatchClosePlaylistMenu);
-            return true;
-        }
-        if self.route == PageRoute::LocalMusic && self.local_batch.active {
-            self.execute_action(UiAction::ExitLocalBatchMode);
             return true;
         }
         if self.artist_picker_modal.is_some() {
@@ -3534,14 +3629,6 @@ impl AppUi {
         }
         if self.show_output_device_popover {
             self.execute_action(UiAction::CloseOutputDevicePopover);
-            return true;
-        }
-        if self.whats_new_modal.is_some() {
-            self.execute_action(UiAction::DismissWhatsNewModal);
-            return true;
-        }
-        if self.update_modal.is_some() {
-            self.execute_action(UiAction::CloseUpdateModal);
             return true;
         }
         if self.transfer_modal.is_some() {
@@ -3609,12 +3696,24 @@ impl AppUi {
             self.execute_action(UiAction::CloseNarrowSidebarOverlay);
             return true;
         }
+        if self.route == PageRoute::LocalMusic
+            && self.local_batch.active
+            && !self.show_lyrics_overlay
+            && !self.bili_video_stage.open
+        {
+            self.execute_action(UiAction::ExitLocalBatchMode);
+            return true;
+        }
         if self.sidebar_edit_mode && !self.show_lyrics_overlay && !self.minimal_mode {
             self.execute_action(UiAction::ToggleSidebarEdit);
             return true;
         }
-        // The first Esc empties a search field, the next one leaves it.
+        // The first Esc empties a search field, the next one leaves it. Completions go first.
         if self.search_focused {
+            if self.search_suggestions_open() {
+                self.dismiss_search_suggestions();
+                return true;
+            }
             if !self.search_query.is_empty() {
                 self.execute_action(UiAction::ClearSearch);
                 return true;
@@ -3629,6 +3728,14 @@ impl AppUi {
                 return true;
             }
             self.local_filter_focused = false;
+            return true;
+        }
+        if self.detail_filter_focused() {
+            if !self.detail_ui.filter.is_empty() {
+                self.execute_action(UiAction::ClearDetailFilter);
+                return true;
+            }
+            self.detail_ui.filter_focused = false;
             return true;
         }
         if self.cancel_plugin_input() {

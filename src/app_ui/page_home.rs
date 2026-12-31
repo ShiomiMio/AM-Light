@@ -43,6 +43,8 @@ struct ShelfRow<'a> {
     items: ShelfItems<'a>,
     /// Songs play the whole section from (`from_browse`, section index).
     section: Option<(bool, usize)>,
+    /// Songs play this list.
+    list: Option<TrackListSource>,
 }
 
 /// Pointer state of the card being drawn.
@@ -483,7 +485,7 @@ impl AppUi {
     }
 
     /// Moving spectrum bars. Remembers where they are for the frames that repaint nothing else.
-    fn draw_playing_bars(&mut self, r: &mut D2DRenderer, rect: RectF, color: Color) {
+    pub(in crate::app_ui) fn draw_playing_bars(&mut self, r: &mut D2DRenderer, rect: RectF, color: Color) {
         let levels = self.eq_bars_smooth;
         r.draw_live_equalizer_bars(rect, color, &levels, true);
         self.last_visible_playing_row_rect = Some(rect);
@@ -1086,7 +1088,10 @@ impl AppUi {
                             section_index,
                             track_index: song_at,
                         },
-                        _ => card.play_action(),
+                        _ => match shelf.list {
+                            Some(source) => UiAction::PlayTrackList { source, index: i },
+                            None => card.play_action(),
+                        },
                     };
                     let line = grid.cell(i).1 + 1 < grid.rows && i + 1 < shelf.items.len();
                     self.draw_track_card(r, page, &card, rect, play, line, hov);
@@ -1148,6 +1153,43 @@ impl AppUi {
         let h = closed_h + (open_h - closed_h) * self.shelves.open_part(id)?;
         r.push_clip(RectF::new(page.area.x, y - 4.0, page.area.w, h + 8.0));
         Some(h)
+    }
+
+    /// Heading of a section outside the shelf pages, in their style. `more` is the number of
+    /// entries behind the link and what opens them. Returns where the section begins.
+    pub(in crate::app_ui) fn draw_section_heading(
+        &mut self,
+        r: &mut D2DRenderer,
+        (x0, y, w): (f32, f32, f32),
+        title: &str,
+        more: Option<(usize, UiAction)>,
+    ) -> f32 {
+        let page = self.shelf_page(r, x0, w, false, false);
+        if page.shows(y, 28.0) {
+            let more = more.map(|(total, action)| ShelfMore {
+                action,
+                label: format!("查看全部 ({total}) ›"),
+            });
+            self.draw_shelf_heading(r, &page, y, title, more);
+        }
+        y + 36.0
+    }
+
+    /// One shelf of a page that is not made of shelves only. Songs play `list`.
+    pub(in crate::app_ui) fn draw_single_shelf(
+        &mut self,
+        r: &mut D2DRenderer,
+        (x0, y, w): (f32, f32, f32),
+        id: &str,
+        layout: HomeSectionLayout,
+        items: ShelfItems,
+        list: Option<TrackListSource>,
+    ) -> f32 {
+        let page = self.shelf_page(r, x0, w, false, false);
+        let rows = if layout == HomeSectionLayout::TrackGrid { 4 } else { 1 };
+        let grid = ShelfGrid::new(layout, w, items.len(), rows, false);
+        let row = ShelfRow { id, index: 0, layout, items, section: None, list };
+        y + self.draw_shelf_cards(r, &page, &mut MotionScan::default(), y, &row, &grid)
     }
 
     /// How many rows a shelf shows before it scrolls sideways.
@@ -1351,6 +1393,7 @@ impl AppUi {
                     layout: sec.layout,
                     items,
                     section: Some((from_browse, index)),
+                    list: None,
                 };
                 self.draw_shelf_cards(r, &page, &mut scan, y, &row, &grid)
             };
@@ -1560,7 +1603,7 @@ impl AppUi {
                 "清空记录",
                 None,
                 true,
-                Some(UiAction::ClearLocalPlayHistory),
+                Some(UiAction::AskBefore(Box::new(UiAction::ClearLocalPlayHistory))),
             );
         }
         y += 46.0;
@@ -2095,6 +2138,7 @@ impl AppUi {
             layout,
             items: ShelfItems::Editorial(&shelf.items),
             section: None,
+            list: None,
         };
         let closed_h = ShelfGrid::new(layout, page.w, n, rows, false).height();
         let clip_h = self.begin_shelf_fold(r, page, &shelf.title, y, closed_h, grid.height());
@@ -2629,11 +2673,9 @@ impl AppUi {
             line(r, detail, detail_h - 6.0, 13.5, 400, Theme::text_secondary());
         }
         if let Some((label, action)) = button {
-            let bw = r.measure_single_line_text_width(&i18n::ui_label(label), 12.0, 600) + 44.0;
-            let bw = bw.ceil().max(112.0);
-            let accent = Theme::accent();
+            let bw = Self::fitted_w(r, label, 13.0, 600, 34.0, 112.0);
             let rect = RectF::new(cx - bw * 0.5, cy + 20.0, bw, 34.0);
-            self.draw_ipad_pill_btn(r, rect, label, Some(accent), false, Some(action));
+            self.draw_empty_state_button(r, rect, label, Some(Theme::accent()), action);
             cy += button_h;
         }
         // The page adds room for the player bar below this. A message that fits must not scroll.
@@ -2854,7 +2896,7 @@ impl AppUi {
     }
 
     /// Placeholder of a square card. `seed` varies the length of its text lines.
-    fn draw_skeleton_card(r: &mut D2DRenderer, rect: RectF, a: f32, seed: usize) {
+    pub(in crate::app_ui) fn draw_skeleton_card(r: &mut D2DRenderer, rect: RectF, a: f32, seed: usize) {
         let cover = RectF::new(rect.x, rect.y, rect.w, rect.w);
         r.fill_rounded_rect(cover, COVER_RADIUS, Theme::ink(a));
         r.stroke_rounded_rect_inset(cover, COVER_RADIUS, Theme::ink(0.05 + a * 0.65), 1.0);
@@ -3002,6 +3044,29 @@ impl AppUi {
             true,
             false,
         );
+        if self.route == PageRoute::LibPlaylists && !cards.is_empty() {
+            // A small count beside the title, as on the other library pages.
+            let n = cards.len();
+            let count = if self.settings.playback_backend == PlaybackBackend::Bilibili {
+                format!("{n} 项")
+            } else {
+                format!("{n} 个播放列表")
+            };
+            let count_x = x0 + Self::fitted_w(r, heading, 28.0, 700, 6.0, 0.0) + 8.0;
+            let count_w = Self::fitted_w(r, &count, 12.8, 500, 2.0, 0.0);
+            if count_x + count_w <= x0 + head_w {
+                r.draw_text(
+                    &count,
+                    RectF::new(count_x, y + 8.0, count_w, 26.0),
+                    12.8,
+                    500,
+                    Theme::text_secondary(),
+                    TextAlign::Left,
+                    true,
+                    false,
+                );
+            }
+        }
         if show_pl_refresh {
             self.draw_playlists_refresh_header_pill(r, x0, y + 2.0, w, pl_refresh_w);
         }

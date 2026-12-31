@@ -248,8 +248,15 @@ impl AppUi {
                 }
                 self.settings_nav.on_leave_settings();
             }
+            self.leave_search_field_for(&entry.route);
+            self.local_filter_focused = false;
+            self.local_anim.search_focus_t = 0.0;
+            self.local_anim.search_w_init = false;
+            self.local_anim.sort_reveal_t = 1.0;
+            if entry.route != PageRoute::Search {
+                self.leave_search_field();
+            }
             if entry.route != PageRoute::LocalMusic {
-                self.local_filter_focused = false;
                 self.local_more_menu_open = false;
             }
             if self.is_aggressive_memory_trim_enabled() {
@@ -297,6 +304,7 @@ impl AppUi {
                     self.reload_detail_for_route(&entry.route);
                 }
             }
+            self.search_again_at_new_source();
             self.sync_fullscreen_eligibility();
             self.update_viz_subscription();
         }
@@ -1260,7 +1268,7 @@ impl AppUi {
             .as_ref()
             .is_some_and(|d| d.id == id && d.kind == kind && !d.tracks.is_empty())
         {
-            let list = self.detail_tracks_sorted();
+            let list = self.detail_tracks_unfiltered();
             let title = if title_hint.trim().is_empty() {
                 self.detail_data
                     .as_ref()
@@ -1738,7 +1746,8 @@ impl AppUi {
     }
 
     pub(in crate::app_ui) fn handle_action_go_to_album_by_name(&mut self, album_name: String, artist_name: String) {
-        let is_local_ctx = self.is_current_nav_context_local();
+        let is_local_ctx =
+            self.is_current_nav_context_local() && !self.is_album_of_online_song(&album_name, &artist_name);
         self.context_menu = None;
         self.show_more_popover = false;
         let clean_alb = album_name.trim().to_string();
@@ -2781,9 +2790,9 @@ impl AppUi {
                     am_import::list_staged_am_auto_add_files(lib_hint.as_deref()).len();
                 let _ = tx.send(AsyncMsg::AmAutoAddPendingCountUpdated(staged_cnt));
                 let msg = if fb_imported > 0 {
-                    format!("已下载并暂存 {fb_imported} 首未命中歌曲，请打开 Apple Music 官方客户端完成同步")
+                    format!("已下载 {fb_imported} 首未找到的歌曲，打开 Apple Music 即可完成同步")
                 } else {
-                    format!("未能下载任何未命中歌曲（失败 {fb_failed} 首）")
+                    format!("未找到的歌曲都没能下载（{fb_failed} 首）")
                 };
                 let _ = tx.send(AsyncMsg::PlaylistTransferDone {
                     gen,
@@ -2837,9 +2846,9 @@ impl AppUi {
                 let ok = err_msg.is_none() && cloud_uploaded > 0;
                 let message = err_msg.unwrap_or_else(|| {
                     if cloud_uploaded > 0 {
-                        format!("已将 {cloud_uploaded} 首未命中歌曲上传至网易云云盘并加入歌单")
+                        format!("已将 {cloud_uploaded} 首未找到的歌曲上传到网易云云盘并加入歌单")
                     } else {
-                        format!("未能上传任何未命中歌曲（失败 {fb_failed} 首）")
+                        format!("未找到的歌曲都没能上传（{fb_failed} 首）")
                     }
                 });
                 let _ = tx.send(AsyncMsg::PlaylistTransferDone {

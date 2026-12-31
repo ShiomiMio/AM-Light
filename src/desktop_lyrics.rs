@@ -17,6 +17,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::d2d_renderer::{
+    IconOutline, SfIcon,
     build_merged_custom_font_collection, compute_latin_font_runs, probe_custom_font_file,
     LanguageFontSet, LanguageLyricsFont,
     register_gdi_private_font,
@@ -42,18 +43,18 @@ use windows::Win32::Foundation::{
 use windows::Win32::Graphics::Direct2D::Common::{
     D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_BEZIER_SEGMENT, D2D1_COLOR_F, D2D1_FIGURE_BEGIN_FILLED,
     D2D1_FIGURE_BEGIN_HOLLOW, D2D1_FIGURE_END_CLOSED, D2D1_FIGURE_END_OPEN, D2D1_GRADIENT_STOP,
-    D2D1_PIXEL_FORMAT, D2D_RECT_F, D2D_SIZE_F,
+    D2D1_PIXEL_FORMAT, D2D_RECT_F,
 };
 use windows::Win32::Graphics::Direct2D::{
     D2D1CreateFactory, ID2D1Brush, ID2D1Factory, ID2D1LinearGradientBrush, ID2D1PathGeometry,
     ID2D1RenderTarget, ID2D1SolidColorBrush, ID2D1StrokeStyle, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
-    D2D1_ARC_SEGMENT, D2D1_ARC_SIZE_SMALL, D2D1_CAP_STYLE_ROUND,
+    D2D1_CAP_STYLE_ROUND,
     D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, D2D1_LINE_JOIN_ROUND, D2D1_STROKE_STYLE_PROPERTIES,
     D2D1_DRAW_TEXT_OPTIONS_NO_SNAP, D2D1_ELLIPSE,
     D2D1_EXTEND_MODE_CLAMP, D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_FEATURE_LEVEL_DEFAULT,
     D2D1_GAMMA_2_2, D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES, D2D1_RENDER_TARGET_PROPERTIES,
     D2D1_RENDER_TARGET_TYPE_DEFAULT, D2D1_RENDER_TARGET_USAGE_NONE,
-    D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE,
+    D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE,
 };
 use windows::Win32::Graphics::DirectWrite::{
     DWriteCreateFactory, IDWriteFactory, IDWriteFactory2, IDWriteFontCollection,
@@ -2362,6 +2363,7 @@ pub struct OverlayRenderer {
     outgoing_romaji_layout: Option<CachedLayout>,
     loaded_fonts: Option<LoadedOverlayFonts>,
     rect_geom_cache: std::cell::RefCell<Vec<((i32, i32, i32, i32, i32), ID2D1PathGeometry)>>,
+    icon_cache: std::cell::RefCell<Vec<(SfIcon, Vec<IconOutline>)>>,
     end_draw_errors: u64,
 }
 
@@ -2612,6 +2614,7 @@ impl OverlayRenderer {
                 outgoing_secondary_layout: None,
                 outgoing_romaji_layout: None,
                 rect_geom_cache: std::cell::RefCell::new(Vec::new()),
+                icon_cache: std::cell::RefCell::new(Vec::new()),
                 end_draw_errors: 0,
             })
         }
@@ -2793,7 +2796,8 @@ impl OverlayRenderer {
         Ok(())
     }
 
-    /// Single-line aligned layout, shrunk (down to 62%) and then ellipsis-trimmed to fit `max_w`.
+    /// Single-line aligned layout, shrunk to fit `max_w`. Losing words is worse than small type, so
+    /// the text ends in "…" only below 45 %: past some 65 CJK or 130 Latin characters.
     fn build_layout(
         &self,
         text: &str,
@@ -2832,7 +2836,7 @@ impl OverlayRenderer {
             if m.widthIncludingTrailingWhitespace > max_w && m.widthIncludingTrailingWhitespace > 0.0
             {
                 let shrunk = (font_size * max_w / m.widthIncludingTrailingWhitespace)
-                    .max(font_size * 0.62);
+                    .max(font_size * 0.45);
                 let range = DWRITE_TEXT_RANGE {
                     startPosition: 0,
                     length: wide.len() as u32,
@@ -4744,42 +4748,19 @@ impl OverlayRenderer {
             let a = 0.94 * hover_t;
             match btn {
                 OverlayButton::Prev | OverlayButton::Next => {
-                    let s = if btn == OverlayButton::Next { 1.0 } else { -1.0 };
+                    let icon = if btn == OverlayButton::Next { SfIcon::Next } else { SfIcon::Prev };
                     brush.SetColor(&color(1.0, 1.0, 1.0, a));
-                    self.stroke_polyline(
-                        rt,
-                        brush,
-                        &[
-                            (cx - 4.5 * s, cy - 5.4),
-                            (cx + 2.8 * s, cy),
-                            (cx - 4.5 * s, cy + 5.4),
-                        ],
-                        true,
-                        1.65,
-                    );
-                    let bar_x = cx + 5.2 * s;
-                    rt.DrawLine(v2(bar_x, cy - 5.2), v2(bar_x, cy + 5.2), brush, 1.65, round);
+                    self.draw_app_icon(rt, brush, icon, cx, cy, 10.0);
                 }
                 OverlayButton::PlayPause => {
                     brush.SetColor(&color(1.0, 1.0, 1.0, a));
                     if inp.playing {
-                        for dx in [-3.1f32, 3.1] {
-                            rt.DrawLine(
-                                v2(cx + dx, cy - 5.4),
-                                v2(cx + dx, cy + 5.4),
-                                brush,
-                                2.0,
-                                round,
-                            );
+                        for dx in [-3.3f32, 3.3] {
+                            let bar = DipRect { x: cx + dx - 1.8, y: cy - 6.8, w: 3.6, h: 13.6 };
+                            self.fill_continuous_rect(rt, brush, bar, 1.2);
                         }
                     } else {
-                        self.stroke_polyline(
-                            rt,
-                            brush,
-                            &[(cx - 3.8, cy - 6.0), (cx + 5.6, cy), (cx - 3.8, cy + 6.0)],
-                            true,
-                            1.7,
-                        );
+                        self.draw_app_icon(rt, brush, SfIcon::Play, cx, cy, 11.0);
                     }
                 }
                 OverlayButton::ToggleTranslation => {
@@ -4812,45 +4793,85 @@ impl OverlayRenderer {
                     }
                 }
                 OverlayButton::Settings => {
-                    self.draw_gear_outline(rt, brush, cx, cy, a);
+                    brush.SetColor(&color(1.0, 1.0, 1.0, a));
+                    self.draw_app_icon(rt, brush, SfIcon::Gear, cx, cy, 9.0);
                 }
                 OverlayButton::Close => {
                     brush.SetColor(&color(1.0, 1.0, 1.0, a));
-                    rt.DrawLine(v2(cx - 4.4, cy - 4.4), v2(cx + 4.4, cy + 4.4), brush, 1.65, round);
-                    rt.DrawLine(v2(cx + 4.4, cy - 4.4), v2(cx - 4.4, cy + 4.4), brush, 1.65, round);
+                    self.draw_app_icon(rt, brush, SfIcon::WinClose, cx, cy, 9.0);
                 }
                 OverlayButton::Lock => {
-                    self.draw_padlock_outline(rt, brush, cx, cy, false, a);
+                    brush.SetColor(&color(1.0, 1.0, 1.0, a));
+                    self.draw_app_icon(rt, brush, SfIcon::LockOpen, cx, cy, 9.0);
                 }
                 OverlayButton::Mute => {
                     brush.SetColor(&color(1.0, 1.0, 1.0, a));
-                    // Minimal speaker glyph
-                    self.stroke_polyline(
-                        rt,
-                        brush,
-                        &[
-                            (cx - 5.8, cy - 2.4),
-                            (cx - 3.0, cy - 2.4),
-                            (cx + 0.6, cy - 5.4),
-                            (cx + 0.6, cy + 5.4),
-                            (cx - 3.0, cy + 2.4),
-                            (cx - 5.8, cy + 2.4),
-                        ],
-                        true,
-                        1.5,
-                    );
-                    if vol <= 0.005 {
-                        rt.DrawLine(v2(cx + 3.2, cy - 2.2), v2(cx + 7.0, cy + 2.2), brush, 1.5, round);
-                        rt.DrawLine(v2(cx + 7.0, cy - 2.2), v2(cx + 3.2, cy + 2.2), brush, 1.5, round);
-                    } else {
-                        rt.DrawLine(v2(cx + 3.6, cy - 1.8), v2(cx + 3.6, cy + 1.8), brush, 1.5, round);
-                        if vol > 0.45 {
-                            rt.DrawLine(v2(cx + 6.2, cy - 3.6), v2(cx + 6.2, cy + 3.6), brush, 1.5, round);
+                    // The body is the filled part, the waves are the strokes.
+                    for part in self.app_icon(SfIcon::Speaker).iter() {
+                        if part.stroke_width(9.0).is_none() || vol > 0.45 {
+                            self.draw_icon_part(rt, brush, part, cx, cy, 9.0);
                         }
+                    }
+                    if vol <= 0.005 {
+                        rt.DrawLine(v2(cx + 2.8, cy - 2.2), v2(cx + 7.0, cy + 2.2), brush, 1.5, round);
+                        rt.DrawLine(v2(cx + 7.0, cy - 2.2), v2(cx + 2.8, cy + 2.2), brush, 1.5, round);
+                    } else if vol <= 0.45 {
+                        rt.DrawLine(v2(cx + 3.4, cy - 1.9), v2(cx + 3.4, cy + 1.9), brush, 1.5, round);
                     }
                 }
             }
         }
+    }
+
+    fn app_icon(&self, icon: SfIcon) -> std::cell::Ref<'_, [IconOutline]> {
+        if !self.icon_cache.borrow().iter().any(|(i, _)| *i == icon) {
+            let parts = IconOutline::build(&self.d2d, icon);
+            self.icon_cache.borrow_mut().push((icon, parts));
+        }
+        std::cell::Ref::map(self.icon_cache.borrow(), |cache| {
+            cache.iter().find(|(i, _)| *i == icon).map_or(&[][..], |(_, parts)| &parts[..])
+        })
+    }
+
+    /// Draws the same glyph as the main window, `half` DIP from its middle to its edge.
+    unsafe fn draw_app_icon(
+        &self,
+        rt: &ID2D1RenderTarget,
+        brush: &ID2D1SolidColorBrush,
+        icon: SfIcon,
+        cx: f32,
+        cy: f32,
+        half: f32,
+    ) {
+        for part in self.app_icon(icon).iter() {
+            self.draw_icon_part(rt, brush, part, cx, cy, half);
+        }
+    }
+
+    unsafe fn draw_icon_part(
+        &self,
+        rt: &ID2D1RenderTarget,
+        brush: &ID2D1SolidColorBrush,
+        part: &IconOutline,
+        cx: f32,
+        cy: f32,
+        half: f32,
+    ) {
+        let mut saved = windows_numerics::Matrix3x2::identity();
+        rt.GetTransform(&mut saved);
+        rt.SetTransform(&windows_numerics::Matrix3x2 {
+            M11: half * saved.M11,
+            M12: half * saved.M12,
+            M21: half * saved.M21,
+            M22: half * saved.M22,
+            M31: cx * saved.M11 + cy * saved.M21 + saved.M31,
+            M32: cx * saved.M12 + cy * saved.M22 + saved.M32,
+        });
+        match part.stroke_width(half) {
+            Some(w) => rt.DrawGeometry(&part.geometry, brush, w / half, self.round_stroke.as_ref()),
+            None => rt.FillGeometry(&part.geometry, brush, None),
+        }
+        rt.SetTransform(&saved);
     }
 
     /// Name of the hovered button of the right group, in the empty part of the toolbar beside it.
@@ -4934,104 +4955,10 @@ impl OverlayRenderer {
         brush.SetColor(&color(1.0, 1.0, 1.0, reveal_t * (0.16 + 0.24 * unlock_hover_t)));
         self.stroke_continuous_rect(rt, brush, r, r.h * 0.5, 1.0);
         let icon_a = reveal_t * (0.72 + 0.26 * unlock_hover_t);
-        self.draw_padlock_outline(rt, brush, r.cx(), r.cy(), true, icon_a);
-    }
-
-    unsafe fn draw_padlock_outline(
-        &self,
-        rt: &ID2D1RenderTarget,
-        brush: &ID2D1SolidColorBrush,
-        cx: f32,
-        cy: f32,
-        closed: bool,
-        alpha: f32,
-    ) {
-        let pass = |ox: f32, oy: f32| {
-            let body = DipRect {
-                x: cx + ox - 5.2,
-                y: cy + oy - 0.8,
-                w: 10.4,
-                h: 7.4,
-            };
-            self.stroke_continuous_rect(rt, brush, body, 1.9, 1.55);
-            if let Ok(geo) = self.d2d.CreatePathGeometry() {
-                if let Ok(sink) = geo.Open() {
-                    let lift = if closed { 0.0 } else { 2.8 };
-                    sink.BeginFigure(v2(cx + ox - 3.3, cy + oy - 0.8), D2D1_FIGURE_BEGIN_HOLLOW);
-                    sink.AddLine(v2(cx + ox - 3.3, cy + oy - 3.6 - lift * 0.35));
-                    sink.AddArc(&D2D1_ARC_SEGMENT {
-                        point: v2(cx + ox + 3.3, cy + oy - 3.6 - lift * 0.35),
-                        size: D2D_SIZE_F {
-                            width: 3.3,
-                            height: 3.3,
-                        },
-                        rotationAngle: 0.0,
-                        sweepDirection: D2D1_SWEEP_DIRECTION_CLOCKWISE,
-                        arcSize: D2D1_ARC_SIZE_SMALL,
-                    });
-                    if closed {
-                        sink.AddLine(v2(cx + ox + 3.3, cy + oy - 0.8));
-                    } else {
-                        sink.AddLine(v2(cx + ox + 3.3, cy + oy - 0.8 - lift));
-                    }
-                    sink.EndFigure(D2D1_FIGURE_END_OPEN);
-                    if sink.Close().is_ok() {
-                        rt.DrawGeometry(&geo, brush, 1.6, None);
-                    }
-                }
-            }
-        };
-        brush.SetColor(&color(0.0, 0.0, 0.0, 0.40 * alpha));
-        pass(0.0, 0.8);
-        brush.SetColor(&color(1.0, 1.0, 1.0, alpha));
-        pass(0.0, 0.0);
-    }
-
-    unsafe fn draw_gear_outline(
-        &self,
-        rt: &ID2D1RenderTarget,
-        brush: &ID2D1SolidColorBrush,
-        cx: f32,
-        cy: f32,
-        alpha: f32,
-    ) {
-        let pass = |ox: f32, oy: f32| {
-            rt.DrawEllipse(
-                &D2D1_ELLIPSE {
-                    point: v2(cx + ox, cy + oy),
-                    radiusX: 2.8,
-                    radiusY: 2.8,
-                },
-                brush,
-                1.6,
-                None,
-            );
-            rt.DrawEllipse(
-                &D2D1_ELLIPSE {
-                    point: v2(cx + ox, cy + oy),
-                    radiusX: 5.5,
-                    radiusY: 5.5,
-                },
-                brush,
-                1.6,
-                None,
-            );
-            for i in 0..8 {
-                let ang = (i as f32) * (std::f32::consts::TAU / 8.0);
-                let (sn, cs) = ang.sin_cos();
-                rt.DrawLine(
-                    v2(cx + ox + cs * 5.5, cy + oy + sn * 5.5),
-                    v2(cx + ox + cs * 7.6, cy + oy + sn * 7.6),
-                    brush,
-                    1.7,
-                    None,
-                );
-            }
-        };
-        brush.SetColor(&color(0.0, 0.0, 0.0, 0.36 * alpha));
-        pass(0.0, 0.7);
-        brush.SetColor(&color(1.0, 1.0, 1.0, alpha));
-        pass(0.0, 0.0);
+        for (dy, white, alpha) in [(0.8, 0.0, 0.40 * icon_a), (0.0, 1.0, icon_a)] {
+            brush.SetColor(&color(white, white, white, alpha));
+            self.draw_app_icon(rt, brush, SfIcon::Lock, r.cx(), r.cy() + dy, 9.0);
+        }
     }
 
     unsafe fn stroke_polyline(
@@ -7448,6 +7375,30 @@ mod tests {
             }
         }
         s
+    }
+
+    #[test]
+    fn long_lines_shrink_before_they_lose_words() {
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        }
+        let mut renderer = OverlayRenderer::new().expect("renderer");
+        renderer
+            .ensure_formats(34.0, FONT_WEIGHT_REGULAR, &DesktopLyricsFonts::default())
+            .expect("formats");
+        let (w, h) = overlay_size_dip(34.0);
+        let align = DesktopLyricsAlign::Center;
+        let mut width_of = |chars: usize| {
+            let text = "词".repeat(chars);
+            let (layout, _) = renderer
+                .cached_layout(LayoutSlot::Primary, &text, w, h, align, None, &[])
+                .expect("layout");
+            let mut m = DWRITE_TEXT_METRICS::default();
+            unsafe { layout.GetMetrics(&mut m).expect("metrics") };
+            m.widthIncludingTrailingWhitespace
+        };
+        assert!(width_of(20) < w * 0.75, "short lines keep their size");
+        assert!(width_of(62) <= w + 0.5, "62 characters still fit");
     }
 
     #[test]

@@ -2,6 +2,7 @@
 //! no darker spots where its strokes meet, and round joins stay round at every size.
 
 use super::*;
+use windows::Win32::Graphics::Direct2D::ID2D1GeometrySink;
 
 /// Coordinates run from -1 to 1 around the centre of the icon box; only `M`, `L`, `C` and `Z`.
 pub(super) struct IconArt {
@@ -45,6 +46,75 @@ pub(super) fn walk_path(data: &str, mut emit: impl FnMut(PathOp)) -> bool {
         });
     }
     true
+}
+
+/// Writes the figures of `data` into `sink`.
+pub(super) unsafe fn trace_path(sink: &ID2D1GeometrySink, data: &str, filled: bool) {
+    let begin = if filled { D2D1_FIGURE_BEGIN_FILLED } else { D2D1_FIGURE_BEGIN_HOLLOW };
+    sink.SetFillMode(D2D1_FILL_MODE_WINDING);
+    let mut open = false;
+    walk_path(data, |op| match op {
+        PathOp::Move(x, y) => {
+            if open {
+                sink.EndFigure(D2D1_FIGURE_END_OPEN);
+            }
+            sink.BeginFigure(pt2(x, y), begin);
+            open = true;
+        }
+        PathOp::Line(x, y) => sink.AddLine(pt2(x, y)),
+        PathOp::Cubic([x1, y1, x2, y2, x, y]) => {
+            sink.AddBezier(&D2D1_BEZIER_SEGMENT {
+                point1: pt2(x1, y1),
+                point2: pt2(x2, y2),
+                point3: pt2(x, y),
+            });
+        }
+        PathOp::Close => {
+            sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+            open = false;
+        }
+    });
+    if open {
+        sink.EndFigure(D2D1_FIGURE_END_OPEN);
+    }
+}
+
+/// One of the app's glyphs for a window with a Direct2D factory of its own: outline in units of
+/// half the icon size, and the stroke width for `half` DIP (`None`: fill it).
+#[cfg(feature = "full-app")]
+pub(crate) struct IconOutline {
+    pub geometry: ID2D1PathGeometry,
+    weight: Option<f32>,
+}
+
+#[cfg(feature = "full-app")]
+impl IconOutline {
+    /// The filled part of `icon`, then its strokes; most glyphs have only one of them.
+    pub fn build(factory: &ID2D1Factory, icon: SfIcon) -> Vec<Self> {
+        let Some(art) = icon_art(icon) else {
+            return Vec::new();
+        };
+        [(art.fill, None), (art.stroke, Some(art.weight))]
+            .into_iter()
+            .filter(|(data, _)| !data.is_empty())
+            .filter_map(|(data, weight)| unsafe {
+                let geometry: ID2D1PathGeometry = factory.CreatePathGeometry().ok()?;
+                let sink = geometry.Open().ok()?;
+                trace_path(&sink, data, weight.is_none());
+                sink.Close().ok()?;
+                Some(Self { geometry, weight })
+            })
+            .collect()
+    }
+
+    pub fn stroke_width(&self, half: f32) -> Option<f32> {
+        self.weight.map(|w| icon_stroke_width(half) * w)
+    }
+}
+
+/// Common stroke width of an icon with this half size.
+pub(super) fn icon_stroke_width(half: f32) -> f32 {
+    (half * 0.17).clamp(1.35, 2.1)
 }
 
 const fn stroke(stroke: &'static str, weight: f32) -> Option<IconArt> {
@@ -240,6 +310,35 @@ pub(super) fn icon_art(icon: SfIcon) -> Option<IconArt> {
             "M 0 -.74 C .409 -.74 .74 -.409 .74 0 C .74 .409 .409 .74 0 .74 C -.409 .74 -.74 .409 \
              -.74 0 C -.74 -.409 -.409 -.74 0 -.74 Z M 0 .36 L 0 -.34 M -.26 -.08 L 0 -.34 L .26 \
              -.08",
+            1.0,
+        ),
+        SfIcon::Heart => stroke(
+            "M 0 .66 C -.16 .56 -.74 .20 -.74 -.20 C -.74 -.46 -.55 -.62 -.34 -.62 C -.18 -.62 -.06 \
+             -.54 0 -.42 C .06 -.54 .18 -.62 .34 -.62 C .55 -.62 .74 -.46 .74 -.20 C .74 .20 .16 \
+             .56 0 .66 Z",
+            1.0,
+        ),
+        SfIcon::HeartFilled => fill(
+            "M 0 .66 C -.16 .56 -.74 .20 -.74 -.20 C -.74 -.46 -.55 -.62 -.34 -.62 C -.18 -.62 -.06 \
+             -.54 0 -.42 C .06 -.54 .18 -.62 .34 -.62 C .55 -.62 .74 -.46 .74 -.20 C .74 .20 .16 \
+             .56 0 .66 Z",
+        ),
+        SfIcon::Lock => stroke(
+            "M -.37 -.10 L .37 -.10 C .48 -.10 .55 -.03 .55 .08 L .55 .54 C .55 .65 .48 .72 .37 .72 L \
+             -.37 .72 C -.48 .72 -.55 .65 -.55 .54 L -.55 .08 C -.55 -.03 -.48 -.10 -.37 -.10 Z \
+             M -.32 -.10 L -.32 -.40 C -.32 -.577 -.177 -.72 0 -.72 C .177 -.72 .32 -.577 .32 -.40 \
+             L .32 -.10",
+            1.0,
+        ),
+        SfIcon::LockOpen => stroke(
+            "M -.37 -.10 L .37 -.10 C .48 -.10 .55 -.03 .55 .08 L .55 .54 C .55 .65 .48 .72 .37 .72 L \
+             -.37 .72 C -.48 .72 -.55 .65 -.55 .54 L -.55 .08 C -.55 -.03 -.48 -.10 -.37 -.10 Z \
+             M -.32 -.10 L -.32 -.46 C -.32 -.637 -.177 -.78 0 -.78 C .155 -.78 .284 -.67 .314 -.52",
+            1.0,
+        ),
+        SfIcon::Power => stroke(
+            "M .399 -.395 C .598 -.227 .672 .047 .583 .292 C .493 .537 .261 .70 0 .70 C -.261 .70 \
+             -.493 .537 -.583 .292 C -.672 .047 -.598 -.227 -.399 -.395 M 0 -.74 L 0 -.06",
             1.0,
         ),
         SfIcon::Star => fill(

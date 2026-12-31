@@ -1004,10 +1004,19 @@ impl AppUi {
         let search_focus_target = if self.local_filter_focused { 1.0f32 } else { 0.0f32 };
         if self.local_anim.results_shown_for != self.search_completed_query {
             self.local_anim.results_shown_for.clone_from(&self.search_completed_query);
-            self.local_anim.results_reveal_t = 0.0;
+            // Results that take the place of others do not fade in again with every key.
+            if !self.local_anim.results_shown {
+                self.local_anim.results_reveal_t = 0.0;
+            }
         }
+        if self.search_waits() {
+            self.local_anim.search_wait_sec += dt;
+        } else {
+            self.local_anim.search_wait_sec = 0.0;
+        }
+        let results_target = if self.search_is_slow() { 0.0 } else { 1.0 };
         if self.settings.reduce_motion {
-            self.local_anim.results_reveal_t = 1.0;
+            self.local_anim.results_reveal_t = results_target;
             self.local_anim.batch_t = batch_target;
             self.local_anim.more_popover_t = more_target;
             self.local_anim.playlist_popover_t = playlist_target;
@@ -1038,7 +1047,7 @@ impl AppUi {
         for (key, value, target, near, placed) in [
             ("batch", &mut anim.batch_t, batch_target, 0.004, true),
             ("sort", &mut anim.sort_reveal_t, 1.0, 0.004, true),
-            ("results", &mut anim.results_reveal_t, 1.0, 0.004, true),
+            ("results", &mut anim.results_reveal_t, results_target, 0.004, true),
             ("focus", &mut anim.search_focus_t, search_focus_target, 0.004, true),
             ("search", &mut anim.search_w, search_w, 0.35, anim.search_w_init),
             ("tab x", &mut anim.tab_pill_x, tab_x, 0.35, anim.tab_pill_init),
@@ -1058,7 +1067,8 @@ impl AppUi {
             | PageRoute::LibAlbums
             | PageRoute::LibArtists => self.is_local_anim_active(),
             PageRoute::Search => {
-                !self.settings.reduce_motion && self.local_anim.results_reveal_t < 1.0
+                let shown = if self.search_is_slow() { 0.0 } else { 1.0 };
+                self.search_waits() || self.local_anim.results_reveal_t != shown
             }
             _ => false,
         }
@@ -1146,6 +1156,7 @@ impl AppUi {
             || self.show_lyrics_overlay
             || self.show_settings_overlay
             || self.context_menu.is_some()
+            || self.show_queue_popover
             || self.local_more_menu_open
             || self.local_batch.playlist_menu_open
             || self.text_input_active()
@@ -3814,7 +3825,11 @@ impl AppUi {
                 title,
                 body,
                 actions: vec![("扫码登录", Self::sources_help())],
-                accent: be.accent_color(),
+                accent: if be == PlaybackBackend::Bilibili {
+                    page_bili_home::BILI_PINK_TEXT_LIGHT
+                } else {
+                    be.accent_color()
+                },
             },
         )
     }

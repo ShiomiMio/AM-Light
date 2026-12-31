@@ -1,5 +1,9 @@
 use super::*;
 
+fn is_local_id(id: &str) -> bool {
+    id.starts_with("local:") || id.starts_with("webdav:") || id.starts_with("subsonic:")
+}
+
 impl AppUi {
     /// Checks NetEase copyright / VIP access before playback. Returns `false` if playback should abort.
     pub(in crate::app_ui) fn check_netease_track_play_access(
@@ -88,9 +92,6 @@ impl AppUi {
     }
 
     pub(in crate::app_ui) fn is_current_nav_context_local(&self) -> bool {
-        let is_local_id = |id: &str| {
-            id.starts_with("local:") || id.starts_with("webdav:") || id.starts_with("subsonic:")
-        };
         let is_local_kind = |kind: &str| {
             kind.starts_with("local-")
                 || kind.starts_with("webdav-")
@@ -121,6 +122,15 @@ impl AppUi {
             return true;
         }
         false
+    }
+
+    /// The link in the player bar means the album of the current song, also above a page of the
+    /// local library.
+    pub(in crate::app_ui) fn is_album_of_online_song(&self, album: &str, artist: &str) -> bool {
+        self.context_menu.is_none()
+            && self.smtc.album.trim() == album.trim()
+            && self.smtc.artist.trim() == artist.trim()
+            && !self.smtc.adam_id.as_deref().is_none_or(is_local_id)
     }
 
     pub(in crate::app_ui) fn navigate_to_artist_exact(&mut self, artist_name: String) {
@@ -2683,10 +2693,10 @@ impl AppUi {
     ) -> std::sync::Arc<[AgentTrackInput]> {
         let base = self.detail_tracks_with_hybrid_arc_for(det);
         let mode = self.detail_sort_mode;
-        if (mode.field == DetailSortField::Default && !mode.descending)
-            || mode.field == DetailSortField::Year
-            || base.len() <= 1
-        {
+        let filter = self.detail_ui.filter.trim();
+        let unsorted = (mode.field == DetailSortField::Default && !mode.descending)
+            || mode.field == DetailSortField::Year;
+        if (unsorted && filter.is_empty()) || base.len() <= 1 {
             return base;
         }
         let t_sig = track_slice_o1_sig(&det.tracks, self.detail_data_rev);
@@ -2699,14 +2709,23 @@ impl AppUi {
                 && c_psig == p_sig
                 && c_be == be_u8
                 && c_mode == mode
+                && cache.filter == filter
             {
                 return std::sync::Arc::clone(&cache.tracks);
             }
         }
-        let mut sorted = base.to_vec();
-        sort_detail_tracks_in_place(&mut sorted, mode);
+        let mut sorted = if filter.is_empty() {
+            base.to_vec()
+        } else {
+            let q = filter.to_lowercase();
+            base.iter().filter(|t| local_search_text(t).contains(&q)).cloned().collect()
+        };
+        if !unsorted {
+            sort_detail_tracks_in_place(&mut sorted, mode);
+        }
         let arc: std::sync::Arc<[AgentTrackInput]> = std::sync::Arc::from(sorted);
         cache.sig = Some((det.id.clone(), t_sig, p_sig, be_u8, mode));
+        cache.filter = filter.to_string();
         cache.tracks = std::sync::Arc::clone(&arc);
         arc
     }
@@ -2716,6 +2735,18 @@ impl AppUi {
             return Vec::new();
         };
         self.detail_tracks_sorted_arc_for(det).to_vec()
+    }
+
+    /// The whole playlist in the order of its page, also while the page shows only some of the songs.
+    pub(in crate::app_ui) fn detail_tracks_unfiltered(&self) -> Vec<AgentTrackInput> {
+        match self.detail_data {
+            Some(ref det) if !self.detail_ui.filter.is_empty() => {
+                let mut all = self.detail_tracks_with_hybrid_arc_for(det).to_vec();
+                sort_detail_tracks_in_place(&mut all, self.detail_sort_mode);
+                all
+            }
+            _ => self.detail_tracks_sorted(),
+        }
     }
 
     /// The rows a `TrackListSource` index refers to. Must stay the exact list the page draws.

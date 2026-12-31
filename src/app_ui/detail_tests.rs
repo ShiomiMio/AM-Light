@@ -363,6 +363,30 @@ fn detail_page_rows_header_and_buttons_react_where_they_are_drawn() {
         ui.execute_action(UiAction::CycleDetailSort(DetailSortField::Title));
         assert_eq!(ui.detail_sort_mode, DetailSortMode::default());
 
+        // A long playlist has a field to find a song in it, and an index still means the row on screen.
+        assert!(!ui.hit_regions.iter().any(|h| matches!(h.action, UiAction::FocusDetailFilter)));
+        let songs = (0..30).map(|i| song(&format!("Song {i}"), "x", "y", &[])).collect();
+        open(&mut ui, "playlists", "x", songs);
+        ui.step_and_render_ex(r, 0.016, false);
+        ui.execute_action(UiAction::FocusDetailFilter);
+        for ch in "SONG 2".chars() {
+            assert!(ui.on_char_input(ch));
+        }
+        ui.step_and_render_ex(r, 0.016, false);
+        let found = ui.detail_tracks_sorted();
+        assert_eq!(found.len(), 11);
+        assert_eq!(found[1].name, "Song 20");
+        let rows = ui.hit_regions.iter().filter(|h| {
+            matches!(h.action, UiAction::PlayTrackList { source: TrackListSource::DetailTracks, .. })
+        });
+        assert!(rows.count() <= 11);
+        ui.on_char_input('x');
+        ui.step_and_render_ex(r, 0.016, false);
+        assert!(!ui.hit_regions.iter().any(|h| matches!(h.action, UiAction::CycleDetailSort(_))));
+        ui.execute_action(UiAction::ClearDetailFilter);
+        assert_eq!(ui.detail_tracks_sorted().len(), 30);
+        ui.step_and_render_ex(r, 0.016, false);
+
         // Nothing to play: the header buttons don't pretend.
         let plays = |ui: &AppUi| {
             ui.hit_regions
@@ -419,4 +443,39 @@ fn a_cut_title_stays_in_its_gap_while_the_sidebar_moves() {
     assert_eq!(title_x(500.0, 100.0, 120.0, 700.0), 450.0);
     assert_eq!(title_x(500.0, 100.0, 120.0, 520.0), 420.0);
     assert_eq!(title_x(500.0, 100.0, 480.0, 700.0), 480.0);
+}
+
+#[test]
+fn a_catalog_album_brings_the_artists_other_albums() {
+    let card = |id: &str| {
+        serde_json::json!({ "id": id, "type": "albums", "attributes": { "name": id, "artistName": "A" } })
+    };
+    let album = serde_json::json!({
+        "id": "1",
+        "views": { "more-by-artist": { "data": [card("1"), card("2"), card("3")] } }
+    });
+    let ids: Vec<String> = more_by_artist_cards(Some(&album)).into_iter().map(|c| c.id).collect();
+    assert_eq!(ids, ["2", "3"], "not the album itself");
+    assert!(more_by_artist_cards(Some(&card("1"))).is_empty());
+    assert!(more_by_artist_cards(None).is_empty());
+}
+
+#[test]
+fn the_filter_and_the_sorting_of_a_playlist_agree_with_what_is_played() {
+    let mut ui = AppUi::new(0);
+    let songs = ["b lin", "c", "a lin", "d"].map(|n| song(n, "x", "y", &[]));
+    open(&mut ui, "library-playlists", "me", songs.to_vec());
+    ui.detail_sort_mode = DetailSortMode { field: DetailSortField::Title, descending: false };
+    let shown = |ui: &AppUi| -> Vec<String> {
+        let list = ui.tracks_for_list_source(TrackListSource::DetailTracks);
+        list.into_iter().map(|t| t.name).collect()
+    };
+    assert_eq!(shown(&ui), ["a lin", "b lin", "c", "d"]);
+    // The page brings its filter back when it is opened again, with the songs unchanged.
+    ui.detail_ui.filter = "Lin ".into();
+    assert_eq!(shown(&ui), ["a lin", "b lin"]);
+    let all: Vec<String> = ui.detail_tracks_unfiltered().into_iter().map(|t| t.name).collect();
+    assert_eq!(all, ["a lin", "b lin", "c", "d"], "\"Play Next\" takes the whole playlist");
+    ui.detail_ui.filter.clear();
+    assert_eq!(shown(&ui), ["a lin", "b lin", "c", "d"]);
 }

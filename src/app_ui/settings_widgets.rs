@@ -628,13 +628,15 @@ impl AppUi {
         Self::draw_ipad_card_box(r, card, true);
         let icon_r = RectF::new(card.center_x() - 11.0, card.y + 18.0, 22.0, 22.0);
         r.draw_icon(icon, icon_r, Theme::ink(0.32));
+        let note = i18n::translate_ui_text(note);
+        let note_size = Self::fitting_size(r, &note, 12.0, 400, card.w - 32.0, 10.0);
         for (text, dy, size, weight, color) in [
             (title, 44.0, 13.8, 600, Theme::text_primary()),
-            (note, 65.0, 12.0, 400, Self::settings_note_color()),
+            (&*note, 65.0, note_size, 400, Self::settings_note_color()),
         ] {
             r.draw_text(
                 text,
-                RectF::new(card.x + 24.0, card.y + dy, card.w - 48.0, 20.0),
+                RectF::new(card.x + 14.0, card.y + dy, card.w - 28.0, 20.0),
                 size,
                 weight,
                 color,
@@ -876,10 +878,9 @@ impl AppUi {
         } else {
             (bg.with_alpha(bg.a * 0.6), Theme::text_muted())
         };
-        // Fast borderless native pill inside Settings (zero scroll-key `glass_anim_states` thrash
-        // and zero spurious Light Mode dark outlines).
-        let pill_r = if self.settings_window_view { rect.h.min(34.0) * 0.5 } else { 8.5 };
-        r.fill_rounded_rect(rect, pill_r, bg);
+        // Fast borderless native pill (zero scroll-key `glass_anim_states` thrash and zero spurious
+        // Light Mode dark outlines), a capsule like the glass buttons of the pages.
+        r.fill_rounded_rect(rect, rect.h.min(34.0) * 0.5, bg);
         let label = i18n::ui_label(label);
         let size = Self::fitting_size(r, &label, 12.0, 600, rect.w - 10.0, 9.5);
         r.draw_text(

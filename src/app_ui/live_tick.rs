@@ -120,6 +120,7 @@ impl AppUi {
         (self.is_window_focused, self.is_window_maximized, self.is_window_fullscreen).hash(&mut h);
         (self.scroll_y.to_bits(), self.sidebar_scroll_y.to_bits()).hash(&mut h);
         (self.mouse_pos.0.to_bits(), self.mouse_pos.1.to_bits(), self.mouse_down).hash(&mut h);
+        self.caret_blink.hidden.hash(&mut h);
         self.smtc.adam_id.hash(&mut h);
         self.smtc.duration_sec.to_bits().hash(&mut h);
         (

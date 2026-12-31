@@ -121,15 +121,6 @@ impl NetEaseInboxUiState {
         self.active_thread.as_ref().is_some_and(|t| t.0 == peer_uid)
     }
 
-    /// The field of this window that takes the keyboard.
-    pub(in crate::app_ui) fn focused_text_field(&self) -> Option<TextFieldId> {
-        if self.create_playlist_open {
-            return Some(TextFieldId::NetEasePlaylistName);
-        }
-        (self.open && self.active_thread.is_some() && self.composer_focused)
-            .then_some(TextFieldId::NetEaseMessage)
-    }
-
     pub fn scroll_by(&mut self, delta_px: f32) {
         self.scroll_y = (self.scroll_y - delta_px).clamp(0.0, self.max_scroll_y);
     }
@@ -338,7 +329,8 @@ impl AppUi {
         let panel_bg = if is_light {
             Color::rgb(255, 255, 255)
         } else {
-            Theme::settings_canvas_bg().with_alpha(1.0)
+            // Brighter than the page below it, like every other surface that floats.
+            Theme::popover_surface().with_alpha(1.0)
         };
 
         // Light scrim so clicking outside cleanly closes the popover
@@ -559,7 +551,7 @@ impl AppUi {
                 r.stroke_rounded_rect_inset(input_r, 9.0, accent.with_alpha(0.65), 1.0);
             }
             let field = input_r.inset(12.0, 0.0);
-            if inbox.composer_text.is_empty() {
+            if inbox.composer_text.is_empty() && !(inbox.composer_focused && is_composing()) {
                 r.draw_text(
                     "输入私信内容，Enter 发送",
                     field,
@@ -833,7 +825,8 @@ impl AppUi {
                                     r.draw_rounded_artwork(u, false, av_r, 20.0, 1.0)
                                 });
                             if !drew_av {
-                                r.fill_rounded_rect(av_r, 20.0, accent.with_alpha(0.24));
+                                r.fill_rounded_rect(av_r, 20.0, accent.with_alpha(0.28));
+                                r.draw_icon(SfIcon::PersonSquare, av_r.inset(11.0, 11.0), accent);
                             }
                             if it.is_verified {
                                 draw_verified_v_badge(r, av_r, panel_bg);
@@ -951,7 +944,15 @@ impl AppUi {
         let is_light = Theme::is_light();
         let accent = PlaybackBackend::NetEase.accent_color();
         let mw = 380.0f32.min(win_rect.w - 32.0);
-        let mh = 176.0f32;
+        let submit = UiAction::SubmitNetEaseCreatePlaylist;
+        let widths = button_widths(
+            r,
+            &[
+                DialogButton::new("取消", UiAction::CloseNetEaseCreatePlaylist),
+                DialogButton::new("创建", submit.clone()),
+            ],
+        );
+        let mh = 142.0 + dialog_buttons_height(&widths, mw - 44.0, DIALOG_BUTTON_H);
         let modal = RectF::new(win_rect.center_x() - mw * 0.5, win_rect.center_y() - mh * 0.5, mw, mh);
         let hit_mark = self.hit_regions.len();
         let Some((modal, ease, fades, clips)) = self.begin_settings_style_modal_shell(
@@ -960,7 +961,8 @@ impl AppUi {
             modal,
             open_t,
             is_closing,
-            UiAction::CloseNetEaseCreatePlaylist,
+            // A click beside the dialog must not throw away a name being typed.
+            UiAction::SwallowClick,
             false,
             16.0,
         ) else {
@@ -982,9 +984,12 @@ impl AppUi {
             9.0,
             if is_light { Color::rgb(244, 245, 248) } else { Color::rgba(255, 255, 255, 0.08) },
         );
-        r.stroke_rounded_rect_inset(input_r, 9.0, accent.with_alpha(0.65), 1.0);
+        let typing = !self.key_focus.left_field;
+        if typing {
+            r.stroke_rounded_rect_inset(input_r, 9.0, accent.with_alpha(0.65), 1.0);
+        }
         let field = input_r.inset(12.0, 0.0);
-        if self.ne_inbox.create_playlist_name.is_empty() && !is_closing {
+        if self.ne_inbox.create_playlist_name.is_empty() && !is_closing && !is_composing() {
             r.draw_text("输入歌单名称", field, 14.0, 400, Theme::text_muted(), TextAlign::Left, true, false);
         }
         if !is_closing {
@@ -995,35 +1000,27 @@ impl AppUi {
                 accent,
                 mono: false,
             };
-            self.draw_focused_text_field(r, TextFieldId::NetEasePlaylistName, field, style);
+            if typing {
+                self.draw_focused_text_field(r, TextFieldId::NetEasePlaylistName, field, style);
+            } else {
+                let name = &self.ne_inbox.create_playlist_name;
+                r.draw_text_raw(name, field, style.size, 400, style.color, TextAlign::Left, true, false);
+            }
         }
         let busy = self.ne_inbox.create_playlist_busy;
         let can_ok = !busy && !self.ne_inbox.create_playlist_name.trim().is_empty();
-        let ok_w = dialog_button_width(r, "创建", 13.0, 600, 84.0);
-        let cancel_w = dialog_button_width(r, "取消", 13.0, 500, 84.0);
-        let ok_r = RectF::new(modal.right() - 22.0 - ok_w, modal.bottom() - 54.0, ok_w, 34.0);
-        let cancel_r = RectF::new(ok_r.x - 10.0 - cancel_w, ok_r.y, cancel_w, 34.0);
-        self.draw_modal_rect_button(
-            r,
-            cancel_r,
-            9.0,
-            None,
-            "取消",
-            13.0,
-            500,
-            Theme::text_primary(),
-            Some(UiAction::CloseNetEaseCreatePlaylist),
-        );
-        let (fill, label) = if can_ok {
-            (accent, Theme::on_accent(accent))
-        } else {
-            (Theme::control_fill(), Theme::text_muted())
-        };
-        let text = if busy { "" } else { "创建" };
-        let action = can_ok.then_some(UiAction::SubmitNetEaseCreatePlaylist);
-        self.draw_modal_rect_button(r, ok_r, 9.0, Some(fill), text, 13.0, 600, label, action);
+        let bottom = modal.bottom() - 20.0;
+        let rects =
+            layout_dialog_buttons(&widths, modal.x + 22.0, modal.w - 44.0, bottom, DIALOG_BUTTON_H, false);
+        let ok_r = rects[1];
+        let buttons = vec![
+            DialogButton::new("取消", UiAction::CloseNetEaseCreatePlaylist),
+            DialogButton::new(if busy { "" } else { "创建" }, submit.clone()).enabled(can_ok),
+        ];
+        self.draw_dialog_buttons(r, &rects, buttons, Some(&submit), accent);
         if busy {
-            r.draw_loading_spinner(ok_r.center_x(), ok_r.center_y(), 7.0, self.spinner_phase, label);
+            let ink = Theme::text_muted();
+            r.draw_loading_spinner(ok_r.center_x(), ok_r.center_y(), 7.0, self.spinner_phase, ink);
         }
         Self::finish_settings_style_modal_shell(r, modal, ease, fades, clips, 16.0);
         if is_closing {

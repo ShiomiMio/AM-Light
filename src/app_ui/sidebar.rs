@@ -12,9 +12,13 @@ const MINI_VOLUME_COLLAPSED_SLOT_W: f32 = 36.0;
 const COVER_LANDING: f32 = 0.86;
 /// Narrowest title/artist column (and progress line) before the player bar drops extras.
 const MINI_META_MIN_W: f32 = 150.0;
+/// Where the text of the sleep timer starts, behind its clock.
+const SLEEP_BADGE_TEXT_X: f32 = 26.0;
 /// What the player bar still has room for next to a title of `MINI_META_MIN_W`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::app_ui) struct BarFit {
+    /// The "more" popover has it as well.
+    pub desktop_lyrics: bool,
     pub volume: bool,
     /// Otherwise the sleep timer shows as a clock only.
     pub sleep_label: bool,
@@ -24,29 +28,43 @@ pub(in crate::app_ui) struct BarFit {
     pub video_label: bool,
 }
 
-/// `widths` are those of volume, sleep timer, shuffle + repeat and video button, 0 when absent.
-/// They give way in this order.
-pub(in crate::app_ui) fn fit_player_bar(room: f32, widths: [f32; 4]) -> BarFit {
-    let [volume, sleep, modes, video] = widths;
-    let mut fit = BarFit { volume: true, sleep_label: true, play_modes: true, video_label: true };
+/// `widths` are those of desktop lyrics, volume, sleep timer, shuffle + repeat and video button, 0
+/// when absent. They give way in this order.
+pub(in crate::app_ui) fn fit_player_bar(room: f32, widths: [f32; 5]) -> BarFit {
+    let [desktop_lyrics, volume, sleep, modes, video] = widths;
+    let mut fit = BarFit {
+        desktop_lyrics: true,
+        volume: true,
+        sleep_label: true,
+        play_modes: true,
+        video_label: true,
+    };
     let title_w = |fit: &BarFit| {
-        room - if fit.volume { volume } else { 0.0 }
+        room - if fit.desktop_lyrics { desktop_lyrics } else { 0.0 }
+            - if fit.volume { volume } else { 0.0 }
             - if fit.sleep_label { sleep } else { sleep.min(36.0) }
             - if fit.play_modes { modes } else { 0.0 }
             - if fit.video_label { video } else { video.min(38.0) }
     };
-    for step in 0..4 {
+    for step in 0..5 {
         if title_w(&fit) >= MINI_META_MIN_W {
             break;
         }
         match step {
-            0 => fit.volume = false,
-            1 => fit.sleep_label = false,
-            2 => fit.play_modes = false,
+            0 => fit.desktop_lyrics = false,
+            1 => fit.volume = false,
+            2 => fit.sleep_label = false,
+            3 => fit.play_modes = false,
             _ => fit.video_label = false,
         }
     }
     fit
+}
+
+/// Room for the elapsed and the remaining time beside the progress line.
+fn mini_times_w(duration_sec: f64) -> [f32; 2] {
+    let elapsed = format_dur(duration_sec).len() as f32 * 6.1 + 4.0;
+    [elapsed, elapsed + 5.0]
 }
 
 /// Minimal Mode floating Now Playing glass capsule metrics (concentric with 40 DIP cover & ring).
@@ -455,7 +473,10 @@ impl AppUi {
                     return self.last_library_sort_btn;
                 }
             }
-            ContextMenuTarget::MinimalNowPlaying | ContextMenuTarget::BackHistory => {}
+            ContextMenuTarget::OutputDevices => return self.output_device_menu_anchor(),
+            ContextMenuTarget::MinimalNowPlaying
+            | ContextMenuTarget::BackHistory
+            | ContextMenuTarget::TextField { .. } => {}
         }
         cm.anchor
     }
@@ -2233,6 +2254,11 @@ impl AppUi {
             let _ = self.set_fullscreen_mode(false);
         }
         self.minimal_mode = enable;
+        // That window has no filter field, so it lists every song.
+        self.detail_ui.filter_focused = false;
+        if enable && !self.detail_ui.filter.is_empty() {
+            self.execute_action(UiAction::ClearDetailFilter);
+        }
         if enable {
             self.show_lyrics_overlay = false;
             self.lyrics_open_spring.snap(0.0);
@@ -2494,16 +2520,13 @@ impl AppUi {
                 );
             }
         }
-        r.draw_icon(
-            SfIcon::Search,
-            RectF::new(
-                sbox.x + 11.5,
-                sbox.center_y() - 8.5,
-                17.0,
-                17.0,
-            ),
-            Theme::accent(),
-        );
+        if self.search_is_slow() {
+            let (cx, cy) = (sbox.x + 20.0, sbox.center_y());
+            r.draw_loading_spinner(cx, cy, 6.5, self.spinner_phase, Theme::accent());
+        } else {
+            let icon = RectF::new(sbox.x + 11.5, sbox.center_y() - 8.5, 17.0, 17.0);
+            r.draw_icon(SfIcon::Search, icon, Theme::accent());
+        }
 
         let text_vp = RectF::new(
             sbox.x + 36.0,
@@ -2512,12 +2535,15 @@ impl AppUi {
             sbox.h,
         );
         self.search_cursor = self.clamp_search_byte_idx(self.search_cursor);
-        if self.search_char_xs_query != self.search_query {
-            self.search_char_xs = r.compute_single_line_char_xs(&self.search_query, 14.0, 400);
-            self.search_char_xs_query = self.search_query.clone();
+        let composed = self.search_composed();
+        let query = composed.as_ref().map_or(self.search_query.as_str(), |c| c.text.as_str());
+        if self.search_char_xs_query != query {
+            self.search_char_xs = r.compute_single_line_char_xs(query, 14.0, 400);
+            self.search_char_xs_query = query.to_string();
         }
         let total_text_w = self.search_char_xs.last().map(|&(_, x)| x).unwrap_or(0.0);
-        let caret_rel_x = self.search_byte_to_x(self.search_cursor);
+        let caret = composed.as_ref().map_or(self.search_cursor, |c| c.caret);
+        let caret_rel_x = self.search_byte_to_x(caret);
 
         // Keep horizontal scroll tracking caret cleanly inside text viewport
         let max_scroll = (total_text_w - text_vp.w + 6.0).max(0.0);
@@ -2533,9 +2559,11 @@ impl AppUi {
         }
 
         r.push_clip(text_vp);
-        if self.search_query.is_empty() {
+        if query.is_empty() {
+            let hint = self.settings.playback_backend.search_placeholder();
+            let hint_w = r.measure_single_line_text_width(&i18n::translate_ui_text(hint), 14.0, 400);
             r.draw_text(
-                "搜索",
+                if hint_w <= text_vp.w { hint } else { "搜索" },
                 text_vp,
                 14.0,
                 400,
@@ -2549,7 +2577,13 @@ impl AppUi {
                 false,
             );
         } else {
-            if self.search_focused {
+            if let Some(c) = &composed {
+                let x0 = self.search_byte_to_x(c.mark.0);
+                let w = self.search_byte_to_x(c.mark.1) - x0;
+                let x = text_vp.x + x0 - self.search_scroll_x;
+                let line = RectF::new(x, sbox.center_y() + 9.0, w, 1.2);
+                r.fill_rounded_rect(line, 0.6, Theme::text_primary());
+            } else if self.search_focused {
                 if let Some((s0, s1)) = self.search_selection_range() {
                     let sx0 = text_vp.x + self.search_byte_to_x(s0) - self.search_scroll_x;
                     let sx1 = text_vp.x + self.search_byte_to_x(s1) - self.search_scroll_x;
@@ -2564,7 +2598,7 @@ impl AppUi {
             }
             let draw_w = total_text_w.max(text_vp.w) + 12.0;
             r.draw_text(
-                &self.search_query,
+                query,
                 RectF::new(text_vp.x - self.search_scroll_x, text_vp.y, draw_w, text_vp.h),
                 14.0,
                 400,
@@ -2582,11 +2616,13 @@ impl AppUi {
             let caret_x = (text_vp.x + caret_rel_x - self.search_scroll_x)
                 .clamp(text_vp.x, text_vp.right() - 1.6);
             self.search_caret_screen_x = caret_x;
-            r.fill_rounded_rect(
-                RectF::new(caret_x, caret_y, 1.6, caret_h),
-                0.8,
-                Theme::accent(),
-            );
+            if !self.caret_blink.hidden {
+                r.fill_rounded_rect(
+                    RectF::new(caret_x, caret_y, 1.6, caret_h),
+                    0.8,
+                    Theme::accent(),
+                );
+            }
         }
         r.pop_clip();
 
@@ -5535,6 +5571,13 @@ impl AppUi {
         hov_t
     }
 
+    /// Second line of the player bar and of the songs in the queue. Clear glass lets bright covers
+    /// through, so the usual grey is not enough there.
+    pub(in crate::app_ui) fn bar_secondary_ink(&self) -> Color {
+        let on_glass = if self.glass_off() { 0.0 } else { 0.55 };
+        Theme::text_secondary().lerp(Theme::text_primary(), on_glass)
+    }
+
     fn bar_press_scale(&mut self, fx: Fx, rect: RectF) -> f32 {
         let down = self.mouse_down
             && self.active_drag.is_none()
@@ -5607,7 +5650,8 @@ impl AppUi {
     ) {
         let on = on.clamp(0.0, 1.0);
         if !self.settings.player_bar_toggle_glow {
-            let col = Theme::ink(0.56 + 0.30 * hov_t).lerp(Theme::accent(), on);
+            let rest = if self.glass_off() { 0.56 } else { 0.70 };
+            let col = Theme::ink(rest + (0.86 - rest) * hov_t).lerp(Theme::accent(), on);
             r.draw_icon_transformed(icon, rect, col, 0.0, scale);
             return;
         }
@@ -5774,6 +5818,7 @@ impl AppUi {
             && layout.player_bar.right.iter().any(|s| matches!(s, ResolvedSlot::Builtin("volume")));
         let mut slots_w = 0.0f32;
         let mut play_modes_w = 0.0f32;
+        let mut desktop_lyrics_w = 0.0f32;
         for slot in &layout.player_bar.left {
             match slot {
                 ResolvedSlot::Builtin("shuffle" | "repeat") => play_modes_w += 32.0,
@@ -5788,6 +5833,7 @@ impl AppUi {
         for slot in &layout.player_bar.right {
             match slot {
                 ResolvedSlot::Builtin("volume") => {}
+                ResolvedSlot::Builtin("desktop_lyrics") => desktop_lyrics_w += 36.0,
                 ResolvedSlot::Builtin(_) => slots_w += 36.0,
                 ResolvedSlot::Plugin(btn) if self.is_layout_plugin_button_active(&btn.plugin_id) => {
                     slots_w += Self::measure_slot_plugin_btn_w(r, btn, 32.0, 124.0) + 4.0;
@@ -5796,14 +5842,29 @@ impl AppUi {
             }
         }
         let cover_w = if layout.player_bar.hide_cover { 0.0 } else { 54.0 };
+        // The times beside the progress line go after the volume. The line starts below the cover
+        // and is 4 shorter than the room behind it.
+        let times_w = if self.settings.player_bar_show_progress_time && self.smtc.duration_sec > 0.5
+        {
+            mini_times_w(self.smtc.duration_sec).iter().sum::<f32>()
+        } else {
+            0.0
+        };
         // 12 + 4 at the left end, 18 at the right one.
-        let room = pill.w - 34.0 - slots_w - cover_w;
-        let sleep_full_w = sleep_badge_opt
-            .as_ref()
-            .map_or(0.0, |b| (b.chars().count() as f32 * 8.2 + 16.0).clamp(64.0, 96.0));
+        let room = pill.w - 34.0 - slots_w - cover_w - (times_w + 4.0 - cover_w).max(0.0);
+        let sleep_counts = matches!(self.sleep_timer, SleepTimerMode::Minutes { .. });
+        let sleep_full_w = sleep_badge_opt.as_ref().map_or(0.0, |b| {
+            let text_w = if sleep_counts {
+                b.len() as f32 * 6.6
+            } else {
+                r.measure_single_line_text_width(&i18n::translate_ui_text(b), 11.0, 600)
+            };
+            (text_w + SLEEP_BADGE_TEXT_X + 10.0).ceil()
+        });
         let fit = fit_player_bar(
             room,
             [
+                desktop_lyrics_w,
                 if wants_volume { volume_slot_w } else { 0.0 },
                 if sleep_full_w > 0.0 { sleep_full_w + 10.0 } else { 0.0 },
                 play_modes_w,
@@ -5945,6 +6006,7 @@ impl AppUi {
                         right_count += 1;
                     }
                 }
+                ResolvedSlot::Builtin("desktop_lyrics") if !fit.desktop_lyrics => {}
                 ResolvedSlot::Builtin(id) => {
                     let (btn_key, icon, active, act) = match *id {
                         "more" => (
@@ -5997,6 +6059,10 @@ impl AppUi {
                         hov_t,
                         1.0,
                     );
+                    if *id == "desktop_lyrics" && active && !self.settings.player_bar_toggle_glow {
+                        // Same mark as under shuffle and repeat.
+                        r.fill_circle(br.center_x(), cy + 16.0, 1.8, Theme::accent());
+                    }
                     if *id == "desktop_lyrics" && active && self.settings.desktop_lyrics_locked {
                         r.fill_circle(br.right() - 6.0, br.y + 6.0, 2.8, Color::rgb(255, 159, 10));
                     }
@@ -6040,6 +6106,7 @@ impl AppUi {
             self.smtc.title.clone()
         };
         let artist = self.smtc.artist.clone();
+        let mut album = String::new();
         let sub_owned: String;
         let playing_be = self.effective_playing_backend();
         let show_cross_source_tag =
@@ -6062,7 +6129,17 @@ impl AppUi {
             sub_owned = format!("{} · {}", artist, playing_be.short_label());
             &sub_owned
         } else {
-            &artist
+            // Like in Apple Music, the album follows the artist. A Bilibili "album" is only the
+            // name of the video again, and `GoToAlbumByName` looks in the source on screen.
+            if playing_be != PlaybackBackend::Bilibili && self.smtc.album.trim() != "未知专辑" {
+                album = self.smtc.album.trim().to_string();
+            }
+            if album.is_empty() {
+                &artist
+            } else {
+                sub_owned = format!("{artist} — {album}");
+                &sub_owned
+            }
         };
         if self.mini_marquee_title_key != title_str {
             self.mini_marquee_title_key = title_str.clone();
@@ -6080,17 +6157,35 @@ impl AppUi {
         self.mini_marquee_text_w = r.measure_single_line_text_width(&title_str, 13.8, 600);
         self.mini_marquee_box_w = title_rect.w;
         let marquee_elapsed = self.mini_marquee_start.elapsed().as_secs_f32();
-        // The artist's name works as a link, like in Apple Music.
+        // A file without tags has words of ours for a name.
+        let artist_text = if artist == "未知艺人" {
+            i18n::translate_ui_text(&artist)
+        } else {
+            artist.as_str().into()
+        };
+        // The artist's and the album's names work as links, like in Apple Music.
         let artist_w = if idle || artist.is_empty() {
             0.0
         } else {
-            r.measure_single_line_text_width(&artist, 12.0, 400).min(sub_rect.w)
+            r.measure_single_line_text_width(&artist_text, 12.0, 400).min(sub_rect.w)
         };
-        let artist_hit = RectF::new(sub_rect.x - 2.0, sub_rect.y - 1.0, artist_w + 4.0, 21.0);
-        let artist_hov = artist_w > 1.0
-            && self.active_drag.is_none()
-            && artist_hit.contains(self.mouse_pos.0, self.mouse_pos.1);
-        let artist_t = self.eval_hover_alpha(fnv1a_hover_key("mini_btn", "artist"), artist_hov);
+        let dash_w = r.measure_single_line_text_width("—", 12.0, 400);
+        let album_x = sub_rect.x + artist_w + dash_w + 8.0;
+        let album_w = if album.is_empty() {
+            0.0
+        } else {
+            let room = sub_rect.right() - album_x;
+            r.measure_single_line_text_width(&album, 12.0, 400).min(if room < 28.0 { 0.0 } else { room })
+        };
+        let link = |ui: &mut Self, key: &str, x: f32, w: f32| {
+            let hit = RectF::new(x - 2.0, sub_rect.y - 1.0, w + 4.0, 21.0);
+            let hov = w > 1.0
+                && ui.active_drag.is_none()
+                && hit.contains(ui.mouse_pos.0, ui.mouse_pos.1);
+            (hit, ui.eval_hover_alpha(fnv1a_hover_key("mini_btn", key), hov))
+        };
+        let (artist_hit, artist_t) = link(self, "artist", sub_rect.x, artist_w);
+        let (album_hit, album_t) = link(self, "album", album_x, album_w);
         r.push_clip(RectF::new(meta_rect.x - 5.0, pill.y, meta_rect.w + 9.0, pill.h));
         let (dx, alpha) = self.draw_leaving_song(
             r,
@@ -6108,27 +6203,43 @@ impl AppUi {
             marquee_elapsed,
             self.settings.reduce_motion,
         );
-        r.draw_text(
-            sub_str,
-            RectF::new(sub_rect.x + dx, sub_rect.y, sub_rect.w, sub_rect.h),
-            12.0,
-            400,
-            fade(Theme::text_secondary().lerp(Theme::text_primary(), artist_t)),
-            TextAlign::Left,
-            true,
-            false,
-        );
-        if artist_t > 0.01 {
-            let y = sub_rect.y + 16.0;
-            let ink = Theme::text_primary();
-            r.draw_line(
-                sub_rect.x + 0.5,
-                y,
-                sub_rect.x + artist_w - 0.5,
-                y,
-                ink.with_alpha(ink.a * 0.7 * artist_t),
-                1.0,
+        let sub_ink = |t: f32| fade(self.bar_secondary_ink().lerp(Theme::text_primary(), t));
+        if album_w > 0.0 {
+            let dash_x = sub_rect.x + artist_w + 4.0;
+            for (text, x, w, t) in [
+                (&*artist_text, sub_rect.x, artist_w, artist_t),
+                ("—", dash_x, dash_w, 0.0),
+                (album.as_str(), album_x, album_w, album_t),
+            ] {
+                r.draw_text_raw(
+                    text,
+                    RectF::new(x + dx, sub_rect.y, w + 1.0, sub_rect.h),
+                    12.0,
+                    400,
+                    sub_ink(t),
+                    TextAlign::Left,
+                    true,
+                    false,
+                );
+            }
+        } else {
+            r.draw_text(
+                if album.is_empty() { sub_str } else { &artist_text },
+                RectF::new(sub_rect.x + dx, sub_rect.y, sub_rect.w, sub_rect.h),
+                12.0,
+                400,
+                sub_ink(artist_t),
+                TextAlign::Left,
+                true,
+                false,
             );
+        }
+        for (x, w, t) in [(sub_rect.x, artist_w, artist_t), (album_x, album_w, album_t)] {
+            if t > 0.01 {
+                let y = sub_rect.y + 16.0;
+                let ink = Theme::text_primary();
+                r.draw_line(x + 0.5, y, x + w - 0.5, y, ink.with_alpha(ink.a * 0.7 * t), 1.0);
+            }
         }
         r.pop_clip();
 
@@ -6154,6 +6265,15 @@ impl AppUi {
             self.hit_regions.push(HitRegion {
                 rect: artist_hit,
                 action,
+            });
+        }
+        if album_w > 1.0 {
+            self.hit_regions.push(HitRegion {
+                rect: album_hit,
+                action: UiAction::GoToAlbumByName {
+                    album_name: album,
+                    artist_name: artist,
+                },
             });
         }
 
@@ -6189,8 +6309,7 @@ impl AppUi {
                 // Sized for the longest value so the line keeps its ends while time ticks.
                 let mut labels = None;
                 if self.settings.player_bar_show_progress_time {
-                    let left_w = format_dur(self.smtc.duration_sec).len() as f32 * 6.1 + 4.0;
-                    let right_w = left_w + 5.0;
+                    let [left_w, right_w] = mini_times_w(self.smtc.duration_sec);
                     if meta_rect.w >= MINI_META_MIN_W && pb.w - left_w - right_w >= MINI_META_MIN_W
                     {
                         let time_y = pb.center_y() - 7.5;
@@ -6254,18 +6373,18 @@ impl AppUi {
                 acc.with_alpha(0.22 + 0.12 * shov_t),
             );
             r.stroke_rounded_rect(sr, 12.0, acc.with_alpha(0.55), 1.0);
+            let ink = Theme::text_primary();
             if fit.sleep_label {
-                r.draw_mono_text(
-                    badge,
-                    sr.inset(4.0, 0.0),
-                    10.8,
-                    600,
-                    Theme::text_primary(),
-                    TextAlign::Center,
-                    true,
-                );
+                r.draw_icon(SfIcon::Clock, RectF::new(sr.x + 8.0, cy - 6.5, 13.0, 13.0), ink);
+                let text =
+                    RectF::new(sr.x + SLEEP_BADGE_TEXT_X, sr.y, sr.w - SLEEP_BADGE_TEXT_X, sr.h);
+                if sleep_counts {
+                    r.draw_mono_text(badge, text, 11.0, 600, ink, TextAlign::Left, true);
+                } else {
+                    r.draw_text(badge, text, 11.0, 600, ink, TextAlign::Left, true, false);
+                }
             } else {
-                r.draw_icon(SfIcon::Clock, sr.inset(6.0, 5.0), Theme::text_primary());
+                r.draw_icon(SfIcon::Clock, RectF::new(sr.center_x() - 7.0, cy - 7.0, 14.0, 14.0), ink);
             }
             self.hit_regions.push(HitRegion {
                 rect: sr,

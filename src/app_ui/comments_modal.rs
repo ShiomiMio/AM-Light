@@ -827,55 +827,57 @@ impl AppUi {
         let list = shift(lay.list);
         self.draw_comments_list(r, list, &pal);
 
-        // Footer pagination
+        // Footer pagination; a single page has nothing to turn to.
         let page = self.comments_modal.page;
         let pages = self.comments_modal.total_pages().max(page);
-        r.draw_text(
-            &format!("第 {page} / {pages} 页"),
-            shift(lay.page_label),
-            13.0,
-            450,
-            pal.text_secondary,
-            TextAlign::Left,
-            true,
-            false,
-        );
-        let loading = self.comments_modal.loading;
-        for (rect, label, enabled, action) in [
-            (shift(lay.prev_btn), "上一页", !loading && page > 1, CommentsModalAction::PrevPage),
-            (shift(lay.next_btn), "下一页", !loading && page < pages, CommentsModalAction::NextPage),
-        ] {
-            let hov = enabled && rect.contains(mx, my);
-            let fill = if !enabled {
-                pal.disabled_fill
-            } else if hov && mouse_down {
-                pal.control_hover.with_alpha(pal.control_hover.a * 1.4)
-            } else if hov {
-                pal.control_hover
-            } else {
-                pal.control_fill
-            };
-            r.fill_rounded_rect(rect, 9.0, fill);
+        if pages > 1 {
             r.draw_text(
-                label,
-                rect,
-                13.5,
-                if enabled { 550 } else { 450 },
-                if enabled { pal.text_primary } else { pal.text_tertiary },
-                TextAlign::Center,
+                &format!("第 {page} / {pages} 页"),
+                shift(lay.page_label),
+                13.0,
+                450,
+                pal.text_secondary,
+                TextAlign::Left,
                 true,
                 false,
             );
-            if enabled {
-                self.hit_regions.push(HitRegion {
+            let loading = self.comments_modal.loading;
+            for (rect, label, enabled, action) in [
+                (shift(lay.prev_btn), "上一页", !loading && page > 1, CommentsModalAction::PrevPage),
+                (shift(lay.next_btn), "下一页", !loading && page < pages, CommentsModalAction::NextPage),
+            ] {
+                let hov = enabled && rect.contains(mx, my);
+                let fill = if !enabled {
+                    pal.disabled_fill
+                } else if hov && mouse_down {
+                    pal.control_hover.with_alpha(pal.control_hover.a * 1.4)
+                } else if hov {
+                    pal.control_hover
+                } else {
+                    pal.control_fill
+                };
+                r.fill_rounded_rect(rect, 9.0, fill);
+                r.draw_text(
+                    label,
                     rect,
-                    action: UiAction::Comments(action),
-                });
-            } else {
-                self.hit_regions.push(HitRegion {
-                    rect,
-                    action: UiAction::SwallowClick,
-                });
+                    13.5,
+                    if enabled { 550 } else { 450 },
+                    if enabled { pal.text_primary } else { pal.text_tertiary },
+                    TextAlign::Center,
+                    true,
+                    false,
+                );
+                if enabled {
+                    self.hit_regions.push(HitRegion {
+                        rect,
+                        action: UiAction::Comments(action),
+                    });
+                } else {
+                    self.hit_regions.push(HitRegion {
+                        rect,
+                        action: UiAction::SwallowClick,
+                    });
+                }
             }
         }
 
@@ -960,8 +962,12 @@ impl AppUi {
     ) {
         if let Some(err) = cur.error.as_deref() {
             self.comments_modal.max_scroll_y = 0.0;
-            let platform = crate::i18n::ui_label(cur.platform.display_name());
-            let msg = format!("{platform} 评论加载失败");
+            let msg =
+                format!("{} 评论加载失败", crate::i18n::ui_label(cur.platform.display_name()));
+            let err = match cur.platform {
+                CommentPlatform::Bili => page_bili_ui::bili_error_text(err),
+                _ => err,
+            };
             self.draw_comments_status(r, list, pal, &msg, Some(err), false);
             return;
         }

@@ -380,7 +380,7 @@ fn local_nas_bilibili_settings_and_sleep_timer_integration() {
     // 5. Sleep timer expiry & EndOfTrack firing
     ui.execute_action(UiAction::SetSleepTimer(15));
     assert!(ui.sleep_timer.is_active());
-    assert!(ui.sleep_timer.short_badge().unwrap().starts_with("⏱ "));
+    assert!(ui.sleep_timer.short_badge().unwrap().starts_with("14:5"));
     ui.sleep_timer = SleepTimerMode::Minutes {
         total_minutes: 15,
         deadline: Instant::now() - std::time::Duration::from_secs(1),
@@ -2671,7 +2671,10 @@ fn phase2b_history_store_settings_actions_and_home_cards_isolation() {
     assert_eq!(merged[0].track.id, "ne:666");
     assert_eq!(merged[1].track.id, "ne:555");
 
-    ui.execute_action(UiAction::ClearLocalPlayHistory);
+    // The button asks first.
+    ui.execute_action(UiAction::AskBefore(Box::new(UiAction::ClearLocalPlayHistory)));
+    assert!(!ui.play_history_store.entries_for(PlaybackBackend::NetEase).is_empty());
+    ui.execute_action(UiAction::ConfirmPromptAccept);
     assert!(ui.play_history_store.entries_for(PlaybackBackend::NetEase).is_empty());
 
     let detail_dto = PlatformDetail {
@@ -9003,7 +9006,8 @@ fn settings_card_dividers_stop_at_the_edge_and_separate_proxy_from_update_rows()
         ui.execute_action(page);
         ui.banner_text = None;
         ui.banner_toast_spring.snap(0.0);
-        for _ in 0..20 {
+        // A sub-page slides in first.
+        for _ in 0..40 {
             ui.step_and_render_ex(&mut renderer, 0.016, false);
         }
         renderer.readback_backbuffer_bgra().expect("readback settings page")
@@ -9182,9 +9186,13 @@ fn player_bar_volume_and_times_give_way_to_the_title_in_order() {
             .expect("title zone")
             .rect;
         let more = find(|a| matches!(a, UiAction::ToggleMorePopover)).expect("more");
-        let lyrics = find(|a| matches!(a, UiAction::ToggleDesktopLyrics)).expect("desktop lyrics");
+        // The first to go, as the "more" popover has it too.
+        let lyrics = find(|a| matches!(a, UiAction::ToggleDesktopLyrics));
         let queue = find(|a| matches!(a, UiAction::ToggleQueuePopover)).expect("queue");
-        assert!(more.x < lyrics.x && lyrics.x < queue.x && queue.x - more.x == 108.0);
+        if let Some(lyrics) = lyrics {
+            assert!(more.x < lyrics.x && lyrics.x < queue.x);
+        }
+        assert_eq!(queue.x - more.x, if lyrics.is_some() { 108.0 } else { 72.0 });
         assert!(title.right() <= more.x && progress.right() <= more.x);
         if let Some(bar) = volume {
             assert!(bar.x > queue.right() && bar.right() < width as f32 - 24.0);
@@ -9275,6 +9283,8 @@ fn player_bar_volume_and_times_give_way_to_the_title_in_order() {
         dropped_volume |= !volume;
         assert!(!volume || title_w >= 149.0, "{width}: slider squeezes the title to {title_w}");
         assert!(times || !volume, "{width}: times must outlast the slider");
+        let lyrics = ui.hit_regions.iter().any(|h| matches!(h.action, UiAction::ToggleDesktopLyrics));
+        assert!(volume || !lyrics, "{width}: the volume went before desktop lyrics");
     }
     assert!(dropped_volume);
 
@@ -16435,6 +16445,8 @@ fn album_open_and_close_backdrop_zorder_and_proof_shots() {
     // Pin spring at exact mid-transition `expand_t = 0.45` (zero dt advance)
     ui.album_bg_expand_spring.snap(0.45);
     ui.album_bg_expand_spring.target = 0.45;
+    // The old page, which fades out above all of this, is left out.
+    ui.page_fade_pending = false;
     ui.step_and_render_ex(&mut renderer, 0.001, false);
     assert_eq!(renderer.total_d2d_end_draw_errors(), 0);
     let (_, _, open_mid_px) = renderer.readback_backbuffer_bgra().expect("readback open mid");
@@ -20627,7 +20639,7 @@ fn polish_batch_local_search_banner_hover_and_comments_proof() {
 
     ui.set_banner(
         "系统托盘图标注册失败：未能连接到 Windows 资源管理器通知区域（Shell_TrayWnd），请确认任务栏正常运行后重试，或点击此处关闭此提示继续使用本地与在线播放功能。".to_string(),
-        true,
+        false,
     );
     for _ in 0..50 {
         ui.step_and_render_ex(&mut renderer, 0.016, false);

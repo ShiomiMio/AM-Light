@@ -3526,9 +3526,11 @@ impl AppUi {
 
         // Real-time Direct2D Danmaku Sprite-Batch Overlay clipped to `dm_clip_rect`.
         // Skipped inside `launch_frame` (`skip_danmaku == true`) so `SetTarget` never runs under
-        // an active opacity layer.
+        // an active opacity layer, and over the card that says why there is no picture.
+        let failed_card = frame_opt.is_none() && matches!(status, BiliVideoStatus::Unavailable(_));
         self.bili_video_stage.danmaku_on_screen = false;
         if !skip_danmaku
+            && !failed_card
             && self.bili_video_stage.danmaku_enabled
             && !self.bili_video_stage.danmaku_items.is_empty()
             && dm_clip_rect.w > 20.0
@@ -4891,7 +4893,7 @@ impl AppUi {
         );
         let text_r = input_r.inset(12.0, 0.0);
         r.push_clip(text_r);
-        let empty = self.bili_video_stage.danmaku_input.is_empty();
+        let empty = self.bili_video_stage.danmaku_input.is_empty() && !(focused && is_composing());
         if focused {
             self.draw_focused_text_field(
                 r,
@@ -5174,6 +5176,7 @@ impl AppUi {
                 };
                 let full_q =
                     format!("{side}P · {} · {}", codec.short_label(), backend.badge_label());
+                let full_q = ui_label(&full_q).into_owned();
                 let prefer_compact = video_cutout.is_some() && right_space < 448.0;
                 let (q_txt, q_w) = if prefer_compact {
                     let w = (r.measure_single_line_text_width(&compact_q, 11.2, 600) + 16.0)
@@ -5321,7 +5324,14 @@ impl AppUi {
         };
         let quality_w = hud_pill_width(r, &quality, m.text, true, 0.0);
         let volume_slot = if fullscreen { 0.0 } else { m.btn + m.gap };
-        let room = rx - left - (m.btn + m.gap) * 2.0 - volume_slot - quality_w - 20.0;
+        let speed = self.bili_video_stage.speed;
+        let speed_lbl = if speed == 1.0 { ui_label("倍速").into_owned() } else { bili_speed_label(speed) };
+        let speed_w = hud_pill_width(r, &speed_lbl, m.text, true, m.pill_h * 2.0) + m.gap;
+        let mut room = rx - left - (m.btn + m.gap) * 2.0 - volume_slot - quality_w - 20.0;
+        if speed != 1.0 {
+            // A speed in use stays in view, with a shorter clock if need be.
+            room -= speed_w;
+        }
 
         let now = format_bili_duration(self.smtc.position_sec);
         let full = format!("{now} / {}", format_bili_duration(self.smtc.duration_sec));
@@ -5378,10 +5388,14 @@ impl AppUi {
         };
         let quality_act = UiAction::ToggleBiliVideoPopover(BiliVideoPopover::Quality);
         place(self, r, &mut rx, left + 4.0 + volume_slot, &quality, None, quality_act);
-        let speed = self.bili_video_stage.speed;
-        let speed_lbl = if speed == 1.0 { ui_label("倍速").into_owned() } else { bili_speed_label(speed) };
         let speed_act = UiAction::ToggleBiliVideoPopover(BiliVideoPopover::Speed);
-        place(self, r, &mut rx, left + 4.0 + volume_slot, &speed_lbl, on(speed != 1.0), speed_act);
+        // Clear of the clock. A speed not in use does not take the place of the danmaku menu.
+        let speed_min_x = min_x + if fullscreen { 26.0 } else { volume_slot };
+        let dm_left = rx - volume_slot - hud_pill_width(r, &dm_menu_lbl, m.text, true, m.pill_h * 2.0);
+        let takes_dm_place = !fullscreen && dm_left >= min_x && dm_left - speed_w < min_x;
+        if speed != 1.0 || !takes_dm_place {
+            place(self, r, &mut rx, speed_min_x, &speed_lbl, on(speed != 1.0), speed_act);
+        }
         if fullscreen {
             place(self, r, &mut rx, min_x + 26.0, &codec_lbl, codec_tint, codec_act.clone());
             place(self, r, &mut rx, min_x, &dm_menu_lbl, None, dm_menu_act.clone());
@@ -5704,7 +5718,7 @@ impl AppUi {
         // In the window the title bar stays free.
         let top = win_rect.y + if self.is_window_fullscreen { 8.0 } else { 50.0 };
         if py < top {
-            let below = anchor.bottom() + 8.0;
+            let below = (anchor.bottom() + 8.0).max(top);
             if below + items_h <= win_rect.bottom() - 8.0 {
                 py = below - slide;
             } else {
@@ -7484,8 +7498,11 @@ impl AppUi {
                     false,
                     true,
                 );
-                let retry_r = RectF::new(cx - 102.0, card.bottom() - 46.0, 94.0, 32.0);
-                let back_r = RectF::new(cx + 8.0, card.bottom() - 46.0, 94.0, 32.0);
+                let text_w = ["重试加载", "返回歌词"]
+                    .map(|label| r.measure_single_line_text_width(&ui_label(label), 13.0, 600).ceil());
+                let btn_w = (text_w[0].max(text_w[1]) + 32.0).clamp(94.0, card.w * 0.5 - 16.0);
+                let retry_r = RectF::new(cx - 8.0 - btn_w, card.bottom() - 46.0, btn_w, 32.0);
+                let back_r = RectF::new(cx + 8.0, card.bottom() - 46.0, btn_w, 32.0);
                 r.fill_rounded_rect(retry_r, 16.0, BILI_PINK);
                 r.draw_text(
                     "重试加载",
@@ -7616,6 +7633,7 @@ impl AppUi {
             if *height > 0 {
                 let side = bilibili_api::video_short_side(*width, *height);
                 let q_txt = format!("{side}P · {} · {}", codec.short_label(), backend.badge_label());
+                let q_txt = ui_label(&q_txt).into_owned();
                 let q_w =
                     (r.measure_single_line_text_width(&q_txt, 11.4, 600) + 20.0).clamp(96.0, 210.0);
                 let q_r = RectF::new(right_cursor - q_w, win_rect.y + 19.0, q_w, 26.0);

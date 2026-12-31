@@ -2056,7 +2056,9 @@ pub(in crate::app_ui) fn ui_action_label(act: &UiAction) -> &'static str {
         UiAction::ToggleMorePopover => "ToggleMorePopover",
         UiAction::JumpQueueIndex(_) => "JumpQueueIndex",
         UiAction::RemoveQueueIndex(_) => "RemoveQueueIndex",
+        UiAction::EditText(_) => "EditText",
         UiAction::ClearUpcomingQueue => "ClearUpcomingQueue",
+        UiAction::RestoreClearedQueue => "RestoreClearedQueue",
         UiAction::RefreshCurrentView => "RefreshCurrentView",
         UiAction::RefreshPlaylistsManual => "RefreshPlaylistsManual",
         UiAction::ClearSourcePlaylistCacheAndRefresh => "ClearSourcePlaylistCacheAndRefresh",
@@ -2108,6 +2110,7 @@ pub(in crate::app_ui) fn ui_action_label(act: &UiAction) -> &'static str {
         UiAction::LocalPlaylist(_) => "LocalPlaylist",
         UiAction::PlayLocalMusicShuffled => "PlayLocalMusicShuffled",
         UiAction::FocusLocalFilter | UiAction::ClearLocalFilter => "LocalFilter",
+        UiAction::FocusDetailFilter | UiAction::ClearDetailFilter => "DetailFilter",
         UiAction::ToggleLocalSourcesChips => "ToggleLocalSourcesChips",
         UiAction::ToggleLocalMoreMenu | UiAction::CloseLocalMoreMenu => "LocalMoreMenu",
         UiAction::BatchMatchLocalMetadata => "BatchMatchLocalMetadata",
@@ -2140,6 +2143,7 @@ pub(in crate::app_ui) fn ui_action_label(act: &UiAction) -> &'static str {
         UiAction::SelectOutputDevice(_) | UiAction::SelectFollowSystemDefaultOutput => {
             "SelectOutputDevice"
         }
+        UiAction::OpenOutputDeviceMenu => "OpenOutputDeviceMenu",
         UiAction::ToggleOutputDevicePopover | UiAction::CloseOutputDevicePopover => {
             "OutputDevicePopover"
         }

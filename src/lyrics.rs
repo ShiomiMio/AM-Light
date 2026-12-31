@@ -1235,6 +1235,10 @@ impl LyricsAnimator {
             self.user_scroll_vel = 0.0;
             self.user_scroll_until = None;
             self.browse_anchor = None;
+        } else if !self.plain_text {
+            // The hold of a text without timing never ends; timed lyrics of the same song follow it.
+            let hold = Instant::now() + Self::BROWSE_HOLD;
+            self.user_scroll_until = self.user_scroll_until.map(|t| t.min(hold));
         }
         self.pressed_line = None;
         self.hovered_line = None;
@@ -12877,6 +12881,22 @@ mod column_motion_tests {
         an.release_user_scroll_for_seek();
         run(&mut an, &lyr, 20.0, 1.0);
         assert!((an.user_scroll_offset - 90.0).abs() < 0.1, "a seek leaves the page alone");
+        an.bind_lyrics("song", &song(14));
+        let until = an.user_scroll_until.expect("still browsing");
+        assert!(until <= Instant::now() + LyricsAnimator::BROWSE_HOLD, "timed lyrics come back");
+    }
+
+    #[test]
+    fn a_moving_pointer_keeps_the_scrolled_column_in_place() {
+        let lyr = song(14);
+        let mut an = bound(&lyr, 13.0);
+        an.keep_browsing();
+        assert!(an.user_scroll_until.is_none(), "nothing was scrolled");
+        an.on_user_wheel(-120.0);
+        an.user_scroll_until = Some(Instant::now() + Duration::from_millis(20));
+        an.keep_browsing();
+        let left = an.user_scroll_until.expect("held").saturating_duration_since(Instant::now());
+        assert!(left > Duration::from_secs(3));
     }
 
     #[test]

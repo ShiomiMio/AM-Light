@@ -1057,6 +1057,7 @@ impl AppUi {
             self.last_dispatched_query.clear();
         }
         set_active_playback_backend_id(id);
+        self.forget_custom_source_searches();
         if !self.has_active_playback() && !self.playback_loading {
             set_active_playing_backend_id(id);
         }
@@ -1064,6 +1065,7 @@ impl AppUi {
         if self.wake_hwnd != 0 {
             self.fetch_home_charts();
         }
+        self.search_again_at_new_source();
     }
 
     /// Hands over an active NetEase / QQ Music / KuGou playback queue to Custom Source without
@@ -1129,6 +1131,7 @@ impl AppUi {
 
     pub fn switch_playback_backend(&mut self, next: PlaybackBackend) {
         self.switch_playback_backend_inner(next, false);
+        self.search_again_at_new_source();
     }
 
     fn switch_playback_backend_inner(&mut self, next: PlaybackBackend, for_plugin: bool) {
@@ -1332,12 +1335,16 @@ impl AppUi {
         self.search_songs.clear();
         self.search_local_cards.clear();
         self.search_local_songs.clear();
+        self.forget_custom_source_searches();
         self.search_results_rev = self.search_results_rev.wrapping_add(1);
         self.search_completed_query.clear();
         self.search_error = None;
         self.last_dispatched_query.clear();
         self.lib_cards.clear();
         self.lib_songs.clear();
+        self.lib_filter = LibraryFilter::default();
+        // The tabs of the New page are others at every source.
+        self.browse_category_filter = 0;
         self.lib_cards_rev = self.lib_cards_rev.wrapping_add(1);
         self.lib_songs_rev = self.lib_songs_rev.wrapping_add(1);
         self.bump_sidebar_epoch();
@@ -2903,11 +2910,21 @@ impl AppUi {
         self.search_num_pages = payload.num_pages.max(self.search_page);
         self.search_total_results = payload.total_results;
         self.search_has_more = payload.has_more;
-        self.search_results_rev = self.search_results_rev.wrapping_add(1);
+        self.search_results_changed();
         true
     }
 
+    /// The page has other results now.
+    pub(in crate::app_ui) fn search_results_changed(&mut self) {
+        self.search_results_rev = self.search_results_rev.wrapping_add(1);
+        self.shelves.forget(&PageRoute::Search);
+        self.refresh_search_suggestions();
+    }
+
+    /// Finds what the library has for the text, the best title matches first.
     pub fn refresh_local_search_matches(&mut self) {
+        const MAX_CARDS: usize = 60;
+        const MAX_SONGS: usize = 200;
         let q = self.search_query.trim().to_ascii_lowercase();
         self.search_local_cards.clear();
         self.search_local_songs.clear();
@@ -2915,77 +2932,55 @@ impl AppUi {
         if q.is_empty() {
             return;
         }
-        let mut seen_cards: HashSet<(String, String)> = HashSet::new();
-        let mut push_card = |c: &MediaCardItem, out: &mut Vec<MediaCardItem>| {
-            if out.len() >= 6 {
-                return;
-            }
-            if (contains_ascii_icase(&c.title, &q) || contains_ascii_icase(&c.subtitle, &q))
-                && seen_cards.insert((c.kind.clone(), c.id.clone()))
-            {
-                out.push(c.clone());
-            }
-        };
-        for c in &self.sidebar_playlists {
-            push_card(c, &mut self.search_local_cards);
-        }
-        for key in ["playlists", "albums", "artists"] {
-            if let Some(list) = self.lib_cards.get(key) {
-                for c in list {
-                    push_card(c, &mut self.search_local_cards);
-                }
-            }
-        }
-        let mut seen_tracks: HashSet<String> = HashSet::new();
-        for tr in &self.lib_songs {
-            if self.search_local_songs.len() >= 5 {
+        let title_q = q.to_lowercase();
+
+        let mut cards: Vec<&MediaCardItem> = Vec::new();
+        let mut seen_cards: HashSet<(&str, &str)> = HashSet::new();
+        let lists = ["playlists", "albums", "artists"].iter().filter_map(|k| self.lib_cards.get(*k));
+        for c in self.sidebar_playlists.iter().chain(lists.flatten()) {
+            if cards.len() >= MAX_CARDS {
                 break;
             }
-            if contains_ascii_icase(&tr.name, &q)
-                || contains_ascii_icase(&tr.artist_name, &q)
-                || contains_ascii_icase(&tr.album_name, &q)
+            if (contains_ascii_icase(&c.title, &q) || contains_ascii_icase(&c.subtitle, &q))
+                && seen_cards.insert((&c.kind, &c.id))
             {
-                let tid = tr.effective_adam_id_str();
-                let key = if tid.is_empty() {
-                    tr.name.clone()
-                } else {
-                    tid.to_string()
-                };
-                if seen_tracks.insert(key) {
-                    self.search_local_songs.push(tr.clone());
-                }
+                cards.push(c);
             }
         }
-        if self.search_local_songs.len() < 5 {
-            const MAX_CACHE_TRACK_SCAN: usize = 4_000;
-            let mut scanned = 0usize;
-            let active_backend = self.settings.playback_backend;
-            'cache_scan: for det in self.playlist_cache.details.values() {
-                if !is_sidebar_playlist_kind_for_backend(&det.kind, active_backend) {
-                    continue;
-                }
-                for tr in &det.tracks {
-                    if self.search_local_songs.len() >= 5 || scanned >= MAX_CACHE_TRACK_SCAN {
-                        break 'cache_scan;
-                    }
-                    scanned += 1;
-                    if contains_ascii_icase(&tr.name, &q)
-                        || contains_ascii_icase(&tr.artist_name, &q)
-                        || contains_ascii_icase(&tr.album_name, &q)
-                    {
-                        let tid = tr.effective_adam_id_str();
-                        let key = if tid.is_empty() {
-                            tr.name.clone()
-                        } else {
-                            tid.to_string()
-                        };
-                        if seen_tracks.insert(key) {
-                            self.search_local_songs.push(tr.clone());
-                        }
-                    }
-                }
+        cards.sort_by_key(|c| std::cmp::Reverse(page_search::title_rank(&c.title, &title_q)));
+
+        let mut songs: Vec<&AgentTrackInput> = Vec::new();
+        let mut seen_tracks: HashSet<&str> = HashSet::new();
+        let mut add = |tr| {
+            let tr: &AgentTrackInput = tr;
+            let found = contains_ascii_icase(&tr.name, &q)
+                || contains_ascii_icase(&tr.artist_name, &q)
+                || contains_ascii_icase(&tr.album_name, &q);
+            let tid = tr.effective_adam_id_str();
+            if found && seen_tracks.insert(if tid.is_empty() { &tr.name } else { tid }) {
+                songs.push(tr);
+            }
+            songs.len() < MAX_SONGS
+        };
+        const MAX_CACHE_TRACK_SCAN: usize = 4_000;
+        let active_backend = self.settings.playback_backend;
+        let cached = self
+            .playlist_cache
+            .details
+            .values()
+            .filter(|det| is_sidebar_playlist_kind_for_backend(&det.kind, active_backend))
+            .flat_map(|det| &det.tracks)
+            .take(MAX_CACHE_TRACK_SCAN);
+        for tr in self.lib_songs.iter().chain(cached) {
+            if !add(tr) {
+                break;
             }
         }
+        songs.sort_by_key(|t| std::cmp::Reverse(page_search::title_rank(&t.name, &title_q)));
+
+        let (cards, songs) = (cards.into_iter().cloned().collect(), songs.into_iter().cloned().collect());
+        self.search_local_cards = cards;
+        self.search_local_songs = songs;
     }
 
     pub fn mark_search_query_edited(&mut self) {
@@ -2995,6 +2990,11 @@ impl AppUi {
         self.search_debounce_gen = self.search_debounce_gen.wrapping_add(1);
         self.typed_search_route = Some(self.route.clone());
         self.refresh_local_search_matches();
+        self.restart_search_suggestions();
+        if self.route == PageRoute::Search {
+            // Another text has other results, and those begin at the top.
+            self.scroll_target_y = 0.0;
+        }
 
         let q = self.search_query.trim().to_string();
         if q.is_empty() {
@@ -3017,6 +3017,7 @@ impl AppUi {
         // Instant 0ms cache hit while editing / backspacing!
         if self.try_apply_cached_search(&q) {
             self.last_search_typed = None;
+            self.fetch_search_suggestions(&q);
             if self.wake_hwnd != 0 && self.route != PageRoute::Search {
                 self.navigate_to(PageRoute::Search);
             }
@@ -3063,6 +3064,7 @@ impl AppUi {
 
     /// Searches for text the user has stopped typing, without pressing Enter.
     pub(in crate::app_ui) fn dispatch_typed_search(&mut self, query: String) {
+        self.fetch_search_suggestions(&query);
         // Whoever opened another page right after typing stays there; the results wait.
         let left = self.typed_search_route.take().is_some_and(|r| r != self.route);
         if left {
@@ -3093,9 +3095,31 @@ impl AppUi {
             return;
         }
         if self.route != PageRoute::Search {
+            self.last_dispatched_query = query.trim().to_string();
             self.navigate_to(PageRoute::Search);
         }
         self.start_search(query, page, force_refresh);
+    }
+
+    /// All plugins and imported sources share one name in the cache, though each finds other songs.
+    fn forget_custom_source_searches(&mut self) {
+        self.search_cache.retain(|key, _| !key.starts_with("CustomSource:"));
+        self.search_suggest = Default::default();
+    }
+
+    /// Text left in the field from before another source was chosen, whose results are gone.
+    pub(in crate::app_ui) fn search_needs_answer(&self) -> bool {
+        self.route == PageRoute::Search
+            && !self.search_query.trim().is_empty()
+            && self.last_dispatched_query.is_empty()
+            && self.last_search_typed.is_none()
+    }
+
+    /// Without this the page would say that the new source has no results.
+    pub(in crate::app_ui) fn search_again_at_new_source(&mut self) {
+        if self.wake_hwnd != 0 && self.search_needs_answer() {
+            self.start_search(self.search_query.clone(), 1, false);
+        }
     }
 
     fn start_search(&mut self, query: String, page: u32, force_refresh: bool) {
@@ -3108,6 +3132,9 @@ impl AppUi {
             h.abort();
         }
         self.last_search_typed = None;
+        if self.route == PageRoute::Search && self.open_pasted_link(&q) {
+            return;
+        }
         self.record_recent_search(&q);
         self.refresh_local_search_matches();
 

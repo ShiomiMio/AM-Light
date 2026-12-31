@@ -704,7 +704,7 @@ impl AppUi {
         self.hit_regions.push(HitRegion { rect, action });
     }
 
-    /// Renders an inline error banner or card with a `重试` action button.
+    /// A strip above old content, or the view of a page that has none, with a `重试` button.
     #[allow(clippy::too_many_arguments)]
     pub(in crate::app_ui) fn draw_bili_error_card(
         &mut self,
@@ -743,58 +743,19 @@ impl AppUi {
             self.draw_bili_pill_button(r, btn, "bili_err", "retry_c", None, button, false, retry_action);
             return y + h + 12.0;
         }
-        let card_w = w.min(460.0);
-        let card_h = 152.0;
-        let card = RectF::new(x0 + (w - card_w) * 0.5, y + 28.0, card_w, card_h);
-        r.fill_rounded_rect(card, 12.0, bili_surface(is_light));
-        r.stroke_rounded_rect(card, 12.0, bili_border(is_light), 1.0);
-        r.draw_text(
-            "加载失败",
-            RectF::new(card.x + 20.0, card.y + 24.0, card.w - 40.0, 24.0),
-            16.0,
-            700,
-            bili_text_primary(is_light),
-            TextAlign::Center,
-            true,
-            false,
-        );
-        let msg_r = RectF::new(card.x + 24.0, card.y + 52.0, card.w - 48.0, 38.0);
-        r.push_clip(msg_r);
-        r.draw_text(
-            err,
-            msg_r,
-            12.8,
-            400,
-            bili_text_secondary(is_light),
-            TextAlign::Center,
-            true,
-            true,
-        );
-        r.pop_clip();
-        let btn = RectF::new(card.center_x() - 48.0, card.y + 100.0, 96.0, 32.0);
-        let hov =
-            self.mouse_pos.1 >= TOP_BAR_GUARD_H && btn.contains(self.mouse_pos.0, self.mouse_pos.1);
-        let hov_t = self.eval_hover_alpha(fnv1a_hover_key("bili_err", "retry"), hov);
-        r.fill_rounded_rect(
-            btn,
-            16.0,
-            BILI_PINK.lerp(Color::rgb(255, 134, 168), hov_t),
-        );
-        r.draw_text(
-            &ui_label(button),
-            btn,
-            13.0,
-            600,
-            Color::rgb(255, 255, 255),
-            TextAlign::Center,
-            true,
-            false,
-        );
-        self.hit_regions.push(HitRegion {
-            rect: btn,
-            action: retry_action,
-        });
-        card.bottom() + 24.0
+        self.draw_empty_state(
+            r,
+            x0,
+            y,
+            w,
+            EmptyState {
+                icon: SfIcon::BiliTv,
+                title: "加载失败",
+                body: err,
+                actions: vec![(button, retry_action)],
+                accent: BILI_PINK_TEXT_LIGHT,
+            },
+        )
     }
 
     /// Renders a responsive 16:9 skeleton placeholder grid matching Bilibili video cards.
@@ -1091,12 +1052,15 @@ impl AppUi {
 
         let text_vp = RectF::new(sbox.x + 36.0, sbox.y, (sbox.w - 64.0).max(24.0), sbox.h);
         self.search_cursor = self.clamp_search_byte_idx(self.search_cursor);
-        if self.search_char_xs_query != self.search_query {
-            self.search_char_xs = r.compute_single_line_char_xs(&self.search_query, 14.0, 400);
-            self.search_char_xs_query = self.search_query.clone();
+        let composed = self.search_composed();
+        let query = composed.as_ref().map_or(self.search_query.as_str(), |c| c.text.as_str());
+        if self.search_char_xs_query != query {
+            self.search_char_xs = r.compute_single_line_char_xs(query, 14.0, 400);
+            self.search_char_xs_query = query.to_string();
         }
         let total_text_w = self.search_char_xs.last().map(|&(_, x)| x).unwrap_or(0.0);
-        let caret_rel_x = self.search_byte_to_x(self.search_cursor);
+        let caret = composed.as_ref().map_or(self.search_cursor, |c| c.caret);
+        let caret_rel_x = self.search_byte_to_x(caret);
         let max_scroll = (total_text_w - text_vp.w + 6.0).max(0.0);
         if total_text_w <= text_vp.w - 4.0 {
             self.search_scroll_x = 0.0;
@@ -1110,7 +1074,7 @@ impl AppUi {
         }
 
         r.push_clip(text_vp);
-        if self.search_query.is_empty() {
+        if query.is_empty() {
             r.draw_text(
                 "搜索视频、UP 主或 BV 号",
                 text_vp,
@@ -1126,7 +1090,13 @@ impl AppUi {
                 false,
             );
         } else {
-            if self.search_focused {
+            if let Some(c) = &composed {
+                let x0 = self.search_byte_to_x(c.mark.0);
+                let w = self.search_byte_to_x(c.mark.1) - x0;
+                let x = text_vp.x + x0 - self.search_scroll_x;
+                let line = RectF::new(x, sbox.center_y() + 9.0, w, 1.2);
+                r.fill_rounded_rect(line, 0.6, bili_text_primary(is_light));
+            } else if self.search_focused {
                 if let Some((s0, s1)) = self.search_selection_range() {
                     let sx0 = text_vp.x + self.search_byte_to_x(s0) - self.search_scroll_x;
                     let sx1 = text_vp.x + self.search_byte_to_x(s1) - self.search_scroll_x;
@@ -1141,7 +1111,7 @@ impl AppUi {
             }
             let draw_w = total_text_w.max(text_vp.w) + 12.0;
             r.draw_text(
-                &self.search_query,
+                query,
                 RectF::new(text_vp.x - self.search_scroll_x, text_vp.y, draw_w, text_vp.h),
                 14.0,
                 400,
@@ -2705,8 +2675,7 @@ impl AppUi {
             y = self.draw_bili_home_feed_body(r, x0, y, w, &[], true);
         }
 
-        // Extra bottom clearance for the floating MiniPlayer capsule.
-        y + 110.0
+        y
     }
 
     /// Renders a single Bilibili 16:9 video card with scrim telemetry, hover actions, and UP meta.

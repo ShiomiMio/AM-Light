@@ -96,6 +96,13 @@ pub enum ContextMenuTarget {
     LibrarySort,
     /// The pages Back leads to.
     BackHistory,
+    /// The text field with the caret.
+    TextField {
+        has_text: bool,
+        has_selection: bool,
+    },
+    /// Where the music goes, chosen at the volume button.
+    OutputDevices,
 }
 
 #[derive(Clone, Debug)]
@@ -115,6 +122,8 @@ pub struct ContextMenuState {
     pub queue_row: Option<usize>,
     /// The line of lyrics under the pointer when the menu was opened.
     pub lyrics_line: Option<String>,
+    /// Titles of the pages Back leads to. Kept while the menu fades out: by then they are others.
+    pub back_pages: Vec<String>,
     pub scroll_y: f32,
     pub max_scroll_y: f32,
     pub menu_rect: RectF,
@@ -149,6 +158,7 @@ impl ContextMenuState {
             from_lyrics,
             queue_row: None,
             lyrics_line: None,
+            back_pages: Vec::new(),
             scroll_y: 0.0,
             max_scroll_y: 0.0,
             menu_rect: RectF::default(),
@@ -720,6 +730,11 @@ pub enum AsyncMsg {
     LyricsPresetExported(Result<PathBuf, String>),
     SearchDebounceDue {
         gen: u64,
+    },
+    /// Completions for the text whose search has the cache key `key`.
+    SearchSuggestions {
+        key: String,
+        terms: Vec<String>,
     },
     SearchCompleted {
         seq: u64,
@@ -1586,7 +1601,7 @@ impl SleepTimerMode {
                 let rem = self.remaining_sec().unwrap_or(0);
                 let m = rem / 60;
                 let s = rem % 60;
-                Some(format!("⏱ {:02}:{:02}", m, s))
+                Some(format!("{:02}:{:02}", m, s))
             }
             Self::EndOfTrack { .. } => Some("播完后".to_string()),
         }
@@ -1724,7 +1739,10 @@ pub enum UiAction {
     CloseQrZoomModal,
     JumpQueueIndex(usize),
     RemoveQueueIndex(usize),
+    /// A row of a text field's menu; does what Ctrl with this letter does.
+    EditText(char),
     ClearUpcomingQueue,
+    RestoreClearedQueue,
     RefreshCurrentView,
     RefreshPlaylistsManual,
     ClearSourcePlaylistCacheAndRefresh,
@@ -1922,6 +1940,8 @@ pub enum UiAction {
     PlayLocalMusicShuffled,
     FocusLocalFilter,
     ClearLocalFilter,
+    FocusDetailFilter,
+    ClearDetailFilter,
     ToggleLocalSourcesChips,
     ToggleLocalMoreMenu,
     CloseLocalMoreMenu,
@@ -2027,6 +2047,7 @@ pub enum UiAction {
     SelectOutputDevice(String),
     ToggleOutputDevicePopover,
     CloseOutputDevicePopover,
+    OpenOutputDeviceMenu,
     SelectFollowSystemDefaultOutput,
     SetCloseWindowAction(CloseWindowAction),
     ClosePromptToggleRemember,
@@ -2431,6 +2452,8 @@ pub enum UiAction {
     ToggleAutoDownloadSilentInstall,
     OpenUpdateAvailableModal,
     CloseUpdateModal,
+    /// Leaves the dialog while the download goes on.
+    MinimizeUpdateModal,
     StartAutoUpdateNow,
     SkipThisUpdateVersion,
     DisableAutoCheckUpdates,
@@ -2730,9 +2753,12 @@ pub struct LocalUiAnimState {
     pub search_w: f32,
     pub search_w_target: f32,
     pub search_w_init: bool,
-    /// Search page results fading in (`0.0..=1.0`), and the query they were last shown for
+    /// Search page results: `1.0` in full, `0.0` dimmed while an answer is slow to come
     pub results_reveal_t: f32,
     pub results_shown_for: String,
+    /// Whether the last frame had results, and for how long the next answer has been awaited
+    pub results_shown: bool,
+    pub search_wait_sec: f32,
     pub(in crate::app_ui) speeds: pace::Speeds<&'static str>,
 }
 
@@ -2756,6 +2782,8 @@ impl Default for LocalUiAnimState {
             search_w_init: false,
             results_reveal_t: 1.0,
             results_shown_for: String::new(),
+            results_shown: false,
+            search_wait_sec: 0.0,
             speeds: Default::default(),
         }
     }
@@ -2898,6 +2926,7 @@ pub(in crate::app_ui) struct CachedDetailTracksHybrid {
 pub(in crate::app_ui) struct CachedDetailTracksSorted {
     pub(in crate::app_ui) sig:
         Option<(String, TrackSliceO1Sig, PendingSyncO1Sig, u8, DetailSortMode)>,
+    pub(in crate::app_ui) filter: String,
     pub(in crate::app_ui) tracks: std::sync::Arc<[AgentTrackInput]>,
 }
 

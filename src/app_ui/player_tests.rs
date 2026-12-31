@@ -221,16 +221,17 @@ fn the_wheel_changes_the_volume_over_both_volume_controls() {
 
 #[test]
 fn extras_give_way_before_the_title_does() {
-    // (volume, sleep label, shuffle + repeat, video label)
+    // (desktop lyrics, volume, sleep label, shuffle + repeat, video label)
     let fits = |room: f32| {
-        let f = sidebar::fit_player_bar(room, [36.0, 93.0, 64.0, 66.0]);
-        (f.volume, f.sleep_label, f.play_modes, f.video_label)
+        let f = sidebar::fit_player_bar(room, [36.0, 36.0, 93.0, 64.0, 66.0]);
+        (f.desktop_lyrics, f.volume, f.sleep_label, f.play_modes, f.video_label)
     };
-    assert_eq!(fits(420.0), (true, true, true, true));
-    assert_eq!(fits(400.0), (false, true, true, true));
-    assert_eq!(fits(360.0), (false, false, true, true));
-    assert_eq!(fits(300.0), (false, false, false, true));
-    assert_eq!(fits(240.0), (false, false, false, false));
+    assert_eq!(fits(450.0), (true, true, true, true, true));
+    assert_eq!(fits(420.0), (false, true, true, true, true));
+    assert_eq!(fits(400.0), (false, false, true, true, true));
+    assert_eq!(fits(360.0), (false, false, false, true, true));
+    assert_eq!(fits(300.0), (false, false, false, false, true));
+    assert_eq!(fits(240.0), (false, false, false, false, false));
 
     let (mut st, mut ui) = stage_with(false, 6);
     ui.execute_action(UiAction::SetSleepTimer(30));
@@ -270,6 +271,16 @@ fn a_right_click_on_the_song_opens_its_menu_and_the_artist_is_a_link() {
     ui.on_mouse_move(artist.center_x(), artist.center_y());
     st.settle(&mut ui);
     st.keep("bar_artist_hover");
+    let link = |ui: &AppUi| hit(ui, |a| matches!(a, UiAction::GoToAlbumByName { .. }));
+    for none in ["", "未知专辑"] {
+        ui.smtc.album = none.to_string();
+        st.settle(&mut ui);
+        assert!(link(&ui).is_none(), "{none:?}");
+    }
+    ui.smtc.album = "Late Night Study".to_string();
+    st.settle(&mut ui);
+    let album = link(&ui).expect("album");
+    assert!(album.x > artist.right() && album.w > 40.0, "{artist:?} {album:?}");
     assert!(ui.on_right_click(artist.center_x(), artist.center_y()));
     assert!(matches!(
         ui.context_menu.as_ref().map(|m| &m.target),
@@ -365,6 +376,75 @@ fn the_queue_shows_covers_and_makes_room_while_a_song_is_dragged() {
 }
 
 #[test]
+fn queue_rows_answer_esc_the_right_button_and_the_keyboard() {
+    const TAB: u16 = 0x09;
+    const DOWN: u16 = 0x28;
+    const DELETE: u16 = 0x2E;
+    let (mut st, mut ui) = stage_with(false, 8);
+    ui.hybrid_queue_index = 0;
+    play(&mut ui, 0);
+    st.r.resize(1280, 760, 1.0);
+    ui.execute_action(UiAction::ToggleQueuePopover);
+    st.settle(&mut ui);
+    let ids = |ui: &AppUi| ui.hybrid_queue.iter().map(|t| t.id.clone()).collect::<Vec<_>>();
+    let before = ids(&ui);
+    let x = ui.queue_popover_rect.x + 120.0;
+
+    // Esc puts a dragged song back; letting go then is no click and the list stays open.
+    ui.on_mouse_down(x, ui.queue_row_y(2) + 20.0);
+    ui.on_mouse_move(x, ui.queue_row_y(4) + 20.0);
+    st.frames(&mut ui, 8);
+    assert!(ui.handle_escape_key());
+    ui.on_mouse_up(x, ui.queue_row_y(4) + 20.0);
+    st.settle(&mut ui);
+    assert!(ui.show_queue_popover);
+    assert_eq!(ids(&ui), before);
+
+    // The right button opens the song's menu above the list.
+    assert!(ui.on_right_click(x, ui.queue_row_y(3) + 20.0));
+    st.settle(&mut ui);
+    assert!(ui.show_queue_popover);
+    assert_eq!(ui.context_menu.as_ref().and_then(|m| m.queue_row), Some(3));
+    let remove = hit(&ui, |a| matches!(a, UiAction::RemoveQueueIndex(3))).expect("remove");
+    ui.on_mouse_down(remove.center_x(), remove.center_y());
+    ui.on_mouse_up(remove.center_x(), remove.center_y());
+    st.settle(&mut ui);
+    assert!(ui.show_queue_popover && ui.context_menu.is_none());
+    assert_eq!(ui.hybrid_queue.len(), before.len() - 1);
+    assert_eq!(ui.hybrid_queue[3].id, before[4]);
+
+    // Alt with an arrow moves the focused song, Delete removes it.
+    ui.on_focus_key(TAB, false, false, false, false);
+    for _ in 0..12 {
+        if ui.focused_queue_row() == Some(1) {
+            break;
+        }
+        ui.on_focus_key(DOWN, false, false, false, false);
+        st.settle(&mut ui);
+    }
+    assert_eq!(ui.focused_queue_row(), Some(1));
+    let list = ids(&ui);
+    assert!(ui.on_app_shortcut(DOWN, false, true, false, false));
+    st.settle(&mut ui);
+    assert_eq!(ui.focused_queue_row(), Some(2), "the focus stays on the song");
+    assert_eq!([&ids(&ui)[1], &ids(&ui)[2]], [&list[2], &list[1]]);
+    assert!(ui.on_focus_key(DELETE, false, false, false, false));
+    st.settle(&mut ui);
+    assert!(!ids(&ui).contains(&list[1]));
+    assert_eq!(ui.focused_queue_row(), Some(2), "and goes on to the next one");
+
+    // Also above a library page with songs selected: those stay.
+    let left = ids(&ui).len();
+    ui.route = PageRoute::LocalMusic;
+    ui.local_songs = vec![track(1)];
+    ui.local_batch.active = true;
+    ui.local_batch.selected_ids.insert(track(1).id);
+    assert!(ui.on_key_press(KeyPress { vk: DELETE, ..Default::default() }, || None).used);
+    assert_eq!((ui.local_songs.len(), ids(&ui).len()), (1, left - 1));
+    st.done();
+}
+
+#[test]
 fn an_empty_queue_says_what_belongs_there() {
     let (mut st, mut ui) = stage_with(true, 0);
     st.r.resize(1100, 700, 1.0);
@@ -391,10 +471,8 @@ fn the_compact_dock_follows_the_player() {
     }
 }
 
-#[test]
-fn the_output_device_is_chosen_from_the_player_bar() {
-    let (mut st, mut ui) = stage_with(true, 6);
-    ui.devices = [("a", "Speakers (Realtek(R) Audio)", true), ("b", "耳机 (AirPods Pro)", false)]
+fn two_devices() -> Vec<AudioOutputDevice> {
+    [("a", "Speakers (Realtek(R) Audio)", true), ("b", "耳机 (AirPods Pro)", false)]
         .map(|(id, name, is_default)| AudioOutputDevice {
             id: id.to_string(),
             name: name.to_string(),
@@ -403,7 +481,52 @@ fn the_output_device_is_chosen_from_the_player_bar() {
             is_default,
             ..Default::default()
         })
-        .to_vec();
+        .to_vec()
+}
+
+#[test]
+fn the_volume_button_leads_to_the_output_devices() {
+    let (mut st, mut ui) = stage_with(false, 6);
+    ui.devices = two_devices();
+    st.r.resize(1280, 760, 1.0);
+    st.settle(&mut ui);
+    let speaker = ui.volume_popover_anchor;
+    ui.on_mouse_move(speaker.center_x(), speaker.center_y());
+    st.frames(&mut ui, 4);
+    st.settle(&mut ui);
+    st.keep("volume_devices_button");
+    let button = hit(&ui, |a| matches!(a, UiAction::OpenOutputDeviceMenu)).expect("button");
+    let slider = hit(&ui, |a| matches!(a, UiAction::ScrubVerticalVolume(_))).expect("slider");
+    assert!(button.w >= 28.0 && button.h >= 28.0 && slider.bottom() <= button.y, "{button:?}");
+    ui.on_mouse_move(button.center_x(), button.center_y());
+    ui.on_mouse_down(button.center_x(), button.center_y());
+    ui.on_mouse_up(button.center_x(), button.center_y());
+    st.settle(&mut ui);
+    st.keep("volume_devices");
+    let menu = ui.context_menu.as_ref().expect("menu").menu_rect;
+    let bar_top = 760.0 - Theme::MINI_PLAYER_BOTTOM_MARGIN - Theme::MINI_PLAYER_HEIGHT;
+    assert!(menu.bottom() <= bar_top, "{menu:?} covers the player bar at {bar_top}");
+    let device =
+        hit(&ui, |a| matches!(a, UiAction::SelectOutputDevice(id) if id == "b")).expect("device");
+    ui.on_mouse_down(device.center_x(), device.center_y());
+    ui.on_mouse_up(device.center_x(), device.center_y());
+    st.settle(&mut ui);
+    assert_eq!(ui.settings.preferred_output_device_id, "b");
+    assert!(ui.context_menu.is_none());
+    // The right button on the speaker opens the same menu.
+    assert!(ui.on_right_click(speaker.center_x(), speaker.center_y()));
+    assert!(matches!(
+        ui.context_menu.as_ref().map(|m| &m.target),
+        Some(ContextMenuTarget::OutputDevices)
+    ));
+    ui.execute_action(UiAction::SelectFollowSystemDefaultOutput);
+    st.done();
+}
+
+#[test]
+fn the_output_device_is_chosen_from_the_player_bar() {
+    let (mut st, mut ui) = stage_with(true, 6);
+    ui.devices = two_devices();
     st.r.resize(1280, 760, 1.25);
     ui.execute_action(UiAction::ToggleMorePopover);
     st.settle(&mut ui);
@@ -681,4 +804,30 @@ fn player_bar_masks_hover_on_underlying_cards_behind_it() {
     );
     assert!(hit(&ui, |a| matches!(a, UiAction::TogglePlayPause)).is_some());
     st.done();
+}
+
+#[test]
+fn the_album_in_the_player_bar_is_looked_up_where_the_song_comes_from() {
+    let mut ui = AppUi::new(0);
+    ui.route = PageRoute::LocalMusic;
+    ui.smtc.album = "Late Night Study".to_string();
+    ui.smtc.artist = "Mina Lin".to_string();
+    ui.smtc.adam_id = Some("1440857781".to_string());
+    assert!(ui.is_album_of_online_song("Late Night Study", "Mina Lin"));
+    assert!(!ui.is_album_of_online_song("Late Night Study", "Echo Park"), "a row of the page");
+    ui.smtc.adam_id = Some("local:a".to_string());
+    assert!(!ui.is_album_of_online_song("Late Night Study", "Mina Lin"));
+}
+
+#[test]
+fn a_screen_is_known_by_the_sound_driver_of_its_graphics_card() {
+    use super::context_menu::output_device_icon;
+    for (name, icon) in [
+        ("DELL U2723QE (NVIDIA High Definition Audio)", SfIcon::Monitor),
+        ("LG TV (AMD High Definition Audio Device)", SfIcon::Monitor),
+        ("耳机 (WH-1000XM5)", SfIcon::Headphones),
+        ("扬声器 (Realtek High Definition Audio)", SfIcon::SpeakerBox),
+    ] {
+        assert_eq!(output_device_icon(name), icon, "{name}");
+    }
 }

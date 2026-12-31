@@ -42,6 +42,9 @@ pub struct PageScrollbarState {
     pub last_observed_scroll_y: f32,
     /// Last rendered interactive hit corridor for `on_mouse_move` wake detection.
     pub last_hit_rect: RectF,
+    /// Time of the last step. No frames are drawn while the thumb only waits to fade, and the next
+    /// one does not say how long that was.
+    stepped_at: Option<Instant>,
 }
 
 impl Default for PageScrollbarState {
@@ -52,6 +55,7 @@ impl Default for PageScrollbarState {
             hold_remaining_sec: 0.0,
             last_observed_scroll_y: 0.0,
             last_hit_rect: RectF::default(),
+            stepped_at: None,
         }
     }
 }
@@ -94,13 +98,9 @@ impl PageScrollbarState {
 
     /// Milliseconds until the highlighted thumb starts to fade.
     pub fn wake_ms(&self) -> Option<u32> {
+        let since = self.stepped_at.map_or(0.0, |at| at.elapsed().as_secs_f32());
         (self.hold_remaining_sec > 0.0)
-            .then(|| (self.hold_remaining_sec * 1000.0).ceil() as u32 + 1)
-    }
-
-    /// Counts time that went by without frames.
-    pub fn pass_time(&mut self, slept: f32) {
-        self.hold_remaining_sec = (self.hold_remaining_sec - slept.max(0.0)).max(0.0);
+            .then(|| ((self.hold_remaining_sec - since).max(0.0) * 1000.0).ceil() as u32 + 1)
     }
 
     /// Advances scrollbar hover & post-scroll opacity animations by `dt` seconds.
@@ -114,6 +114,7 @@ impl PageScrollbarState {
         dragging: bool,
         reduce_motion: bool,
     ) {
+        let last = self.stepped_at.replace(Instant::now());
         if max_scroll_y <= 1.0 {
             self.activity_t = 0.0;
             self.hover_t = 0.0;
@@ -141,7 +142,8 @@ impl PageScrollbarState {
         if scrolling_now || dragging {
             self.hold_remaining_sec = SCROLLBAR_ACTIVE_HOLD_SEC;
         } else if self.hold_remaining_sec > 0.0 {
-            self.hold_remaining_sec = (self.hold_remaining_sec - dt).max(0.0);
+            let passed = last.map_or(0.0, |at| at.elapsed().as_secs_f32()).max(dt);
+            self.hold_remaining_sec = (self.hold_remaining_sec - passed).max(0.0);
         }
 
         let target_hover = if hovered || dragging { 1.0f32 } else { 0.0f32 };

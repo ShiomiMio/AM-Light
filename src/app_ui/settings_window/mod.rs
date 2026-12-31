@@ -1,8 +1,10 @@
 mod index;
 mod keyboard;
+mod spots;
 use super::*;
 use index::Setting;
 use keyboard::{draw_focus_ring, KeyFocus};
+pub(in crate::app_ui) use spots::{SettingsSpot, Spot};
 use settings_widgets::{DrawnControl, SwitchDrag};
 use settings_nav::{SettingsDetailPage as Detail, SettingsSectionId as Section};
 
@@ -309,6 +311,7 @@ impl AppUi {
             M32: panel.y,
             ..Default::default()
         });
+        self.a11y.settings_layer = r.text_log.layer();
         surface.draw_embedded(self, r, base_panel.w, base_panel.h, dt);
         r.reset_transform();
         if self.output_device_popover_anchor.w > 0.0 {
@@ -712,6 +715,46 @@ impl HoverState {
     }
 }
 
+/// Dialogs that only the main window shows. They neither take the keys and clicks of a settings
+/// window of its own, nor does Enter there answer them.
+struct MainDialogs {
+    playlist: Option<LocalPlaylistDialog>,
+    transfer: Option<PlaylistTransferState>,
+    artists: Option<ArtistPickerModal>,
+    comments: bool,
+    inbox: bool,
+    new_netease_playlist: bool,
+}
+
+impl MainDialogs {
+    fn set_aside(ui: &mut AppUi) -> Self {
+        use std::mem::take;
+        Self {
+            playlist: ui.local_playlist_dialog.take(),
+            transfer: ui.transfer_modal.take(),
+            artists: ui.artist_picker_modal.take(),
+            comments: take(&mut ui.comments_modal.open),
+            inbox: take(&mut ui.ne_inbox.open),
+            new_netease_playlist: take(&mut ui.ne_inbox.create_playlist_open),
+        }
+    }
+
+    /// What the settings have opened meanwhile stays.
+    fn put_back(self, ui: &mut AppUi) {
+        ui.local_playlist_dialog = ui.local_playlist_dialog.take().or(self.playlist);
+        let copying = ui.is_playlist_transfer_in_flight();
+        ui.transfer_modal = ui.transfer_modal.take().or(self.transfer.map(|mut copy| {
+            // Another source may have been chosen, which ends the copy.
+            copy.running &= copying;
+            copy
+        }));
+        ui.artist_picker_modal = ui.artist_picker_modal.take().or(self.artists);
+        ui.comments_modal.open |= self.comments;
+        ui.ne_inbox.open |= self.inbox;
+        ui.ne_inbox.create_playlist_open |= self.new_netease_playlist;
+    }
+}
+
 impl SettingsSurface {
     pub(crate) fn detached() -> Self {
         Self {
@@ -764,9 +807,13 @@ impl SettingsSurface {
             swap(&mut self.prompt_open, &mut ui.close_prompt_open);
             self.hover.swap(ui);
         }
+        let main_dialogs = self.detached.then(|| MainDialogs::set_aside(ui));
         ui.scroll_target_y = ui.scroll_y;
         ui.scroll_vel_y = 0.;
         let result = run(self, ui);
+        if let Some(dialogs) = main_dialogs {
+            dialogs.put_back(ui);
+        }
         if self.detached {
             swap(&mut self.prompt, &mut ui.confirm_prompt);
             swap(&mut self.prompt_open, &mut ui.close_prompt_open);
@@ -802,6 +849,7 @@ impl SettingsSurface {
 
     pub(crate) fn trigger_open_transition(&mut self, reduce_motion: bool) {
         self.section_fade_since = None;
+        self.slide = None;
         self.open_fade_since = (!reduce_motion).then(Instant::now);
     }
 
@@ -2307,6 +2355,22 @@ mod tests {
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DestroyWindow, WS_EX_TOOLWINDOW, WS_POPUP,
     };
+    #[test]
+    fn a_dialog_of_the_main_window_takes_no_key_of_the_settings_window() {
+        let _sandbox = crate::paths::ScopedTestDataDir::temp_unique("settings-main-dialog");
+        let mut ui = AppUi::new(0);
+        ui.handle_local_playlist_action(LocalPlaylistAction::New(Vec::new()));
+        ui.comments_modal.open = true;
+        let mut s = SettingsSurface::detached();
+        s.source_focus = true;
+        s.text(&mut ui, 'a');
+        s.paste(&mut ui, "b");
+        assert_eq!(ui.custom_source_ui.url_input, "ab");
+        s.text(&mut ui, '\r');
+        assert!(ui.local_playlist_dialog.as_ref().is_some_and(|d| d.name().is_empty()));
+        assert!(ui.comments_modal.open);
+    }
+
     #[test]
     fn detached_settings_navigation_search_and_real_d2d() {
         let _sandbox = crate::paths::ScopedTestDataDir::temp_unique("settings-window");

@@ -35,7 +35,7 @@ pub(in crate::app_ui) enum FocusMove {
 
 /// Order of the parts of the window for Tab.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
-enum Zone {
+pub(in crate::app_ui) enum Zone {
     Sidebar,
     TopBar,
     #[default]
@@ -58,16 +58,16 @@ struct FocusItem {
 }
 
 /// The hit regions that the keyboard can reach right now.
-struct FocusScope {
+pub(in crate::app_ui) struct FocusScope {
     /// Index of the first reachable region.
-    from: usize,
-    kind: ScopeKind,
+    pub from: usize,
+    pub kind: ScopeKind,
     /// Identifies the page or overlay, so that focus can return to where it was.
-    place: u64,
+    pub place: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum ScopeKind {
+pub(in crate::app_ui) enum ScopeKind {
     Page,
     Lyrics,
     Overlay,
@@ -80,7 +80,7 @@ enum Slider {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Scroller {
+pub(in crate::app_ui) enum Scroller {
     Page,
     Sidebar,
     LocalMaster,
@@ -118,6 +118,8 @@ pub(in crate::app_ui) struct KeyFocus {
     row_h: f32,
     /// The Enter or Space being held down is repeating.
     pub held: bool,
+    /// Tab has gone on from the name field of the open dialog to its buttons.
+    pub left_field: bool,
     /// Where the page's regions end and the top bar's begin; the sidebar's lie between.
     pub content_end: usize,
     pub chrome_start: usize,
@@ -129,6 +131,7 @@ impl KeyFocus {
         self.visible = false;
         self.pending = None;
         self.reveal = false;
+        self.left_field = false;
         self.key = 0;
         self.rect = RectF::new(x, y, 0.0, 0.0);
     }
@@ -141,6 +144,7 @@ impl KeyFocus {
     pub fn hide(&mut self) -> bool {
         self.pending = None;
         self.reveal = false;
+        self.left_field = false;
         std::mem::take(&mut self.visible)
     }
 
@@ -230,7 +234,7 @@ pub(in crate::app_ui) fn action_key(action: &UiAction) -> u64 {
 }
 
 /// Rows and cards that come in lists, grids or shelves.
-fn is_list_item(action: &UiAction, rect: RectF) -> bool {
+pub(in crate::app_ui) fn is_list_item(action: &UiAction, rect: RectF) -> bool {
     match action {
         // The page's Play button is the same action as its first row.
         UiAction::PlayLocalVisibleTracks { .. } | UiAction::PlayTrackList { .. } => rect.w > 200.0,
@@ -379,7 +383,7 @@ impl AppUi {
     }
 
     /// A dialog or menu lays a region over the whole window first; what comes after is its own.
-    fn focus_scope(&self) -> FocusScope {
+    pub(in crate::app_ui) fn focus_scope(&self) -> FocusScope {
         let scrim = self.hit_regions.iter().rposition(|h| self.covers_window(h.rect));
         let panel = [
             (self.show_queue_popover, self.queue_popover_rect),
@@ -426,7 +430,7 @@ impl AppUi {
         }
     }
 
-    fn focus_zone(&self, scope: &FocusScope, i: usize, rect: RectF) -> Zone {
+    pub(in crate::app_ui) fn focus_zone(&self, scope: &FocusScope, i: usize, rect: RectF) -> Zone {
         if scope.kind != ScopeKind::Page {
             return Zone::Content;
         }
@@ -444,7 +448,7 @@ impl AppUi {
             Zone::Content
         } else if i < self.key_focus.chrome_start {
             Zone::Sidebar
-        } else if cy < TOP_BAR_GUARD_H {
+        } else if cy < TOP_BAR_GUARD_H || self.search_box_rect.contains(cx, cy) {
             Zone::TopBar
         } else {
             Zone::Player
@@ -573,6 +577,7 @@ impl AppUi {
         kf.place = scope.place;
         kf.in_overlay = to_overlay;
         kf.pending = None;
+        kf.left_field = false;
         if let Some(old) = back {
             (kf.key, kf.rect, kf.reveal) = (old.key, old.rect, false);
         } else if to_overlay {
@@ -589,14 +594,10 @@ impl AppUi {
 
     /// Where the keyboard starts: at the page itself, or at the default button of a question.
     fn first_focus(&self, scope: &FocusScope, items: &[FocusItem], back: bool) -> Option<usize> {
-        if self.close_prompt_open {
-            let cancel = self.confirm_prompt.as_ref().is_none_or(|p| p.destructive);
-            let want = action_key(&if cancel {
-                UiAction::ClosePromptCancel
-            } else {
-                UiAction::ConfirmPromptAccept
-            });
-            if let Some(i) = items.iter().position(|it| it.key == want) {
+        // Tab out of the name field goes on through the buttons in their order.
+        if scope.kind == ScopeKind::Overlay && !self.key_focus.left_field {
+            let want = self.dialog_default_action().map(|a| action_key(&a));
+            if let Some(i) = items.iter().position(|it| Some(it.key) == want) {
                 return Some(i);
             }
         }
@@ -641,6 +642,15 @@ impl AppUi {
             return true;
         };
         let at = items[cur];
+        let round_the_end = match mv {
+            FocusMove::Next => cur + 1 == items.len(),
+            FocusMove::Prev => cur == 0,
+            _ => false,
+        };
+        if self.key_focus.left_field && round_the_end {
+            self.key_focus.hide();
+            return true;
+        }
         let same_zone = |it: &FocusItem| it.zone == at.zone && it.key != at.key;
         let to = match mv {
             FocusMove::Next | FocusMove::Prev => {
@@ -705,7 +715,7 @@ impl AppUi {
     }
 
     /// Visible part, position, target and end of a scrolling view.
-    fn scroll_state(&self, s: Scroller) -> (RectF, f32, f32, f32) {
+    pub(in crate::app_ui) fn scroll_state(&self, s: Scroller) -> (RectF, f32, f32, f32) {
         match s {
             Scroller::Page => {
                 let bottom = if self.last_win_w < Theme::COMPACT_WIDTH { 168.0 } else { 92.0 };
@@ -745,7 +755,7 @@ impl AppUi {
     }
 
     /// Returns whether the view has any way to go.
-    fn scroll_view_to(&mut self, s: Scroller, to: f32) -> bool {
+    pub(in crate::app_ui) fn scroll_view_to(&mut self, s: Scroller, to: f32) -> bool {
         let snap = self.settings.reduce_motion;
         let (_, _, before, max) = self.scroll_state(s);
         let to = to.clamp(0.0, max.max(0.0));
@@ -770,8 +780,7 @@ impl AppUi {
     }
 
     /// A finger at `(x, y)` moved down by `dy`. The list below follows it without the wheel's glide.
-    pub fn on_pan(&mut self, dy: f32, x: f32, y: f32) {
-        self.note_user_interaction();
+    pub(in crate::app_ui) fn pan_page(&mut self, dy: f32, x: f32, y: f32) {
         let scope = self.focus_scope();
         let view = self
             .scroller_at(&scope, Zone::Content, RectF::new(x, y, 0.0, 0.0))
@@ -816,6 +825,10 @@ impl AppUi {
     /// Runs after the regions of a frame are known: finishes waiting moves, keeps the focused
     /// region in view and draws the ring.
     pub(in crate::app_ui) fn draw_key_focus(&mut self, r: &mut D2DRenderer) {
+        if self.field_in_dialog().is_some() {
+            // The caret shows where the keyboard is.
+            self.key_focus.hide();
+        }
         if !self.key_focus.visible {
             return;
         }
@@ -970,6 +983,16 @@ impl AppUi {
         }
     }
 
+    /// Whether the ring is on a song with a check mark: Space turns it, and Enter plays all that
+    /// are checked.
+    pub(in crate::app_ui) fn focus_is_on_check_row(&self) -> bool {
+        self.key_focus.visible
+            && self.hit_regions.iter().any(|h| {
+                matches!(h.action, UiAction::LocalBatchToggleTrack(_))
+                    && action_key(&h.action) == self.key_focus.key
+            })
+    }
+
     /// Enter or Space on the focused region. Space on a song or card stays play/pause.
     pub(in crate::app_ui) fn activate_key_focus(&mut self, ch: char) -> bool {
         if !self.key_focus.visible
@@ -988,7 +1011,7 @@ impl AppUi {
         let Some(item) = self.key_focus.current(&items).map(|i| items[i]) else {
             return false;
         };
-        if self.key_focus.key == 0 || (ch == ' ' && item.in_list) {
+        if self.key_focus.key == 0 || (ch == ' ' && item.in_list && !self.focus_is_on_check_row()) {
             return false;
         }
         if self.key_focus.held || self.focused_slider().is_some() {
@@ -1015,19 +1038,46 @@ impl AppUi {
             })
             .cloned();
         if let Some(h) = hit {
-            if matches!(h.action, UiAction::CompactTabPress { .. }) {
-                // The tab bar only knows presses.
-                let (pointer, focus) = (self.mouse_pos, self.key_focus.clone());
-                self.on_mouse_down(h.rect.center_x(), h.rect.center_y());
-                self.on_mouse_up(h.rect.center_x(), h.rect.center_y());
-                self.mouse_pos = pointer;
-                self.key_focus = focus;
-            } else {
-                self.last_clicked_hit_rect = Some(h.rect);
-                self.execute_action(h.action);
-                self.last_clicked_hit_rect = None;
-            }
+            self.press_region(h);
         }
+        true
+    }
+
+    /// Does what a click on the region would do.
+    pub(in crate::app_ui) fn press_region(&mut self, h: HitRegion) {
+        if matches!(h.action, UiAction::CompactTabPress { .. }) {
+            // The tab bar only knows presses.
+            let (pointer, focus) = (self.mouse_pos, self.key_focus.clone());
+            self.on_mouse_down(h.rect.center_x(), h.rect.center_y());
+            self.on_mouse_up(h.rect.center_x(), h.rect.center_y());
+            self.mouse_pos = pointer;
+            self.key_focus = focus;
+        } else {
+            self.last_clicked_hit_rect = Some(h.rect);
+            self.execute_action(h.action);
+            self.last_clicked_hit_rect = None;
+        }
+    }
+
+    /// Where the keyboard is, while the ring shows and belongs to what is in front.
+    pub(in crate::app_ui) fn ring_target(&self, scope: &FocusScope) -> Option<(u64, RectF)> {
+        let kf = &self.key_focus;
+        (kf.visible && kf.key != 0 && kf.place == scope.place).then_some((kf.key, kf.rect))
+    }
+
+    /// Moves the ring to the item with this key nearest to `rect`.
+    pub(in crate::app_ui) fn focus_key_at(&mut self, key: u64, rect: RectF) -> bool {
+        let scope = self.focus_scope();
+        let items = self.focus_items(&scope);
+        self.enter_focus_place(&scope, &items);
+        let before = (self.key_focus.key, self.key_focus.rect);
+        (self.key_focus.key, self.key_focus.rect) = (key, rect);
+        let Some(i) = self.key_focus.current(&items) else {
+            (self.key_focus.key, self.key_focus.rect) = before;
+            return false;
+        };
+        self.key_focus.visible = true;
+        self.key_focus.set(&items, i);
         true
     }
 
@@ -1098,6 +1148,9 @@ impl AppUi {
             self.key_focus.held = is_repeat;
             return false;
         }
+        if self.on_queue_key(vk, ctrl, alt, shift) {
+            return true;
+        }
         if ctrl
             || alt
             || self.recording_global_hotkey.is_some()
@@ -1105,10 +1158,23 @@ impl AppUi {
         {
             return false;
         }
+        if self.on_suggestion_key(vk) {
+            return true;
+        }
         if self.text_field_owns_the_keyboard() {
+            if (vk == VK_APPS || (vk == VK_F10 && shift))
+                && !self.has_blocking_modal()
+                && !self.bili_video_stage.open
+                && (self.search_focused || self.local_filter_focused || self.detail_filter_focused())
+            {
+                let (x, y) = self.ime_caret_point();
+                self.open_text_menu(RectF::new(x, y, 1.0, 1.0));
+                return true;
+            }
             return (vk == VK_TAB || (vk == VK_DOWN && self.search_focused))
                 && self.leave_text_field()
-                && self.move_key_focus(if shift { FocusMove::Prev } else { FocusMove::Next });
+                && self.move_key_focus(if shift { FocusMove::Prev } else { FocusMove::Next })
+                && self.enter_text_field();
         }
         let mv = match vk {
             VK_TAB if shift => FocusMove::Prev,
@@ -1137,28 +1203,87 @@ impl AppUi {
             if matches!(mv, FocusMove::First | FocusMove::Last) && !in_overlay {
                 self.scroll_by_key(vk);
             }
-            return self.move_key_focus(mv);
+            let moved = self.move_key_focus(mv);
+            return moved && (!tab || self.enter_text_field());
         }
         self.scroll_by_key(vk)
     }
 
-    /// The question whether to delete a playlist has only buttons, unlike the other playlist dialogs.
-    fn text_field_owns_the_keyboard(&self) -> bool {
-        match &self.local_playlist_dialog {
-            Some(dialog) => dialog.edits_name(),
-            None => self.text_input_active(),
+    /// Tab onto a text field puts the caret there.
+    fn enter_text_field(&mut self) -> bool {
+        let key = self.key_focus.key;
+        let from = self.focus_scope().from;
+        let field = self
+            .hit_regions
+            .iter()
+            .skip(from)
+            .find(|h| {
+                action_key(&h.action) == key
+                    && matches!(
+                        h.action,
+                        UiAction::FocusSearch
+                            | UiAction::FocusLocalFilter
+                            | UiAction::FocusDetailFilter
+                            | UiAction::FocusBiliDanmakuInput
+                            | UiAction::NetEaseInboxFocusComposer
+                    )
+            })
+            .map(|h| h.action.clone());
+        let Some(action) = field else {
+            return true;
+        };
+        self.key_focus.hide();
+        if matches!(action, UiAction::FocusSearch) {
+            // The action would also open the search page.
+            self.search_focused = true;
+            self.search_cursor = self.search_query.len();
+            self.search_sel_anchor = Some(0).filter(|_| !self.search_query.is_empty());
+        } else {
+            self.execute_action(action);
         }
+        true
+    }
+
+    /// The field with the caret, if it belongs to the dialog in front.
+    fn field_in_dialog(&self) -> Option<TextFieldId> {
+        self.focused_text_field().filter(|id| {
+            use TextFieldId::*;
+            !self.close_prompt_open && matches!(id, PlaylistName | NetEasePlaylistName | NetEaseMessage)
+        })
+    }
+
+    fn text_field_owns_the_keyboard(&self) -> bool {
+        if self.has_blocking_modal() {
+            return self.field_in_dialog().is_some();
+        }
+        self.text_input_active()
     }
 
     /// An open menu highlights its rows itself, see `menu_nav`.
-    fn menu_owns_the_keyboard(&self) -> bool {
+    pub(in crate::app_ui) fn menu_owns_the_keyboard(&self) -> bool {
         self.menu_has_keys()
     }
 
     /// The settings have a keyboard focus of their own, except below a dialog.
-    fn settings_own_the_keyboard(&self) -> bool {
+    pub(in crate::app_ui) fn settings_own_the_keyboard(&self) -> bool {
         self.settings_window_view
             || (self.show_settings_overlay && !self.settings_overlay_has_child_modal())
+    }
+
+    /// Row of the queue popover that has the keyboard focus.
+    pub(in crate::app_ui) fn focused_queue_row(&self) -> Option<usize> {
+        if !self.show_queue_popover || !self.key_focus.visible || self.key_focus.key == 0 {
+            return None;
+        }
+        self.hit_regions.iter().find_map(|h| match h.action {
+            UiAction::JumpQueueIndex(i) if action_key(&h.action) == self.key_focus.key => Some(i),
+            _ => None,
+        })
+    }
+
+    /// Keeps the focus on a song that is now in row `row`.
+    pub(in crate::app_ui) fn focus_queue_row(&mut self, row: usize) {
+        self.key_focus.key = action_key(&UiAction::JumpQueueIndex(row));
     }
 
     pub(in crate::app_ui) fn focused_action(&self) -> Option<&UiAction> {
@@ -1172,13 +1297,29 @@ impl AppUi {
 
     /// Hands the keyboard back from a text box, keeping its place in the Tab order.
     fn leave_text_field(&mut self) -> bool {
-        let rect = if self.search_focused {
+        let scope = self.focus_scope();
+        let items = self.focus_items(&scope);
+        self.enter_focus_place(&scope, &items);
+        self.key_focus.key = 0;
+        let rect = if let Some(id) = self.field_in_dialog() {
+            if id == TextFieldId::NetEaseMessage {
+                self.ne_inbox.composer_focused = false;
+                self.key_focus.key = action_key(&UiAction::NetEaseInboxFocusComposer);
+            } else {
+                self.key_focus.left_field = true;
+                self.key_focus.rect = RectF::default();
+            }
+            return true;
+        } else if self.search_focused {
             self.search_focused = false;
             self.search_sel_anchor = None;
             self.search_box_rect
         } else if self.filter_field_focused() {
             self.local_filter_focused = false;
             self.local_filter_rect
+        } else if self.detail_filter_focused() {
+            self.detail_ui.filter_focused = false;
+            self.detail_ui.filter_rect
         } else if self.bili_video_stage.open && self.bili_video_stage.danmaku_focused {
             self.bili_video_stage.danmaku_focused = false;
             self.bili_video_stage.danmaku_input_rect
@@ -1189,9 +1330,7 @@ impl AppUi {
         } else {
             return false;
         };
-        self.key_focus.key = 0;
         self.key_focus.rect = RectF::new(rect.x + 12.0, rect.center_y(), 0.0, 0.0);
-        self.key_focus.place = self.focus_scope().place;
         true
     }
 
@@ -1251,7 +1390,7 @@ impl AppUi {
     }
 }
 
-fn is_reachable_in_lyrics(action: &LyricsHitAction) -> bool {
+pub(in crate::app_ui) fn is_reachable_in_lyrics(action: &LyricsHitAction) -> bool {
     !matches!(
         action,
         LyricsHitAction::Swallow
@@ -1521,9 +1660,10 @@ mod tests {
         let mut ui = ui_with(Vec::new());
         ui.settings.reduce_motion = false;
         ui.max_scroll_y = 500.0;
-        ui.on_pan(-120.0, 600.0, 400.0);
+        ui.on_pan(600.0, 400.0, true, false);
+        ui.on_pan(600.0, 280.0, false, false);
         assert_eq!((ui.scroll_y, ui.scroll_target_y), (120.0, 120.0), "no glide behind it");
-        ui.on_pan(300.0, 600.0, 400.0);
+        ui.on_pan(600.0, 580.0, false, true);
         assert_eq!(ui.scroll_y, 0.0);
     }
 

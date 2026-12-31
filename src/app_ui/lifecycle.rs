@@ -55,7 +55,7 @@ impl AppUi {
 
         let mut perf_window = crate::perf_window::PerfWindowBridge::default();
         if settings.perf_monitor_overlay_enabled && wake_hwnd != 0 {
-            perf_window.set_visible(wake_hwnd, true, settings.language);
+            perf_window.set_visible(wake_hwnd, true, settings.language, settings.perf_monitor_window_pos);
         }
         crate::perf_monitor::set_enabled(settings.perf_monitor_overlay_enabled && wake_hwnd != 0);
         let mut lyrics_view = LyricsViewState::default();
@@ -302,7 +302,8 @@ impl AppUi {
             search_char_xs: vec![(0, 0.0)],
             search_char_xs_query: String::new(),
             search_caret_screen_x: 0.0,
-            search_last_click_at: None,
+            search_pointer: Default::default(),
+            search_history: Default::default(),
             field_edit: Default::default(),
             search_filter: 0,
             last_search_typed: None,
@@ -313,6 +314,7 @@ impl AppUi {
             search_req_seq: 0,
             search_completed_query: String::new(),
             search_recent_queries: init_recent_searches,
+            search_suggest: Default::default(),
             search_cache: HashMap::with_capacity(32),
             search_debounce_gen: 0,
             search_debounce_abort: None,
@@ -421,6 +423,7 @@ impl AppUi {
             hybrid_queue_index: 0,
             hybrid_queue_active: false,
             hybrid_queue_ver: 0,
+            a11y: Default::default(),
             smtc: SmtcState {
                 volume: Some(init_volume),
                 ..Default::default()
@@ -570,6 +573,7 @@ impl AppUi {
             restored_list_start: None,
             paused_by_user: false,
             queue_drag_track: None,
+            cleared_queue: None,
             queue_saver: queue_session::QueueSaver::default(),
             cached_queue_upcoming_at: 0,
             cached_queue_sig: (u8::MAX, 0, 0, 0, 0, false, 0, 0),
@@ -618,6 +622,8 @@ impl AppUi {
             press_target: None,
             menu_press: false,
             wheel_h_left: 0.0,
+            pan: None,
+            caret_blink: Default::default(),
             key_focus: key_focus::KeyFocus::default(),
             active_drag: None,
             last_drag_ipc: now - std::time::Duration::from_secs(1),
@@ -708,6 +714,7 @@ impl AppUi {
             )),
             update_download_cancel: None,
             update_download_abort: None,
+            update_in_background: false,
             startup_tasks_started: false,
             art_fading_until: None,
             frame_dt: 1.0 / 60.0,
@@ -899,8 +906,10 @@ impl AppUi {
             closing_local_playlist_dialog: None,
             local_playlist_dialog_spring: lyrics::Spring1D::paced(0.0, pace::DIALOG_IN),
             confirm_prompt: None,
+            dialog_popped_up_at: None,
             close_prompt_remember: true,
             last_tray_tooltip_title: String::new(),
+            last_tray_tooltip_artist: String::new(),
             show_output_device_popover: false,
             output_device_popover_anchor: RectF::default(),
             output_device_popover_rect: RectF::default(),
@@ -1603,6 +1612,26 @@ impl AppUi {
         self.bg_playlist_transfer = None;
     }
 
+    /// Shows what a copy in the background has come to. It waits while the page does not show the
+    /// dialog or another one is open.
+    pub(in crate::app_ui) fn show_finished_transfer(&mut self) {
+        if self.show_lyrics_overlay
+            || self.minimal_mode
+            || self.bili_video_stage.open
+            || self.has_blocking_modal()
+        {
+            return;
+        }
+        if let Some(done) = self.bg_playlist_transfer.take_if(|t| t.done) {
+            self.closing_transfer_modal = None;
+            self.transfer_modal = Some(done);
+            Self::trigger_open_spring(
+                &mut self.transfer_modal_open_spring,
+                self.settings.reduce_motion,
+            );
+        }
+    }
+
     pub fn is_playlist_transfer_in_flight(&self) -> bool {
         self.playlist_transfer_abort.is_some()
     }
@@ -1628,6 +1657,7 @@ impl AppUi {
             handle.abort();
         }
         self.update_download_tag = None;
+        self.update_in_background = false;
         self.update_download_auto_launch
             .store(false, std::sync::atomic::Ordering::Release);
         if let Some(ref mut m) = self.update_modal {
@@ -1703,7 +1733,7 @@ impl AppUi {
         if !is_skipped {
             let notes_lines = format_release_notes_preview(&info.notes, 6);
             let status_text = if staged.is_some() {
-                Some("已下载就绪，点击「自动更新」立即静默安装".to_string())
+                Some("更新已下载好，可以马上安装。".to_string())
             } else {
                 None
             };
@@ -1718,6 +1748,7 @@ impl AppUi {
                 error_msg: None,
                 status_text,
             });
+            self.dialog_popped_up_at = (!manual).then(Instant::now);
         }
     }
 
@@ -2249,12 +2280,14 @@ impl AppUi {
         let cover_retry = self.art_retry_at.filter(|_| !self.is_window_minimized).map(|at| {
             at.saturating_duration_since(Instant::now()).as_millis() as u32 + 1
         });
+        let caret = self.caret_blink.wake_ms().filter(|_| !self.is_window_minimized);
         [
             self.marquee_next_wake_ms(),
             self.tooltip.wake_ms(),
             banner_ends,
             covers_wait,
             cover_retry,
+            caret,
             self.page_scrollbar.wake_ms(),
             self.sidebar_scrollbar.wake_ms(),
         ]
@@ -3407,6 +3440,8 @@ impl AppUi {
         self.search_query.hash(&mut h);
         self.search_cursor.hash(&mut h);
         self.search_sel_anchor.hash(&mut h);
+        self.caret_blink.hidden.hash(&mut h);
+        text_edit::hash_composing(&mut h);
         self.sidebar_edit_mode.hash(&mut h);
         self.sec_library_open.hash(&mut h);
         self.sec_playlists_open.hash(&mut h);
@@ -3537,6 +3572,7 @@ impl AppUi {
                 self.search_completed_query.hash(&mut rh);
                 self.search_filter.hash(&mut rh);
                 self.last_search_typed.is_some().hash(&mut rh);
+                self.hash_search_suggestions(&mut rh);
             }
             PageRoute::LocalMusic => {
                 self.local_music_subtab.hash(&mut rh);
@@ -3649,6 +3685,11 @@ impl AppUi {
             PageRoute::Browse => {
                 sp_guest_cta.hash(&mut ch);
                 self.browse_category_filter.hash(&mut ch);
+                page_netease::NE_BROWSE_TABS
+                    .get(self.browse_category_filter as usize)
+                    .and_then(|tab| self.ne_browse_cat_cards.get(*tab))
+                    .map(Vec::len)
+                    .hash(&mut ch);
                 self.expanded_shelves_rev.hash(&mut ch);
                 if !self.browse_sections.is_empty() {
                     self.browse_shelves_rev.hash(&mut ch);
@@ -4140,7 +4181,9 @@ impl AppUi {
         }
 
         let top_overlap_y = 78.0f32;
-        let bot_overlap_y = (win_h - 106.0).max(0.0);
+        // The compact window has the tab bar below the player bar.
+        let bars_h = if r.logical_width() < Theme::COMPACT_WIDTH { 178.0 } else { 106.0 };
+        let bot_overlap_y = (win_h - bars_h).max(0.0);
         let motion_on = self.settings.motion_artwork_enabled && !self.settings.reduce_motion;
         let (motion_top_hash, motion_bottom_hash) = if motion_on && !self.show_lyrics_overlay {
             if self.route == PageRoute::Home {
@@ -4549,7 +4592,7 @@ impl AppUi {
             rm,
         ) || Self::overlay_spring_is_animating(
             &self.banner_expand_spring,
-            self.banner_text.is_some() && self.banner_hovered && self.banner_can_expand,
+            self.banner_wants_expand(),
             self.banner_text.is_some() || self.closing_banner_toast.is_some(),
             rm,
         )
@@ -4633,6 +4676,7 @@ impl AppUi {
     pub(in crate::app_ui) fn has_visible_overlay_besides_queue(&self) -> bool {
         self.show_settings_overlay
             || self.settings_overlay_open_t > 0.012
+            || self.search_suggestions_open()
             || self.show_more_popover
             || self.more_popover_open_spring.value > 0.012
             || self.more_popover_anim_t > 0.008
@@ -5863,8 +5907,9 @@ impl AppUi {
     pub fn sync_perf_monitor_window(&mut self) {
         let on = self.settings.perf_monitor_overlay_enabled;
         crate::perf_monitor::set_enabled(on && self.wake_hwnd != 0);
+        let pos = self.settings.perf_monitor_window_pos;
         self.perf_window
-            .set_visible(self.wake_hwnd, on, self.settings.language);
+            .set_visible(self.wake_hwnd, on, self.settings.language, pos);
     }
 
     pub fn effective_frame_pacing(&self) -> (u32, u32, Option<u64>) {
@@ -6607,6 +6652,7 @@ pub(in crate::app_ui) fn is_text_field_action(action: &UiAction) -> bool {
     matches!(
         action,
         UiAction::FocusLocalFilter
+            | UiAction::FocusDetailFilter
             | UiAction::FocusBiliDanmakuInput
             | UiAction::FocusTokenBox
             | UiAction::FocusNasField(_)

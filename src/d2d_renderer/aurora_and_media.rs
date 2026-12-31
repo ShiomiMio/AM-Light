@@ -517,18 +517,6 @@ impl D2DRenderer {
 }
 
 impl D2DRenderer {
-    /// Returns a cloned GPU bitmap for a cached album artwork key without CPU readback.
-    #[allow(dead_code)]
-    pub fn get_cached_artwork_bitmap(&self, key: &str) -> Option<ID2D1Bitmap1> {
-        let stem = crate::viz_support::artwork_canonical_stem_ref(key);
-        let art = self
-            .hero_cache
-            .get(stem)
-            .or_else(|| self.thumb_cache.get(stem))?;
-        self.touch_art_entry(art);
-        Some(art.bitmap.clone())
-    }
-
     /// Rotates the procedural pinch mesh preset when entering the lyrics overlay.
     pub fn notify_lyrics_page_entered(&mut self, seed: u64) {
         if let Some(ref mut gpu) = self.lyrics_backdrop_gpu {
@@ -4083,6 +4071,7 @@ impl D2DRenderer {
         levels: &[f32],
         symmetric_waveform: bool,
     ) {
+        self.log_bars(rect);
         let n = levels.len();
         if n == 0
             || rect.w <= 2.0
@@ -4199,37 +4188,8 @@ impl D2DRenderer {
                 IconGeomKind::ArtStroke(icon) | IconGeomKind::ArtFill(icon) => {
                     let art = icon_art::icon_art(icon)?;
                     let filled = matches!(kind, IconGeomKind::ArtFill(_));
-                    let (data, begin) = if filled {
-                        (art.fill, D2D1_FIGURE_BEGIN_FILLED)
-                    } else {
-                        (art.stroke, D2D1_FIGURE_BEGIN_HOLLOW)
-                    };
-                    sink.SetFillMode(D2D1_FILL_MODE_WINDING);
-                    let mut open = false;
-                    icon_art::walk_path(data, |op| match op {
-                        icon_art::PathOp::Move(x, y) => {
-                            if open {
-                                sink.EndFigure(D2D1_FIGURE_END_OPEN);
-                            }
-                            sink.BeginFigure(pt2(x, y), begin);
-                            open = true;
-                        }
-                        icon_art::PathOp::Line(x, y) => sink.AddLine(pt2(x, y)),
-                        icon_art::PathOp::Cubic([x1, y1, x2, y2, x, y]) => {
-                            sink.AddBezier(&D2D1_BEZIER_SEGMENT {
-                                point1: pt2(x1, y1),
-                                point2: pt2(x2, y2),
-                                point3: pt2(x, y),
-                            });
-                        }
-                        icon_art::PathOp::Close => {
-                            sink.EndFigure(D2D1_FIGURE_END_CLOSED);
-                            open = false;
-                        }
-                    });
-                    if open {
-                        sink.EndFigure(D2D1_FIGURE_END_OPEN);
-                    }
+                    let data = if filled { art.fill } else { art.stroke };
+                    icon_art::trace_path(&sink, data, filled);
                 }
                 IconGeomKind::RadioArcs => {
                     for r in [0.46f32, 0.78f32] {
@@ -4691,7 +4651,7 @@ impl D2DRenderer {
         let cx = rect.center_x();
         let cy = rect.center_y();
         let s = rect.w.min(rect.h) * 0.5;
-        let sw = (s * 0.17).clamp(1.35, 2.1);
+        let sw = icon_art::icon_stroke_width(s);
 
         if let Some(art) = icon_art::icon_art(icon) {
             if !art.fill.is_empty() {
@@ -4926,6 +4886,13 @@ impl D2DRenderer {
             SfIcon::Layers => {
                 let sw_l = (s * 0.155).clamp(1.20, 1.85);
                 self.stroke_cached_icon_geom(IconGeomKind::LayersStrokes, cx, cy, s, color, sw_l);
+            }
+            SfIcon::SpeakerBox => {
+                let sw = (s * 0.155).clamp(1.20, 1.85);
+                let cabinet = RectF::new(cx - s * 0.50, cy - s * 0.76, s, s * 1.52);
+                self.stroke_rounded_rect(cabinet, s * 0.24, color, sw);
+                self.stroke_circle(cx, cy + s * 0.26, s * 0.22, color, sw);
+                self.fill_circle(cx, cy - s * 0.36, s * 0.115, color);
             }
             SfIcon::SquareBox => {
                 let sw_sq = (s * 0.165).clamp(1.25, 1.90);

@@ -1186,6 +1186,9 @@ pub struct AppSettings {
     pub aggressive_memory_release: bool,
     #[serde(default)]
     pub perf_monitor_overlay_enabled: bool,
+    /// Where the performance window was dragged to, in screen pixels.
+    #[serde(default)]
+    pub perf_monitor_window_pos: Option<(i32, i32)>,
     pub reduce_motion: bool,
     /// `reduce_motion` is on only because animation effects are off in Windows. Never saved.
     #[serde(skip)]
@@ -1694,6 +1697,7 @@ impl Default for AppSettings {
             live_eq_icon_spectrum: true,
             aggressive_memory_release: false,
             perf_monitor_overlay_enabled: false,
+            perf_monitor_window_pos: None,
             reduce_motion: false,
             reduce_motion_from_windows: false,
             animate_despite_windows: false,

@@ -393,6 +393,7 @@ impl AppUi {
         title: (&str, RectF, f32, u16),
         sub: (&str, RectF, f32),
     ) -> (f32, f32) {
+        let sub_ink = self.bar_secondary_ink();
         let fx = &mut self.player_fx;
         if fx.shown.0 != title.0 || fx.shown.1 != sub.0 {
             fx.shown = (title.0.to_string(), sub.0.to_string());
@@ -421,7 +422,7 @@ impl AppUi {
                 at(sub.1),
                 sub.2,
                 400,
-                fade(Theme::text_secondary()),
+                fade(sub_ink),
                 TextAlign::Left,
                 true,
                 false,

@@ -113,14 +113,14 @@ pub fn diagnose_drm_paths(
                 hklm_redirections.len()
             ));
         }
-        detail.push_str(" · 请点击「一键修复」自动备份并修复权限");
+        detail.push_str(" · 请点击「修复」自动备份并修复权限");
         (summary, detail)
     } else if !hklm_redirections.is_empty() {
         let summary = format!(
             "身份文件可写 · 检测到 {} 项第三方 DRM 重定向（如 Sideloadly / 爱思）",
             hklm_redirections.len()
         );
-        let detail = "若原版 Apple Music 出现无法播放或秒切，可点击「一键修复」备份并清理重定向"
+        let detail = "若原版 Apple Music 出现无法播放或秒切，可点击「修复」备份并清理重定向"
             .to_string();
         (summary, detail)
     } else {
@@ -129,7 +129,7 @@ pub fn diagnose_drm_paths(
         } else {
             "DRM 目录状态正常（首次在原版客户端播放时自动创建身份文件）".to_string()
         };
-        let detail = "若原版 Apple Music 仍遇到点歌秒切、0:00 无声，可点击「一键修复」重置设备身份（自动备份）"
+        let detail = "若原版 Apple Music 仍遇到点歌秒切、0:00 无声，可点击「修复」重置设备身份（自动备份）"
             .to_string();
         (summary, detail)
     };

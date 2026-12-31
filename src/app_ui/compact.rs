@@ -1,8 +1,10 @@
 use super::*;
 
 const ROW: f32 = 58.0;
-const DOCK_HEIGHT: f32 = 136.0;
+pub(super) const DOCK_HEIGHT: f32 = 136.0;
 const LIBRARY_ROW: f32 = 44.0;
+/// Place of the search field; it is as wide as the window allows.
+const SEARCH_FIELD: RectF = RectF::new(16.0, 60.0, 0.0, 36.0);
 /// Position of 资料库 in the bottom bar.
 const LIBRARY_TAB: usize = 3;
 
@@ -37,6 +39,11 @@ impl AppUi {
         self.local_master_rect = RectF::default();
         self.local_filter_rect = RectF::default();
         self.detail_desc_rect = RectF::default();
+        self.detail_ui.filter_rect = RectF::default();
+        self.detail_desc_max_scroll_y = 0.0;
+        self.last_visible_playing_row_rect = None;
+        self.last_detail_hero_rect = None;
+        self.last_detail_dots_btn_rect = None;
         self.search_box_rect = RectF::default();
         self.alpha_index.reset_for_route();
         self.page_scrollbar.last_hit_rect = RectF::default();
@@ -64,14 +71,27 @@ impl AppUi {
         // Scrolled content dissolves on its way below the top controls instead of colliding with them.
         // The search field needs more room, and over a picture the page itself has to fade.
         let fade_page = search || over_picture;
+        let (page, fade_h) = if search {
+            // Nothing may run through the text in the field.
+            let y = SEARCH_FIELD.y + SEARCH_FIELD.h - 2.0;
+            (RectF::new(win.x, y, win.w, (win.bottom() - y).max(1.0)), 20.0)
+        } else {
+            (win, top)
+        };
         let pushed_edge = fade_page
-            && r.push_scroll_box_fade_layer(win, self.scroll_y.clamp(0.0, top).round(), 0.0);
+            && r.push_scroll_box_fade_layer(page, self.scroll_y.clamp(0.0, fade_h).round(), 0.0);
         let origin = top - self.scroll_y;
         let mut y = origin;
         let custom = matches!(route, PageRoute::Home | PageRoute::Browse)
             && self.settings.playback_backend == PlaybackBackend::CustomSource;
+        // These pages draw their own title.
+        let bili = matches!(
+            route,
+            PageRoute::BiliDynamic | PageRoute::BiliMessages | PageRoute::BiliFavorites
+        );
         if !search
             && !custom
+            && !bili
             && !matches!(route, PageRoute::ContainerDetail { .. } | PageRoute::Settings)
         {
             let title = if route == PageRoute::LibPlaylists {
@@ -79,6 +99,7 @@ impl AppUi {
             } else {
                 self.minimal_route_title(&route)
             };
+            let title = i18n::ui_label(&title);
             self.note_page_title(&title, y);
             if y + 42.0 >= win.y && y <= win.bottom() {
                 r.draw_text(
@@ -98,10 +119,7 @@ impl AppUi {
         match &route {
             _ if custom => y = self.draw_custom_sources_home_page(r, 14.0, y, win.w - 28.0),
             PageRoute::ContainerDetail { .. } => {
-                if let Some(detail) = self.detail_data.take() {
-                    y = self.compact_detail(r, win, safe_band, y, &detail);
-                    self.detail_data = Some(detail);
-                }
+                y = self.draw_container_detail_page(r, 20.0, y + 4.0, win.w - 40.0);
             }
             PageRoute::Search => y = self.compact_search(r, win, safe_band, y),
             PageRoute::LibPlaylists => {
@@ -191,21 +209,7 @@ impl AppUi {
                     std::mem::take(&mut self.browse_sections)
                 };
                 for section in &sections {
-                    if !section.title.is_empty() {
-                        if y + 36.0 >= win.y && y <= win.bottom() {
-                            r.draw_text(
-                                &section.title,
-                                RectF::new(22.0, y, win.w - 44.0, 36.0),
-                                17.0,
-                                650,
-                                Theme::text_primary(),
-                                TextAlign::Left,
-                                true,
-                                false,
-                            );
-                        }
-                        y += 36.0;
-                    }
+                    y = Self::compact_heading(r, win, y, &section.title);
                     if !section.tracks.is_empty() {
                         y = self.compact_tracks(r, win, safe_band, y, &section.tracks, None);
                     } else {
@@ -226,6 +230,38 @@ impl AppUi {
                 let songs = std::mem::take(&mut self.home_songs);
                 y = self.compact_tracks(r, win, safe_band, y, &songs, Some(TrackListSource::HomeSongs));
                 self.home_songs = songs;
+            }
+            PageRoute::Home => {
+                let shelves = std::mem::take(&mut self.home_shelves);
+                let cards = std::mem::take(&mut self.home_playlists);
+                y = self.compact_shelves(r, win, safe_band, y, &shelves, &cards);
+                self.home_shelves = shelves;
+                self.home_playlists = cards;
+            }
+            PageRoute::Browse => {
+                let shelves = std::mem::take(&mut self.browse_shelves);
+                let cards = std::mem::take(&mut self.home_albums);
+                y = self.compact_shelves(r, win, safe_band, y, &shelves, &cards);
+                self.browse_shelves = shelves;
+                self.home_albums = cards;
+            }
+            PageRoute::Radio => {
+                let shelves = std::mem::take(&mut self.radio_shelves);
+                let cards = std::mem::take(&mut self.radio_cards);
+                y = self.compact_shelves(r, win, safe_band, y, &shelves, &cards);
+                self.radio_shelves = shelves;
+                self.radio_cards = cards;
+            }
+            PageRoute::LibAlbums | PageRoute::LibArtists | PageRoute::LibForYou => {
+                let key = match route {
+                    PageRoute::LibAlbums => "albums",
+                    PageRoute::LibArtists => "artists",
+                    _ => "foryou",
+                };
+                if let Some(cards) = self.lib_cards.get_mut(key).map(std::mem::take) {
+                    y = self.compact_cards(r, win, safe_band, y, &cards);
+                    self.lib_cards.insert(key.to_string(), cards);
+                }
             }
             PageRoute::LibSongs => {
                 let songs = self.lib_songs_with_hybrid_arc();
@@ -264,6 +300,9 @@ impl AppUi {
                 self.cached_merged_recent_tracks = recent;
             }
             PageRoute::Settings => y = self.draw_settings_page(r, 14.0, y, win.w - 28.0),
+            PageRoute::BiliDynamic => y = self.draw_bili_dynamic_page(r, 20.0, y + 4.0, win.w - 40.0),
+            PageRoute::BiliMessages => y = self.draw_bili_messages_page(r, 20.0, y + 4.0, win.w - 40.0),
+            PageRoute::BiliFavorites => y = self.draw_bili_favorites_page(r, 20.0, y + 4.0, win.w - 40.0),
             _ => {
                 // The square player's editorial renderer already understands backend-specific routes.
                 let saved_scroll = self.minimal_scroll_y;
@@ -568,6 +607,80 @@ impl AppUi {
         y + cards.len() as f32 * ROW
     }
 
+    /// Section title; takes no room when empty. Returns where the rows start.
+    fn compact_heading(r: &mut D2DRenderer, clip: RectF, y: f32, title: &str) -> f32 {
+        if title.is_empty() {
+            return y;
+        }
+        if y + 36.0 >= clip.y && y <= clip.bottom() {
+            r.draw_text(
+                title,
+                RectF::new(22.0, y, clip.w - 44.0, 36.0),
+                17.0,
+                650,
+                Theme::text_primary(),
+                TextAlign::Left,
+                true,
+                false,
+            );
+        }
+        y + 36.0
+    }
+
+    /// Editorial shelves one below the other, or `cards` when there is none.
+    fn compact_shelves(
+        &mut self,
+        r: &mut D2DRenderer,
+        clip: RectF,
+        safe_band: RectF,
+        mut y: f32,
+        shelves: &[EditorialShelf],
+        cards: &[MediaCardItem],
+    ) -> f32 {
+        if shelves.iter().all(|shelf| shelf.items.is_empty()) {
+            return self.compact_cards(r, clip, safe_band, y, cards);
+        }
+        for shelf in shelves.iter().filter(|shelf| !shelf.items.is_empty()) {
+            y = Self::compact_heading(r, clip, y, &shelf.title);
+            for index in visible_rows(y, shelf.items.len(), clip) {
+                let item = &shelf.items[index];
+                let row_y = y + index as f32 * ROW;
+                let direct = matches!(
+                    item.kind.as_str(),
+                    "song" | "songs" | "stations" | "station" | "ne-song" | "qq-song" | "kg-song" | "kg-fm"
+                );
+                let action = if direct {
+                    let kind = if item.play_kind.is_empty() { &item.kind } else { &item.play_kind };
+                    UiAction::PlayContainer { kind: kind.clone(), id: item.id.clone(), shuffle: false }
+                } else {
+                    UiAction::Navigate(PageRoute::ContainerDetail {
+                        kind: item.kind.clone(),
+                        id: item.id.clone(),
+                        title_hint: item.title.clone(),
+                    })
+                };
+                self.compact_row(
+                    r,
+                    clip,
+                    safe_band,
+                    row_y,
+                    fnv1a_hover_key("compact_card", &item.id),
+                    &item.title,
+                    &item.subtitle,
+                    (!item.artwork_url.is_empty()).then_some(item.artwork_url.as_str()),
+                    action,
+                );
+                r.draw_icon(
+                    if direct { SfIcon::Play } else { SfIcon::ChevronRight },
+                    RectF::new(clip.w - 41.0, row_y + 22.0, 14.0, 14.0),
+                    Theme::text_secondary(),
+                );
+            }
+            y += shelf.items.len() as f32 * ROW;
+        }
+        y
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn compact_track(
         &mut self,
@@ -633,127 +746,6 @@ impl AppUi {
         y + tracks.len() as f32 * ROW
     }
 
-    fn compact_detail(
-        &mut self,
-        r: &mut D2DRenderer,
-        clip: RectF,
-        safe_band: RectF,
-        mut y: f32,
-        detail: &ContainerDetailData,
-    ) -> f32 {
-        let side = (safe_band.h * 0.39).clamp(128.0, clip.w * 0.53);
-        let art = RectF::new(clip.center_x() - side * 0.5, y + 8.0, side, side);
-        if art.bottom() > clip.y && art.y < clip.bottom() {
-            self.compact_art(r, detail.artwork_url.as_deref(), art);
-        }
-        y = art.bottom() + 12.0;
-        self.note_page_title(&detail.title, y - 6.0);
-        if y + 28.0 >= clip.y && y <= clip.bottom() {
-            r.draw_text(
-                &detail.title,
-                RectF::new(18.0, y, clip.w - 36.0, 28.0),
-                20.0,
-                700,
-                Theme::text_primary(),
-                TextAlign::Center,
-                true,
-                false,
-            );
-        }
-        y += 28.0;
-        if y + 22.0 >= clip.y && y <= clip.bottom() {
-            r.draw_text(
-                &detail.subtitle,
-                RectF::new(18.0, y, clip.w - 36.0, 22.0),
-                14.0,
-                500,
-                Theme::text_secondary(),
-                TextAlign::Center,
-                true,
-                false,
-            );
-        }
-        y += 32.0;
-        let tracks = self.detail_tracks_sorted_arc_for(detail);
-        if !tracks.is_empty() {
-            if y + 40.0 >= clip.y && y <= clip.bottom() {
-                let play = RectF::new(clip.center_x() - 83.0, y, 166.0, 40.0);
-                let color = Theme::text_primary();
-                r.fill_rounded_rect(play, 20.0, color);
-                r.draw_icon(
-                    SfIcon::Play,
-                    RectF::new(play.x + 29.0, y + 12.0, 16.0, 16.0),
-                    Theme::bg_primary(),
-                );
-                r.draw_text(
-                    "播放",
-                    RectF::new(play.x + 44.0, y, play.w - 64.0, 40.0),
-                    15.0,
-                    600,
-                    Theme::bg_primary(),
-                    TextAlign::Center,
-                    true,
-                    false,
-                );
-                self.hit_regions.push(HitRegion {
-                    rect: play,
-                    action: UiAction::PlayDetailTracks {
-                        start_index: 0,
-                        shuffle: false,
-                    },
-                });
-                let more = RectF::new(play.right() + 14.0, y, 40.0, 40.0);
-                let shuffle = RectF::new(play.x - 54.0, y, 40.0, 40.0);
-                for (rect, icon, action) in [
-                    (
-                        shuffle,
-                        SfIcon::Shuffle,
-                        UiAction::PlayDetailTracks {
-                            start_index: 0,
-                            shuffle: true,
-                        },
-                    ),
-                    (
-                        more,
-                        SfIcon::MoreDots,
-                        UiAction::OpenDetailContextMenu { anchor: more },
-                    ),
-                ] {
-                    r.fill_rounded_rect(rect, 20.0, Theme::control_fill());
-                    r.draw_icon(icon, rect.inset(10.0, 10.0), color);
-                    self.hit_regions.push(HitRegion { rect, action });
-                }
-            }
-            y += 54.0;
-            y = self.compact_tracks(
-                r,
-                clip,
-                safe_band,
-                y,
-                &tracks,
-                Some(TrackListSource::DetailTracks),
-            );
-        }
-        y = self.draw_bili_fav_detail_more(r, 20.0, y, clip.w - 40.0, detail);
-        y = self.compact_cards(r, clip, safe_band, y, &detail.related_albums);
-        for section in &detail.release_sections {
-            if y + 36.0 >= clip.y && y <= clip.bottom() {
-                r.draw_text(
-                    &section.title,
-                    RectF::new(20.0, y, clip.w - 40.0, 36.0),
-                    16.0,
-                    600,
-                    Theme::text_primary(),
-                    TextAlign::Left,
-                    true,
-                    false,
-                );
-            }
-            y = self.compact_cards(r, clip, safe_band, y + 36.0, &section.items);
-        }
-        y
-    }
-
     fn compact_search(
         &mut self,
         r: &mut D2DRenderer,
@@ -767,6 +759,16 @@ impl AppUi {
         // The narrow layout has no tab for library matches; they are part of "all" here.
         if self.search_filter > 4 {
             self.search_filter = 0;
+        }
+        let searching = self.search_loading || self.last_search_typed.is_some();
+        if !searching
+            && self.search_filter == 0
+            && !self.has_search_results()
+            && self.search_local_songs.is_empty()
+            && self.search_local_cards.is_empty()
+        {
+            // Nothing to choose between.
+            return self.compact_search_nothing(r, clip, y);
         }
         let col = (clip.w - 28.0) / 5.0;
         for (i, label) in ["全部", "歌曲", "艺人", "专辑", "播放列表"]
@@ -828,21 +830,11 @@ impl AppUi {
             }
         }
         if y == start {
-            let status = if self.search_loading {
-                "搜索中..."
+            y = if searching {
+                self.draw_skeleton_track_rows(r, 20.0, y + 4.0, clip.w - 40.0, 6)
             } else {
-                self.search_error.as_deref().unwrap_or("暂无内容")
+                self.compact_search_nothing(r, clip, y)
             };
-            r.draw_text(
-                status,
-                safe_band,
-                14.0,
-                500,
-                Theme::text_secondary(),
-                TextAlign::Center,
-                true,
-                true,
-            );
         }
         if self.settings.playback_backend == PlaybackBackend::Bilibili && self.search_num_pages > 1
         {
@@ -851,7 +843,16 @@ impl AppUi {
         y
     }
 
-    /// Search page before anything is typed: what was searched for lately, or a hint.
+    fn compact_search_nothing(&mut self, r: &mut D2DRenderer, clip: RectF, y: f32) -> f32 {
+        let w = clip.w - 40.0;
+        if let Some(err) = self.search_error.clone() {
+            return self.draw_search_failed(r, 20.0, y, w, &err);
+        }
+        let query = self.search_query.trim().to_string();
+        self.draw_search_nothing(r, 20.0, y, w, &query)
+    }
+
+    /// Search page before anything is typed: what was searched for lately, and categories.
     fn compact_recent_searches(
         &mut self,
         r: &mut D2DRenderer,
@@ -860,23 +861,7 @@ impl AppUi {
         mut y: f32,
     ) -> f32 {
         if self.search_recent_queries.is_empty() {
-            let cy = safe_band.center_y();
-            r.draw_icon(
-                SfIcon::Search,
-                RectF::new(safe_band.center_x() - 16.0, cy - 40.0, 32.0, 32.0),
-                Theme::text_muted().with_alpha(0.55),
-            );
-            r.draw_text(
-                "搜索歌曲、专辑或艺人",
-                RectF::new(24.0, cy + 6.0, clip.w - 48.0, 24.0),
-                15.0,
-                500,
-                Theme::text_secondary(),
-                TextAlign::Center,
-                true,
-                false,
-            );
-            return y;
+            return self.compact_categories(r, clip, y);
         }
         y += 6.0;
         r.draw_text(
@@ -941,7 +926,21 @@ impl AppUi {
             y += LIBRARY_ROW;
         }
         self.search_recent_queries = recent;
-        y
+        self.compact_categories(r, clip, y + 14.0)
+    }
+
+    fn compact_categories(&mut self, r: &mut D2DRenderer, clip: RectF, y: f32) -> f32 {
+        r.draw_text(
+            "浏览类别",
+            RectF::new(22.0, y + 6.0, clip.w - 44.0, 32.0),
+            17.0,
+            650,
+            Theme::text_primary(),
+            TextAlign::Left,
+            true,
+            false,
+        );
+        self.draw_search_categories(r, 16.0, y + 44.0, clip.w - 32.0)
     }
 
     /// Tab that is lit: an album opened on 主页 keeps 主页 lit.
@@ -953,7 +952,8 @@ impl AppUi {
 
     pub(super) fn draw_compact_dock(&mut self, r: &mut D2DRenderer, win: RectF) {
         if self.route == PageRoute::Search {
-            self.draw_music_search_box(r, RectF::new(16.0, 60.0, win.w - 32.0, 36.0));
+            let field = RectF::new(SEARCH_FIELD.x, SEARCH_FIELD.y, win.w - 2.0 * SEARCH_FIELD.x, SEARCH_FIELD.h);
+            self.draw_music_search_box(r, field);
         }
         let now = RectF::new(14.0, win.bottom() - DOCK_HEIGHT + 5.0, win.w - 28.0, 56.0);
         let outline = self.player_fx.place_bar(now, now.h * 0.5);
@@ -1001,7 +1001,7 @@ impl AppUi {
         let fade = |c: Color| c.with_alpha(c.a * alpha);
         for (text, rect, size, weight, color) in [
             (&title, title_rect, 14.0, 600, Theme::text_primary()),
-            (&artist, artist_rect, 12.5, 400, Theme::text_secondary()),
+            (&artist, artist_rect, 12.5, 400, self.bar_secondary_ink()),
         ] {
             r.draw_text(
                 text,

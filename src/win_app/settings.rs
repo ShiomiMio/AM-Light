@@ -292,12 +292,69 @@ pub(super) unsafe fn open(main: HWND) {
     refresh();
 }
 
+unsafe fn run_window_cmd(hwnd: HWND, cmd: SettingsWindowCmd) {
+    match cmd {
+        SettingsWindowCmd::Minimize => {
+            let _ = ShowWindow(hwnd, SW_MINIMIZE);
+        }
+        SettingsWindowCmd::ToggleMaximize => {
+            let _ = ShowWindow(
+                hwnd,
+                if IsZoomed(hwnd).as_bool() {
+                    SW_RESTORE
+                } else {
+                    SW_MAXIMIZE
+                },
+            );
+        }
+        SettingsWindowCmd::Close => {
+            hide(hwnd);
+        }
+        SettingsWindowCmd::Detach => {}
+        SettingsWindowCmd::Attach => {
+            let main = access(|win, _| win.main_hwnd)
+                .filter(|h| !h.0.is_null())
+                .unwrap_or_default();
+            hide(hwnd);
+            access(|_, ui| ui.dock_settings_window_to_overlay());
+            if !main.0.is_null() {
+                let _ = ShowWindow(main, SW_RESTORE);
+                let _ = SetForegroundWindow(main);
+            }
+        }
+    }
+}
+
 unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     let scale = dpi_scale_for_hwnd(hwnd);
     let x = lp.0 as i16 as f32 / scale;
     let y = (lp.0 >> 16) as i16 as f32 / scale;
     match msg {
         WM_ERASEBKGND => return LRESULT(1),
+        WM_GETOBJECT => {
+            return accessibility::on_get_object(hwnd, wp, lp)
+                .unwrap_or_else(|| DefWindowProcW(hwnd, msg, wp, lp));
+        }
+        accessibility::WM_APP_ACCESSIBILITY => {
+            let key = hwnd.0 as isize;
+            let requests = accessibility::take_requests(key);
+            let asked = !requests.is_empty();
+            let wanted = accessibility::take_wants_frame(key);
+            let cmd = access(|win, ui| {
+                for request in requests {
+                    ui.run_settings_request(&mut win.surface, request);
+                }
+                win.surface.take_window_cmd()
+            })
+            .flatten();
+            if let Some(cmd) = cmd {
+                run_window_cmd(hwnd, cmd);
+            }
+            accessibility::flush(key);
+            if !asked && !wanted {
+                return LRESULT(0);
+            }
+        }
         WM_NCCALCSIZE => {
             if wp.0 != 0 {
                 if IsZoomed(hwnd).as_bool() {
@@ -409,6 +466,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
             return LRESULT(0);
         }
         WM_DESTROY => {
+            accessibility::on_destroy(hwnd);
             let _ = KillTimer(Some(hwnd), 1);
             WINDOW.with(|slot| {
                 if let Ok(mut slot) = slot.try_borrow_mut() {
@@ -474,7 +532,12 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                         PCWSTR(title.as_ptr()),
                     );
                 }
+                let key = hwnd.0 as isize;
+                if accessibility::is_watched(key) {
+                    r.text_log.arm();
+                }
                 prefs.surface.draw_ex(ui, r, IsZoomed(hwnd).as_bool());
+                ui.publish_settings(&prefs.surface, r, key);
                 if r.is_device_lost() {
                     Some(250)
                 } else if prefs.surface.animating {
@@ -604,6 +667,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
             });
         }
         WM_LBUTTONDOWN => {
+            ime::finish_composing(hwnd);
             let _ = SetCapture(hwnd);
             access(|win, ui| win.surface.down(ui, x, y));
         }
@@ -615,36 +679,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
             .flatten();
             let _ = ReleaseCapture();
             if let Some(cmd) = cmd {
-                match cmd {
-                    SettingsWindowCmd::Minimize => {
-                        let _ = ShowWindow(hwnd, SW_MINIMIZE);
-                    }
-                    SettingsWindowCmd::ToggleMaximize => {
-                        let _ = ShowWindow(
-                            hwnd,
-                            if IsZoomed(hwnd).as_bool() {
-                                SW_RESTORE
-                            } else {
-                                SW_MAXIMIZE
-                            },
-                        );
-                    }
-                    SettingsWindowCmd::Close => {
-                        hide(hwnd);
-                    }
-                    SettingsWindowCmd::Detach => {}
-                    SettingsWindowCmd::Attach => {
-                        let main = access(|win, _| win.main_hwnd)
-                            .filter(|h| !h.0.is_null())
-                            .unwrap_or_default();
-                        hide(hwnd);
-                        access(|_, ui| ui.dock_settings_window_to_overlay());
-                        if !main.0.is_null() {
-                            let _ = ShowWindow(main, SW_RESTORE);
-                            let _ = SetForegroundWindow(main);
-                        }
-                    }
-                }
+                run_window_cmd(hwnd, cmd);
                 return LRESULT(0);
             }
         }
@@ -665,6 +700,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
             });
         }
         WM_KEYDOWN | WM_SYSKEYDOWN => {
+            accessibility::note_key();
             let pressed = |key: windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY| {
                 GetKeyState(key.0 as i32) < 0
             };
@@ -697,6 +733,8 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                     return Some(win.surface.escape(ui));
                 } else if ctrl && vk == 70 {
                     win.surface.focus_search(ui);
+                } else if ctrl && vk == b'M' as u16 {
+                    // Nothing here, but its character is that of Enter.
                 } else if let Some(txt) = paste {
                     win.surface.paste(ui, &txt);
                 } else {
@@ -716,19 +754,27 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                     return LRESULT(0);
                 }
                 None => return DefWindowProcW(hwnd, msg, wp, lp),
-                _ => {}
+                _ => drop_typed_char(hwnd),
             }
         }
-        WM_IME_STARTCOMPOSITION => {
-            if let Some((cx, cy)) = access(|win, _| win.surface.ime_caret_point()).flatten() {
-                set_ime_position(hwnd, cx * scale, cy * scale);
-            }
-            return DefWindowProcW(hwnd, msg, wp, lp);
+        WM_IME_SETCONTEXT | WM_IME_STARTCOMPOSITION | WM_IME_COMPOSITION
+        | WM_IME_ENDCOMPOSITION => {
+            let caret = || access(|win, _| win.surface.ime_caret_point()).flatten();
+            let typed = |ch| {
+                access(|win, ui| win.surface.text(ui, ch));
+            };
+            let done = ime::on_message(hwnd, msg, wp, lp, caret, typed);
+            let _ = InvalidateRect(Some(hwnd), None, false);
+            return done;
         }
         WM_CHAR => {
             let repeated = lp.0 & (1 << 30) != 0;
+            let unit = wp.0 as u16;
+            let (ctrl, alt) = (GetKeyState(VK_CONTROL.0 as i32) < 0, GetKeyState(VK_MENU.0 as i32) < 0);
+            if !crate::is_typed_char(unit, ctrl, alt) {
+                return LRESULT(0);
+            }
             access(|win, ui| {
-                let unit = wp.0 as u16;
                 if (0xd800..=0xdbff).contains(&unit) {
                     win.surface.surrogate = Some(unit);
                     return;
@@ -752,7 +798,10 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
         }
         _ => return DefWindowProcW(hwnd, msg, wp, lp),
     }
-    if matches!(msg, WM_LBUTTONUP | WM_CHAR | WM_KEYDOWN | WM_SYSKEYDOWN) {
+    if matches!(
+        msg,
+        WM_LBUTTONUP | WM_CHAR | WM_KEYDOWN | WM_SYSKEYDOWN | accessibility::WM_APP_ACCESSIBILITY
+    ) {
         WIN_CTX.with(|cell| {
             if let Ok(mut slot) = cell.try_borrow_mut() {
                 if let Some(ctx) = slot.as_mut() {

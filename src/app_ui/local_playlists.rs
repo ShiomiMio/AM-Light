@@ -44,8 +44,21 @@ impl LocalPlaylistDialog {
         !matches!(self.kind, DialogKind::Delete(_))
     }
 
+    pub(in crate::app_ui) fn name(&self) -> &str {
+        &self.name
+    }
+
     pub(in crate::app_ui) fn name_mut(&mut self) -> &mut String {
         &mut self.name
+    }
+
+    /// What Enter does, which is never the deletion.
+    pub(in crate::app_ui) fn default_action(&self) -> UiAction {
+        UiAction::LocalPlaylist(if self.edits_name() {
+            LocalPlaylistAction::Confirm
+        } else {
+            LocalPlaylistAction::Cancel
+        })
     }
 }
 
@@ -263,13 +276,17 @@ impl AppUi {
 
     /// Takes every key while the dialog is open.
     pub(in crate::app_ui) fn local_playlist_dialog_input(&mut self, ch: char) -> bool {
-        let Some(edits_name) = self.local_playlist_dialog.as_ref().map(|d| d.edits_name()) else {
+        if self.local_playlist_dialog.is_none() {
             return false;
-        };
+        }
         match ch {
-            '\r' | '\n' => self.handle_local_playlist_action(LocalPlaylistAction::Confirm),
+            '\r' | '\n' => {
+                if let Some(action) = self.dialog_default_action() {
+                    self.execute_action(action);
+                }
+            }
             '\u{1b}' => self.handle_local_playlist_action(LocalPlaylistAction::Cancel),
-            _ if edits_name => {
+            _ if self.focused_text_field().is_some() => {
                 self.text_field_char(TextFieldId::PlaylistName, ch);
             }
             _ => {}
@@ -299,7 +316,6 @@ impl AppUi {
             return;
         }
         let hit_mark = self.hit_regions.len();
-        let is_light = Theme::is_light();
         let is_delete = matches!(dialog.kind, DialogKind::Delete(_));
 
         r.fill_rect(win_rect, Theme::scrim(0.60 * open_t.clamp(0.0, 1.0)));
@@ -309,16 +325,27 @@ impl AppUi {
             DialogKind::Delete(_) => ("删除播放列表", "删除播放列表"),
         };
         let mw = 400.0f32.min(win_rect.w - 24.0).max(200.0);
-        let widths = [
-            dialog_button_width(r, "取消", 13.0, 600, 84.0),
-            dialog_button_width(r, confirm, 13.0, 600, 84.0),
+        let accept = UiAction::LocalPlaylist(LocalPlaylistAction::Confirm);
+        let buttons = vec![
+            DialogButton::new("取消", UiAction::LocalPlaylist(LocalPlaylistAction::Cancel)),
+            if is_delete {
+                DialogButton::destructive(confirm, accept)
+            } else {
+                DialogButton::new(confirm, accept).enabled(!dialog.name.trim().is_empty())
+            },
         ];
-        let mh = 150.0 + dialog_buttons_height(&widths, mw - 48.0, 34.0);
+        let widths = button_widths(r, &buttons);
+        let mh = 150.0 + dialog_buttons_height(&widths, mw - 48.0, DIALOG_BUTTON_H);
         let modal =
             RectF::new(win_rect.center_x() - mw * 0.5, win_rect.center_y() - mh * 0.5, mw, mh);
         self.hit_regions.push(HitRegion {
             rect: win_rect,
-            action: UiAction::LocalPlaylist(LocalPlaylistAction::Cancel),
+            // A click beside the dialog must not throw away a name being typed.
+            action: if is_delete {
+                UiAction::LocalPlaylist(LocalPlaylistAction::Cancel)
+            } else {
+                UiAction::SwallowClick
+            },
         });
         self.hit_regions.push(HitRegion { rect: modal, action: UiAction::SwallowClick });
 
@@ -327,11 +354,7 @@ impl AppUi {
             morph.rect,
             morph.radius,
             22.0,
-            if is_light {
-                Color::rgba(252, 252, 255, 0.80)
-            } else {
-                Color::rgba(24, 26, 34, 0.28)
-            },
+            alert_glass(),
             Theme::glass_rim_light(),
             morph.alpha,
             morph.shadow_scale,
@@ -377,9 +400,12 @@ impl AppUi {
             } else {
                 dialog.input_rect = body;
                 r.fill_rounded_rect(body, 10.0, Theme::ink(0.06));
-                r.stroke_rounded_rect_inset(body, 10.0, Theme::accent().with_alpha(0.70), 1.2);
+                let typing = !self.key_focus.left_field;
+                if typing {
+                    r.stroke_rounded_rect_inset(body, 10.0, Theme::accent().with_alpha(0.70), 1.2);
+                }
                 let field = body.inset(12.0, 0.0);
-                if dialog.name.is_empty() {
+                if dialog.name.is_empty() && !is_composing() {
                     r.draw_text(
                         "播放列表名称",
                         field,
@@ -391,7 +417,7 @@ impl AppUi {
                         false,
                     );
                 }
-                if is_closing {
+                if is_closing || !typing {
                     r.draw_text_raw(
                         &dialog.name,
                         field,
@@ -414,29 +440,16 @@ impl AppUi {
                 }
             }
 
-            let rects =
-                layout_dialog_buttons(&widths, px, pw, modal.bottom() - 18.0, 34.0, false);
-            let enabled = !dialog.name.trim().is_empty();
-            let accent = if is_delete { Color::rgb(255, 59, 48) } else { Theme::accent() };
-            for (rect, label, variant, color, action) in [
-                (
-                    rects[0],
-                    "取消",
-                    GlassBtnVariant::Regular,
-                    Theme::text_primary(),
-                    LocalPlaylistAction::Cancel,
-                ),
-                (
-                    rects[1],
-                    confirm,
-                    if enabled { GlassBtnVariant::Tinted(accent) } else { GlassBtnVariant::Subtle },
-                    if enabled { Color::rgb(255, 255, 255) } else { Theme::text_muted() },
-                    LocalPlaylistAction::Confirm,
-                ),
-            ] {
-                let action = Some(UiAction::LocalPlaylist(action));
-                self.draw_modal_capsule_button(r, rect, variant, label, 13.0, 600, color, action);
-            }
+            let rects = layout_dialog_buttons(
+                &widths,
+                px,
+                pw,
+                modal.bottom() - 18.0,
+                DIALOG_BUTTON_H,
+                false,
+            );
+            let default = dialog.default_action();
+            self.draw_dialog_buttons(r, &rects, buttons, Some(&default), Theme::accent());
             Self::end_popover_morph_content(r, morph_guard);
         }
         if is_closing {

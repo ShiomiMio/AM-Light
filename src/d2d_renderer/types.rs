@@ -163,7 +163,7 @@ impl UiSurfaceStyle {
         match self {
             Self::LiquidGlass => "液态玻璃",
             Self::FrostedGlass => "毛玻璃",
-            Self::Solid => "Solid",
+            Self::Solid => "不透明",
         }
     }
 
@@ -1524,6 +1524,8 @@ pub enum SfIcon {
     SparklesOutline,
     /// Outlined desktop monitor (Follow System).
     Monitor,
+    /// Loudspeaker cabinet: where the music goes. `Speaker` stands for the volume.
+    SpeakerBox,
     /// Stacked frosted layers (Frosted Glass).
     Layers,
     /// Clean rounded solid surface square (Solid mode).
@@ -1546,6 +1548,13 @@ pub enum SfIcon {
     Info,
     /// One sheet in front of another (copy to the clipboard).
     Copy,
+    /// Like button of the tray menu.
+    Heart,
+    HeartFilled,
+    Lock,
+    LockOpen,
+    /// Quit.
+    Power,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

@@ -57,6 +57,49 @@ impl FailedArt {
     }
 }
 
+/// What a failed request means for the person at the window. The words of the network library,
+/// with addresses and codes, go to the log. `None` if the message says it well already.
+fn readable_error(msg: &str) -> Option<String> {
+    const TIMED_OUT: [&str; 3] = ["operation timed out", "deadline has elapsed", "timed out"];
+    const NO_NETWORK: [&str; 7] = [
+        "error sending request",
+        "error trying to connect",
+        "dns error",
+        "tcp connect error",
+        "connection closed before",
+        "connection reset",
+        "connection error",
+    ];
+    const BAD_ANSWER: [&str; 4] =
+        ["error decoding response body", "expected value at line", "EOF while parsing", "missing field `"];
+    let first = |words: &[&str]| words.iter().filter_map(|w| msg.find(w)).min();
+    let starts = [first(&NO_NETWORK), first(&TIMED_OUT), first(&BAD_ANSWER)];
+    let at = starts.into_iter().flatten().min()?;
+    let reason = if starts[1].is_some() {
+        "连接超时，请稍后重试。"
+    } else if starts[0].is_some() {
+        "无法连接，请检查网络后重试。"
+    } else {
+        "服务暂时没有正确响应，请稍后重试。"
+    };
+    // What was being done stays: "创建歌单失败：…".
+    let doing = msg[..at].rfind('：').map(|i| &msg[..i + '：'.len_utf8()]).unwrap_or_default();
+    Some(format!("{doing}{reason}"))
+}
+
+#[cfg(test)]
+#[test]
+fn network_errors_are_told_in_plain_words() {
+    let raw = "error sending request for url (https://music.163.com/api): operation timed out";
+    assert_eq!(readable_error(raw).as_deref(), Some("连接超时，请稍后重试。"));
+    let raw = "创建歌单失败：error trying to connect: tcp connect error: os error 10061";
+    assert_eq!(
+        readable_error(raw).as_deref(),
+        Some("创建歌单失败：无法连接，请检查网络后重试。")
+    );
+    assert_eq!(readable_error("当前平台暂不支持从资料库移除此项目"), None);
+}
+
 impl AppUi {
     fn apply_sidebar_playlists_loaded(
         &mut self,
@@ -468,8 +511,15 @@ impl AppUi {
                         self.update_download_auto_launch
                             .store(false, std::sync::atomic::Ordering::Release);
                     }
+                    let left = std::mem::take(&mut self.update_in_background);
+                    // Left for the background only after the download had ended.
+                    let auto_launch = auto_launch && !left;
                     match result {
                         Ok(manifest) => {
+                            if left && self.update_modal.is_none() {
+                                let msg = "更新已下载好，可在“设置”的“关于”中安装。";
+                                self.set_banner(msg.to_string(), false);
+                            }
                             let staged_path = PathBuf::from(&manifest.installer_path);
                             if let Some(ref mut modal) = self.update_modal {
                                 if modal.info.tag == tag {
@@ -478,9 +528,9 @@ impl AppUi {
                                     modal.staged_installer_path = Some(staged_path.clone());
                                     modal.error_msg = None;
                                     modal.status_text = Some(if auto_launch {
-                                        "正在准备静默更新并重启...".to_string()
+                                        "正在安装更新，稍后会重新打开…".to_string()
                                     } else {
-                                        "已下载就绪，点击「自动更新」立即静默安装".to_string()
+                                        "更新已下载好，可以马上安装。".to_string()
                                     });
                                 }
                             }
@@ -507,12 +557,14 @@ impl AppUi {
                             }
                         }
                         Err(e) => {
-                            if let Some(ref mut modal) = self.update_modal {
+                            if left && self.update_modal.is_none() {
+                                self.set_banner(format!("更新下载失败：{e}"), true);
+                            } else if let Some(ref mut modal) = self.update_modal {
                                 if modal.info.tag == tag {
                                     modal.downloading = false;
                                     modal.status_text = None;
-                                    if auto_launch {
-                                        modal.error_msg = Some(e);
+                                    if auto_launch || left {
+                                        modal.error_msg = Some(readable_error(&e).unwrap_or(e));
                                     }
                                 }
                             }
@@ -599,6 +651,7 @@ impl AppUi {
                         }
                     }
                 }
+                AsyncMsg::SearchSuggestions { key, terms } => self.on_search_suggestions(key, terms),
                 AsyncMsg::SearchCompleted {
                     seq,
                     backend,
@@ -621,7 +674,7 @@ impl AppUi {
                             self.search_num_pages = payload.num_pages.max(self.search_page);
                             self.search_total_results = payload.total_results;
                             self.search_has_more = payload.has_more;
-                            self.search_results_rev = self.search_results_rev.wrapping_add(1);
+                            self.search_results_changed();
                         }
                     }
                     Err(e) => {
@@ -1098,6 +1151,8 @@ impl AppUi {
                 } => match outcome {
                     Ok(out) => {
                         if let Some(badge) = crate::audio_tags::format_tag_outcome_badge(&out) {
+                            let lang = i18n::active_resolved_language();
+                            let badge = crate::audio_tags::tag_badge_text(&badge, lang);
                             self.set_banner(format!("已为《{title}》写入音频标签（{badge}）"), false);
                         } else {
                             self.set_banner(format!("《{title}》的标签已是最新，无需更新"), false);
@@ -1319,6 +1374,7 @@ impl AppUi {
                         self.lyrics_view.source_pref = lyrics::LyricsSourcePref::Auto;
                         self.attach_manual_lyrics(parsed);
                         self.show_lyrics_overlay = true;
+                        self.search_focused = false;
                         self.update_viz_subscription();
                         self.set_banner("已载入歌词".to_string(), false);
                     }
@@ -2887,16 +2943,7 @@ impl AppUi {
                     }
                     self.playlist_transfer_abort = None;
                     self.playlist_transfer_cancel = None;
-                    if self.transfer_modal.is_none() {
-                        if let Some(bg) = self.bg_playlist_transfer.take() {
-                            self.closing_transfer_modal = None;
-                            self.transfer_modal = Some(bg);
-                            Self::trigger_open_spring(
-                                &mut self.transfer_modal_open_spring,
-                                self.settings.reduce_motion,
-                            );
-                        }
-                    } else {
+                    if self.transfer_modal.is_some() {
                         self.bg_playlist_transfer = None;
                     }
                     let created = created_playlist_id.is_some();
@@ -2906,7 +2953,8 @@ impl AppUi {
                             self.forget_playlist_page(target_backend, id);
                         }
                     }
-                    if let Some(ref mut tm) = self.transfer_modal {
+                    let state = self.transfer_modal.as_mut().or(self.bg_playlist_transfer.as_mut());
+                    if let Some(tm) = state {
                         tm.running = false;
                         tm.done = true;
                         tm.completed = tm.total;
@@ -2928,6 +2976,7 @@ impl AppUi {
                             tm.error_msg = Some(message.clone());
                         }
                     }
+                    self.show_finished_transfer();
                     if ok || created {
                         if target_backend == self.settings.playback_backend {
                             self.fetch_sidebar_playlists();
@@ -4518,14 +4567,19 @@ impl AppUi {
     }
 
     pub fn set_banner(&mut self, msg: String, is_err: bool) {
-        self.set_banner_with_duration(msg, is_err, BANNER_DEFAULT_DURATION_MS);
+        // A long message stays longer, as long as it takes to read.
+        let long = msg.chars().count().saturating_sub(24) as u64 * 60;
+        self.set_banner_with_duration(msg, is_err, BANNER_DEFAULT_DURATION_MS + long.min(5_500));
     }
 
     pub(in crate::app_ui) fn set_banner_with_duration(&mut self, msg: String, is_err: bool, duration_ms: u64) {
         self.banner_duration_ms = duration_ms.max(1500);
         if is_err {
+            // The log keeps the words of the service, the toast says them plainly.
             crate::logger::warn("ui", &msg);
         }
+        let readable = if is_err { readable_error(&msg) } else { None };
+        let msg = readable.unwrap_or(msg);
         let replaces = self
             .banner_text
             .as_ref()
@@ -5924,8 +5978,9 @@ impl AppUi {
                 crate::plugins::bridge::emit_queue_changed_if_enabled(q.len(), cur_idx);
             }
         }
-        if self.smtc.title != self.last_tray_tooltip_title {
+        if self.smtc.title != self.last_tray_tooltip_title || self.smtc.artist != self.last_tray_tooltip_artist {
             self.last_tray_tooltip_title = self.smtc.title.clone();
+            self.last_tray_tooltip_artist = self.smtc.artist.clone();
             Self::post_win_msg(self.wake_hwnd, WM_APP_TRAY_UPDATE_TOOLTIP);
         }
         self.update_viz_subscription();

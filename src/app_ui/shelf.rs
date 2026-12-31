@@ -141,6 +141,7 @@ impl<'a> ShelfCard<'a> {
 pub(in crate::app_ui) enum ShelfItems<'a> {
     Cards(&'a [PlatformCard]),
     Editorial(&'a [am_api::EditorialItem]),
+    Media(&'a [MediaCardItem]),
     Tracks(&'a [AgentTrackInput]),
 }
 
@@ -149,6 +150,7 @@ impl<'a> ShelfItems<'a> {
         match self {
             Self::Cards(v) => v.len(),
             Self::Editorial(v) => v.len(),
+            Self::Media(v) => v.len(),
             Self::Tracks(v) => v.len(),
         }
     }
@@ -172,6 +174,7 @@ impl<'a> ShelfItems<'a> {
                     bare_song: false,
                 }
             }
+            Self::Media(v) => ShelfCard::from_media(&v[i]),
             Self::Editorial(v) => {
                 let it = &v[i];
                 ShelfCard {
@@ -360,6 +363,17 @@ struct ShelfView {
     max: f32,
 }
 
+/// How far a finger goes before it is clear whether it pans the page or a shelf.
+const PAN_DECIDES_DIP: f32 = 6.0;
+
+/// A finger that is panning.
+pub(in crate::app_ui) struct FingerPan {
+    start: (f32, f32),
+    last: (f32, f32),
+    /// `None` until it has moved far enough to tell.
+    sideways: Option<bool>,
+}
+
 struct ShelfMotion {
     page: u8,
     pitch: f32,
@@ -446,6 +460,7 @@ fn shelf_page(route: &PageRoute) -> u8 {
         PageRoute::Home => 1,
         PageRoute::Browse => 2,
         PageRoute::Radio => 3,
+        PageRoute::Search => 4,
         _ => 0,
     }
 }
@@ -550,7 +565,7 @@ impl Shelves {
 
     /// Positive `notches` move towards the end. `false` when there is no shelf at the point.
     pub fn wheel(&mut self, notches: f32, x: f32, y: f32) -> bool {
-        let Some(v) = self.views.iter().rev().copied().find(|v| v.band.contains(x, y)) else {
+        let Some(v) = self.view_at(x, y) else {
             return false;
         };
         if notches.abs() >= 0.99 {
@@ -562,6 +577,29 @@ impl Shelves {
             m.aim(to, true);
         }
         true
+    }
+
+    fn view_at(&self, x: f32, y: f32) -> Option<ShelfView> {
+        self.views.iter().rev().copied().find(|v| v.band.contains(x, y))
+    }
+
+    /// Moves the shelf at a point by `dx` along with a finger, which it does not leave until
+    /// `let_go`.
+    fn pan(&mut self, dx: f32, (x, y): (f32, f32)) {
+        let Some(v) = self.view_at(x, y) else {
+            return;
+        };
+        let page = self.page;
+        let m = self.moved.entry(v.key).or_insert_with(|| ShelfMotion::new(page, v.pitch));
+        m.spring.snap((m.spring.value - dx).clamp(0.0, v.max));
+        (m.free, m.snap_in) = (true, None);
+    }
+
+    /// The finger is gone: every shelf it moved comes to rest on a card.
+    fn let_go(&mut self) {
+        for m in self.moved.values_mut().filter(|m| m.free && m.snap_in.is_none()) {
+            m.aim((m.spring.value / m.pitch).round() * m.pitch, false);
+        }
     }
 
     pub fn step(&mut self, dt: f32, anim_dt: f32, reduce_motion: bool) {
@@ -650,18 +688,62 @@ impl AppUi {
     pub fn shelf_wheel(&mut self, delta_notches: f32, x: f32, y: f32) -> bool {
         if !delta_notches.is_finite()
             || delta_notches == 0.0
-            || y < TOP_BAR_GUARD_H
-            || self.show_lyrics_overlay
-            || self.minimal_mode
-            || self.last_win_w < Theme::COMPACT_WIDTH
-            || self.bili_video_stage.open
-            || self.has_blocking_secondary_overlay()
+            || !self.shelves_are_in_reach(y)
             || !self.shelves.wheel(delta_notches, x, y)
         {
             return false;
         }
         self.note_user_interaction();
         true
+    }
+
+    fn shelves_are_in_reach(&self, y: f32) -> bool {
+        y >= TOP_BAR_GUARD_H
+            && !self.show_lyrics_overlay
+            && !self.minimal_mode
+            && self.last_win_w >= Theme::COMPACT_WIDTH
+            && !self.bili_video_stage.open
+            && !self.has_blocking_secondary_overlay()
+    }
+
+    /// Whether a finger put down here may move something sideways.
+    pub fn pans_sideways_at(&self, x: f32, y: f32) -> bool {
+        self.shelves_are_in_reach(y)
+            && !self.has_blocking_modal()
+            && self.context_menu.is_none()
+            && !self.show_settings_overlay
+            && self.shelves.view_at(x, y).is_some()
+    }
+
+    /// One step of a panning finger, now at `x`, `y`. The way it first goes decides whether it
+    /// moves the page or the shelf it was put on.
+    pub fn on_pan(&mut self, x: f32, y: f32, begins: bool, ends: bool) {
+        self.note_user_interaction();
+        let mut pan = match self.pan.take().filter(|_| !begins) {
+            Some(pan) => pan,
+            None => FingerPan {
+                start: (x, y),
+                last: (x, y),
+                sideways: (!self.pans_sideways_at(x, y)).then_some(false),
+            },
+        };
+        let (dx, dy) = (x - pan.last.0, y - pan.last.1);
+        if pan.sideways.is_none() && dx.abs().max(dy.abs()) >= PAN_DECIDES_DIP {
+            pan.sideways = Some(dx.abs() > dy.abs());
+        }
+        match pan.sideways {
+            Some(true) => self.shelves.pan(dx, pan.start),
+            Some(false) if dy != 0.0 => self.pan_page(dy, x, y),
+            _ => {}
+        }
+        if pan.sideways.is_some() {
+            pan.last = (x, y);
+        }
+        if ends {
+            self.shelves.let_go();
+        } else {
+            self.pan = Some(pan);
+        }
     }
 }
 
@@ -829,6 +911,25 @@ mod tests {
             assert_eq!(s.place(key, band, 296.0, &grid), 0.0);
             assert!(s.moved.is_empty(), "a shelf at its start keeps no state");
         }
+    }
+
+    #[test]
+    fn a_finger_holds_the_shelf_and_lets_it_go_to_a_card() {
+        let (mut s, key, grid) = placed(12);
+        let band = RectF::new(264.0, 100.0, 1080.0, 230.0);
+        s.pan(-130.0, (400.0, 200.0));
+        for _ in 0..60 {
+            s.step(1.0 / 60.0, 1.0 / 60.0, false);
+        }
+        assert_eq!(s.place(key, band, 296.0, &grid), 130.0, "it waits under the finger");
+        assert!(!s.is_animating());
+        s.pan(500.0, (400.0, 200.0));
+        assert_eq!(s.place(key, band, 296.0, &grid), 0.0, "not beyond its start");
+        s.pan(-1.4 * grid.pitch(), (400.0, 200.0));
+        s.let_go();
+        assert!(s.is_animating());
+        settle(&mut s, 1.0 / 60.0);
+        assert!((s.place(key, band, 296.0, &grid) - grid.pitch()).abs() < 0.01);
     }
 
     #[test]

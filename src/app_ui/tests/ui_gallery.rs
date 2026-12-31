@@ -3,7 +3,8 @@
 //!
 //! `AM_LIGHT_GALLERY_DIR` output folder, `_SCENES` names separated by commas (`lyrics*` works, empty
 //! means all, `list` prints them), `_SIZE=1280x820`, `_DPI=1.0`, `_THEME=dark|light`,
-//! `_COVER=blue` (`lyrics_menu_bright`), `_LANG=zh|tw|en|ja|ko`, `_STYLE=liquid|frosted|solid`, `_PAUSED=1`, `_FRAMES=12` (motion strips).
+//! `_COVER=blue` (`lyrics_menu_bright`), `_LANG=zh|tw|en|ja|ko`, `_STYLE=liquid|frosted|solid`, `_PAUSED=1`, `_FRAMES=12` (motion strips),
+//! `_TREE=1` also writes what a screen reader gets to know as text.
 use super::*;
 use super::settings_nav::{SettingsDetailPage, SettingsSectionId};
 use crate::bili_sponsorblock::SponsorBlockCategory;
@@ -12,6 +13,9 @@ use crate::comments::{
     CommentPlatform, CommentSortTab, CommentsPageResult, SongCommentItem, COMMENTS_PAGE_SIZE,
 };
 use crate::lyrics::{LyricLine, LyricSyllable};
+use crate::perf_monitor::{PerfMonitorSnapshot, PerfSample};
+use crate::perf_window::HeaderButton;
+use crate::tray_menu::{self, TrayMenuItemId, TrayMenuState};
 
 mod frame_cost;
 
@@ -19,6 +23,7 @@ const COVERS: usize = 16;
 const DT: f32 = 1.0 / 60.0;
 
 type SceneFn = fn(&mut Stage);
+type PopupFn = fn(&mut Stage, f32, &std::path::Path);
 
 /// Name and setup. Every scene starts from a new `AppUi` that is playing a song.
 const SCENES: &[(&str, SceneFn)] = &[
@@ -65,6 +70,45 @@ const SCENES: &[(&str, SceneFn)] = &[
     ("search_songs", |s| {
         s.search("night");
         s.ui.search_filter = 1;
+    }),
+    ("search_scrolled", |s| {
+        s.search("night");
+        s.frames(2);
+        s.ui.scroll_y = 260.0;
+        s.ui.scroll_target_y = 260.0;
+    }),
+    ("search_albums", |s| {
+        s.search("night");
+        s.ui.search_filter = 3;
+    }),
+    ("search_library", |s| {
+        s.search("ni");
+        s.ui.search_local_songs = s.tracks(4..12);
+        s.ui.search_local_cards = cards("albums", 3, 5);
+        s.ui.search_filter = 5;
+    }),
+    ("search_typing", |s| {
+        s.search("night");
+        s.ui.search_local_songs = s.tracks(4..12);
+        s.ui.search_local_cards = cards("albums", 3, 5);
+        s.ui.search_recent_queries = strings(&["Nightcall", "lo-fi"]);
+        s.ui.search_focused = true;
+        let key = s.ui.search_cache_key_for_page("night", 1);
+        let terms = ["night drive", "midnight city", "good night 晚安", "Nightwish"];
+        s.ui.on_search_suggestions(key, strings(&terms));
+        s.ui.on_focus_key(0x28, false, false, false, false);
+        s.ui.on_focus_key(0x28, false, false, false, false);
+    }),
+    ("search_loading", |s| {
+        s.route(PageRoute::Search);
+        s.ui.search_query = "night".into();
+        s.ui.search_loading = true;
+        s.ui.local_anim.search_wait_sec = 1.0;
+    }),
+    ("search_error", |s| {
+        s.route(PageRoute::Search);
+        s.ui.search_query = "night".into();
+        s.ui.search_error = Some("error sending request for url".into());
     }),
     ("search_none", |s| {
         s.route(PageRoute::Search);
@@ -130,7 +174,47 @@ const SCENES: &[(&str, SceneFn)] = &[
         s.ui.detail_data = None;
         s.ui.detail_error = Some("request timed out".into());
     }),
+    ("album_long", |s| s.album_long()),
+    ("album_end", |s| {
+        s.album();
+        s.scroll(720.0);
+    }),
+    ("album_single", |s| {
+        let mut data = s.album_data();
+        data.title = "Low Tide – Single".into();
+        data.description = String::new();
+        data.tracks.truncate(1);
+        data.related_albums.clear();
+        s.open_detail(data);
+    }),
     ("playlist", |s| s.playlist()),
+    ("playlist_hover", |s| {
+        s.playlist();
+        s.frames(4);
+        s.hover(|a| matches!(a, UiAction::PlayTrackList { index: 2, .. }));
+    }),
+    ("playlist_filter", |s| {
+        s.playlist();
+        s.frames(2);
+        s.ui.execute_action(UiAction::FocusDetailFilter);
+        "lin".chars().for_each(|c| {
+            s.ui.on_char_input(c);
+        });
+    }),
+    ("playlist_filter_none", |s| {
+        s.playlist();
+        s.frames(2);
+        s.ui.execute_action(UiAction::FocusDetailFilter);
+        "lin zz".chars().for_each(|c| {
+            s.ui.on_char_input(c);
+        });
+    }),
+    ("playlist_empty", |s| {
+        s.playlist();
+        let data = s.ui.detail_data.as_mut().unwrap();
+        data.tracks.clear();
+        data.description = String::new();
+    }),
     ("playlist_scrolled", |s| {
         s.playlist();
         s.scroll(500.0);
@@ -226,25 +310,53 @@ const SCENES: &[(&str, SceneFn)] = &[
         s.frames(3);
         s.act(UiAction::ToggleQueuePopover);
     }),
+    ("queue_empty", |s| {
+        s.home();
+        s.frames(3);
+        s.act(UiAction::ToggleQueuePopover);
+    }),
     ("queue_menu", |s| {
         s.home();
         s.queue();
         s.frames(3);
         s.act(UiAction::ToggleQueuePopover);
-        s.settle();
-        let row = s.find(|a| matches!(a, UiAction::JumpQueueIndex(4)));
-        s.ui.on_right_click(row.x + 90.0, row.center_y());
+        s.frames(40);
+        let row = s.ui.cached_queue_upcoming_at + 1;
+        let (x, y) = (s.ui.queue_popover_rect.x + 90.0, s.ui.queue_row_y(row) + 20.0);
+        s.ui.on_right_click(x, y);
     }),
-    ("queue_empty", |s| {
+    ("queue_cleared", |s| {
         s.home();
+        s.ui.hybrid_queue = s.tracks(0..12);
+        s.ui.hybrid_queue_index = 4;
+        s.ui.hybrid_queue_active = true;
         s.frames(3);
         s.act(UiAction::ToggleQueuePopover);
+        s.frames(3);
+        s.act(UiAction::ClearUpcomingQueue);
+    }),
+    ("player_link", |s| {
+        s.home();
+        s.act(UiAction::SetSleepTimer(30));
+        s.act(UiAction::ToggleShuffleMode);
+        s.ui.settings.desktop_lyrics_enabled = true;
+        s.frames(6);
+        let album = |a: &UiAction| matches!(a, UiAction::GoToAlbumByName { .. });
+        let link = s.ui.hit_regions.iter().rev().find(|h| album(&h.action)).map(|h| h.rect);
+        let link = link.expect("the player bar links to the album");
+        s.at(link.center_x(), link.center_y());
     }),
     ("volume", |s| {
         s.home();
         s.frames(3);
         let icon = s.ui.volume_popover_anchor;
         s.at(icon.center_x(), icon.center_y());
+    }),
+    ("output_device_menu", |s| {
+        s.home();
+        s.ui.devices = devices();
+        s.frames(3);
+        s.act(UiAction::OpenOutputDeviceMenu);
     }),
     ("output_devices", |s| {
         s.settings(SettingsSectionId::Audio);
@@ -320,12 +432,27 @@ const SCENES: &[(&str, SceneFn)] = &[
     ("modal_confirm", |s| {
         s.home();
         s.frames(3);
-        s.act(UiAction::AskBefore(Box::new(UiAction::ClearLocalPlayHistory)));
+        s.act(UiAction::AskBefore(Box::new(UiAction::ClearPlatformCache("all"))));
     }),
     ("modal_playlist_name", |s| {
         s.local(LocalMusicSubTab::Playlists);
         s.frames(3);
         s.act(UiAction::LocalPlaylist(LocalPlaylistAction::New(Vec::new())));
+    }),
+    ("modal_playlist_delete", |s| {
+        s.local(LocalMusicSubTab::Playlists);
+        s.frames(3);
+        s.act(UiAction::LocalPlaylist(LocalPlaylistAction::New(Vec::new())));
+        for ch in "Late Night Study\r".chars() {
+            s.ui.on_char_input(ch);
+        }
+        let id = AppUi::local_playlist_names().remove(0).0;
+        s.act(UiAction::LocalPlaylist(LocalPlaylistAction::Delete(id)));
+    }),
+    ("modal_folders", |s| {
+        s.local(LocalMusicSubTab::Playlists);
+        s.frames(3);
+        s.act(UiAction::OpenLocalFolderPickerModal);
     }),
     ("modal_transfer", |s| {
         s.playlist();
@@ -336,6 +463,21 @@ const SCENES: &[(&str, SceneFn)] = &[
         s.playlist();
         s.frames(3);
         s.ui.transfer_modal = Some(transfer(s.tracks(0..14), true));
+    }),
+    ("modal_transfer_running", |s| {
+        s.playlist();
+        s.frames(3);
+        let mut tm = transfer(s.tracks(0..14), false);
+        (tm.running, tm.completed, tm.matched) = (true, 6, 5);
+        tm.current_track_name = "Glass Elevator — Echo Park".into();
+        s.ui.transfer_modal = Some(tm);
+    }),
+    ("modal_update_download", |s| {
+        s.home();
+        s.frames(3);
+        let mut m = update_modal();
+        (m.downloading, m.download_progress, m.downloaded_bytes) = (true, 0.4, 9_600_000);
+        s.ui.update_modal = Some(m);
     }),
     ("modal_update", |s| {
         s.home();
@@ -514,7 +656,10 @@ const SCENES: &[(&str, SceneFn)] = &[
         s.ui.playback_loading = true;
         s.ui.playback_loading_started = Some(Instant::now());
     }),
-    ("comments_empty", |s| s.comments_with(|p| p.items.clear())),
+    ("comments_empty", |s| s.comments_with(|p| {
+        p.items.clear();
+        (p.hot_total, p.latest_total, p.total_pages, p.has_more) = (Some(0), Some(0), 1, false);
+    })),
     ("comments_error", |s| s.comments_with(|p| {
         p.items.clear();
         p.error = Some("timeout".into());
@@ -860,6 +1005,21 @@ const SCENES: &[(&str, SceneFn)] = &[
     }),
 ];
 
+/// Windows of their own, drawn on a made-up desktop: name, and what saves the picture.
+const POPUPS: &[(&str, PopupFn)] = &[
+    ("tray_menu", |s, dpi, path| s.tray_menu(dpi, path, true, Some(TrayMenuItemId::PlayPause))),
+    ("tray_menu_acrylic", |s, dpi, path| {
+        s.ui.settings.desktop_lyrics_enabled = true;
+        s.tray_menu(dpi, path, false, Some(TrayMenuItemId::ToggleDesktopLyrics));
+    }),
+    ("tray_menu_idle", |s, dpi, path| {
+        s.ui.smtc = SmtcState::default();
+        s.tray_menu(dpi, path, true, Some(TrayMenuItemId::OpenApp));
+    }),
+    ("perf_window", |s, dpi, path| s.perf_window(dpi, path, None)),
+    ("perf_window_pin", |s, dpi, path| s.perf_window(dpi, path, Some(HeaderButton::Pin))),
+];
+
 /// Name, what is on screen before, and what starts the change.
 const STRIPS: &[(&str, SceneFn, SceneFn)] = &[
     ("move_route", |s| s.home(), |s| s.act(UiAction::Navigate(PageRoute::LibSongs))),
@@ -1015,6 +1175,64 @@ struct Stage {
 }
 
 impl Stage {
+    fn perf_window(&mut self, dpi: f32, path: &std::path::Path, hover: Option<HeaderButton>) {
+        let mut snap = PerfMonitorSnapshot { len: 100, ..Default::default() };
+        for i in 0..100 {
+            let wave = (i as f32 * 0.31).sin().abs();
+            let late = i % 37 == 30;
+            snap.samples[i] = PerfSample {
+                fps: 144.0,
+                frame_ms_peak: if late { 14.8 } else { 3.4 + wave * 1.2 },
+                frame_ms_avg: 3.4,
+                frame_budget_ms: 6.94,
+                cpu_pct: 6.0 + wave * 9.0,
+                gpu_pct: 14.0 + wave * 12.0,
+                gpu_from_pdh: hover.is_none(),
+                ram_mb: 1264.0,
+                ram_private_mb: 1198.0,
+                vram_mb: 320.0,
+                disk_read_bps: wave * 1.8e6,
+                disk_write_bps: 96.0e3,
+                net_rx_bps: (1.0 - wave) * 9.0e5,
+                net_tx_bps: 12.0e3,
+            };
+        }
+        snap.latest = snap.samples[99];
+        (snap.peak_frame_ms, snap.peak_cpu_gpu_pct, snap.peak_io_bps) = (14.8, 26.0, 1.9e6);
+        snap.vram_budget_mb = 7168.0;
+        let (w, h, px) =
+            crate::perf_window::render_perf_window_to_bgra(&snap, true, hover, dpi).expect("draw");
+        self.r.write_bgra_to_png(w, h, &px, path).expect("save png");
+    }
+
+    /// `solid`: a menu without acrylic on Windows 10. Otherwise a plain wallpaper shows through.
+    fn tray_menu(&mut self, dpi: f32, path: &std::path::Path, solid: bool, lit: Option<TrayMenuItemId>) {
+        let ui = &self.ui;
+        let state = TrayMenuState {
+            title: ui.smtc.title.clone(),
+            artist: ui.smtc.artist.clone(),
+            artwork_key: ui.smtc.artwork_url.clone(),
+            has_cover: true,
+            is_playing: ui.smtc.status == "Playing",
+            is_liked: !ui.smtc.title.is_empty(),
+            can_like: !ui.smtc.title.is_empty(),
+            desktop_lyrics_enabled: ui.settings.desktop_lyrics_enabled,
+            desktop_lyrics_locked: true,
+            minimal_mode: false,
+            is_light: Theme::is_light(),
+            solid,
+            accent: Theme::accent(),
+        };
+        let layout = tray_menu::compute_tray_menu_layout(&state);
+        let look = crate::win_compat::DwmPopupLook { rounded: !solid, acrylic: !solid };
+        let size = (layout.width, layout.height);
+        let draw = |r: &mut D2DRenderer| {
+            r.fill_rect(RectF::new(0.0, 0.0, size.0, size.1), Color::rgb(96, 132, 168));
+            tray_menu::render_tray_menu(r, &state, &layout, lit, false, look);
+        };
+        self.r.save_popup_to_png(size, dpi, path, draw).expect("save png");
+    }
+
     fn act(&mut self, a: UiAction) {
         self.ui.execute_action(a);
     }
@@ -1175,6 +1393,32 @@ impl Stage {
             related_albums: cards("albums", 3, 8),
             release_sections: Vec::new(),
         }
+    }
+
+    /// Two discs, guests, long names and a long text.
+    fn album_long(&mut self) {
+        let mut data = self.album_data();
+        data.title = "Paper Planes Over Taipei: The Complete Night Sessions (20th Anniversary Deluxe Edition)".into();
+        data.subtitle = "The International Philharmonic Lumen Orchestra & Mina Lin · 2026-03-14".into();
+        data.description = data.description.repeat(5);
+        for (i, t) in data.tracks.iter_mut().enumerate() {
+            t.artist_name = "The International Philharmonic Lumen Orchestra & Mina Lin".into();
+            if i % 5 == 3 {
+                t.artist_name += ", Sora Takahashi & Haru & The Keys featuring Kaito Ensemble";
+                t.name += " (Live at the Harbour Hall, Second Night, With an Introduction by the Conductor)";
+            }
+            if i % 3 == 0 {
+                t.audio_traits.push(TRAIT_EXPLICIT.into());
+            }
+            let (disc, number) = if i < 6 { (1, i + 1) } else { (2, i - 5) };
+            t.audio_traits.extend(album_position_traits(Some(disc), Some(number as u64)));
+        }
+        self.open_detail(data);
+        self.ui.detail_ui.about = DetailAbout {
+            genre: Some("独立流行".into()),
+            release_date: Some("2026-03-14".into()),
+            copyright: Some("℗ 2026 Lumen Records".into()),
+        };
     }
 
     fn album(&mut self) {
@@ -2169,7 +2413,7 @@ fn devices() -> Vec<AudioOutputDevice> {
         format_tag: "PCM".into(),
         spatial_audio_active: false,
     };
-    vec![dev(0, "扬声器 (Realtek(R) Audio)"), dev(1, "WH-1000XM5"), dev(2, "DELL U2723QE (NVIDIA High Definition Audio)")]
+    vec![dev(0, "扬声器 (Realtek(R) Audio)"), dev(1, "耳机 (WH-1000XM5)"), dev(2, "DELL U2723QE (NVIDIA High Definition Audio)")]
 }
 
 pub(super) fn transfer(tracks: Vec<AgentTrackInput>, done: bool) -> PlaylistTransferState {
@@ -2386,6 +2630,9 @@ fn ui_gallery() {
         for (n, _, _) in STRIPS {
             println!("{n}");
         }
+        for (n, _) in POPUPS {
+            println!("{n}");
+        }
         return;
     }
     let dir = env("DIR");
@@ -2410,6 +2657,7 @@ fn ui_gallery() {
     };
     let paused = env("PAUSED") == "1";
     let steps = num(&env("FRAMES"), 12.0) as usize;
+    let tree = env("TREE") == "1";
 
     let _data = crate::paths::ScopedTestDataDir::temp_unique("ui_gallery");
     let (prev_light, prev_lang) = (Theme::is_light(), i18n::active_language());
@@ -2448,6 +2696,12 @@ fn ui_gallery() {
             for line in s.ui.buttons_without_tip() {
                 println!("[tips] {name} {line}");
             }
+        }
+        if tree {
+            s.r.text_log.arm();
+            s.frames(1);
+            let text = s.ui.describe_for_test(&s.r).dump();
+            fs::write(path.with_extension("txt"), text).expect("save tree");
         }
         let moving = if paused {
             frame_cost::what_keeps_moving(&s.ui)
@@ -2489,7 +2743,18 @@ fn ui_gallery() {
         frame_cost::large_library(&mut s);
         slot = Some(s.r);
     }
-    drop(slot);
+    let mut r = slot.take().expect("renderer");
+    for (name, save) in POPUPS {
+        if wanted(&list, name) {
+            r.upload_decoded_artwork(art(0), cover(0), false);
+            let mut s = Stage { ui: new_ui(lang, light, style, paused), r, w, h };
+            Theme::set_light_mode(light);
+            save(&mut s, dpi, &dir.join(format!("{name}.png")));
+            println!("[gallery] {name}");
+            r = s.r;
+        }
+    }
+    drop(r);
     Theme::set_light_mode(prev_light);
     i18n::set_active_language(prev_lang);
     destroy_offscreen_test_window(hwnd, com_init);

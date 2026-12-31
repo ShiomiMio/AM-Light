@@ -220,8 +220,14 @@ impl AppUi {
             self.hybrid_queue.push(track);
             self.hybrid_queue_ver = self.hybrid_queue_ver.wrapping_add(1);
             true
+        } else if native_player::append_to_queue(track.clone()) {
+            true
         } else {
-            native_player::append_to_queue(track)
+            // Nothing is loaded any more: it is the only song, as for "play next".
+            if native_player::get_queue_progress().1 == 0 {
+                self.play_tracks_async(vec![track], 0);
+            }
+            false
         };
         if added {
             self.lyrics_queue_version = self.lyrics_queue_version.wrapping_add(1);
@@ -673,10 +679,100 @@ impl AppUi {
         if !self.base_queue_editable() {
             return;
         }
+        let (mut list, next, _) = self.active_queue_tracks_with_offset();
+        let upcoming = list.split_off(next.min(list.len()));
         self.play_next_queue.clear();
         self.play_next_changed();
         self.edit_base_queue(QueueEdit::ClearUpcoming, None);
         self.lyrics_queue_version = self.lyrics_queue_version.wrapping_add(1);
+        self.cleared_queue = list.pop().filter(|_| !upcoming.is_empty()).map(|cur| (upcoming, cur));
+    }
+
+    /// Whether "Undo" can bring back what "Clear" took out: only while the same song is current and
+    /// nothing else was queued.
+    pub(in crate::app_ui) fn can_restore_queue(&self, list: &[AgentTrackInput]) -> bool {
+        self.cleared_queue
+            .as_ref()
+            .is_some_and(|(_, cur)| list.last().is_some_and(|last| same_queue_song(last, cur)))
+            && self.cached_queue_upcoming_at == list.len()
+    }
+
+    /// The songs come back as "play next" songs, in the order they had.
+    pub(in crate::app_ui) fn restore_cleared_queue(&mut self) {
+        let list = self.active_queue_tracks_cached();
+        if !self.can_restore_queue(&list) {
+            return;
+        }
+        if let Some((upcoming, _)) = self.cleared_queue.take() {
+            self.play_next_queue = upcoming.into();
+            self.play_next_changed();
+            self.lyrics_queue_version = self.lyrics_queue_version.wrapping_add(1);
+        }
+    }
+
+    /// Esc while a song is dragged puts it back.
+    pub(in crate::app_ui) fn cancel_queue_row_drag(&mut self) -> bool {
+        if !matches!(self.active_drag, Some(ActiveDrag::QueueRow(_))) {
+            return false;
+        }
+        self.active_drag = None;
+        self.queue_drag_track = None;
+        // Letting go of the button afterwards is no click.
+        self.menu_press = true;
+        true
+    }
+
+    /// Delete removes the focused song, Alt+Up and Alt+Down move it, Ctrl+Z takes "Clear" back.
+    pub(in crate::app_ui) fn on_queue_key(
+        &mut self,
+        vk: u16,
+        ctrl: bool,
+        alt: bool,
+        shift: bool,
+    ) -> bool {
+        const BACK: u16 = 0x08;
+        const DELETE: u16 = 0x2E;
+        const UP: u16 = 0x26;
+        const DOWN: u16 = 0x28;
+        const Z: u16 = 0x5A;
+        if !self.show_queue_popover
+            || self.context_menu.is_some()
+            || self.active_drag.is_some()
+            || shift
+            || self.has_blocking_modal()
+        {
+            return false;
+        }
+        if vk == Z && ctrl && !alt {
+            self.restore_cleared_queue();
+            return true;
+        }
+        let Some(row) = self.focused_queue_row() else {
+            return false;
+        };
+        let next = self.cached_queue_upcoming_at;
+        if ctrl || !self.queue_row_editable(row, next) {
+            return false;
+        }
+        match vk {
+            DELETE | BACK if !alt => {
+                let last = self.cached_queue_tracks.len().saturating_sub(1);
+                self.remove_queue_row(row);
+                self.focus_queue_row(row.min(last.saturating_sub(1)));
+            }
+            UP | DOWN if alt => {
+                let to = if vk == UP { row.saturating_sub(1) } else { row + 1 };
+                if !self.queue_row_editable(to, next) || to >= self.cached_queue_tracks.len() {
+                    return true;
+                }
+                self.move_queue_row(row, to);
+                self.queue_fx.row_moved(row, to);
+                self.reveal_queue_row(to);
+                self.focus_queue_row(to);
+            }
+            _ => return false,
+        }
+        true
     }
 }
 

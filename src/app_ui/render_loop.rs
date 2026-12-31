@@ -19,6 +19,12 @@ impl AppUi {
         dt_sec: f32,
         live_resize_no_vsync: bool,
     ) {
+        self.begin_a11y(r);
+        self.draw_frame(r, dt_sec, live_resize_no_vsync);
+        self.end_a11y(r);
+    }
+
+    fn draw_frame(&mut self, r: &mut D2DRenderer, dt_sec: f32, live_resize_no_vsync: bool) {
         let perf_frame_start = Instant::now();
         let live_hint = self.live.hint.take();
         let frame_is_light = match self.settings.theme_mode {
@@ -763,6 +769,7 @@ impl AppUi {
             anim_dt,
             rm,
         );
+        self.show_finished_transfer();
         if self.transfer_modal.is_some() {
             self.closing_transfer_modal = None;
         }
@@ -871,7 +878,7 @@ impl AppUi {
                 self.banner_hover_last_at = None;
             }
             self.banner_hovered = now_hov;
-            let want_expand = self.banner_text.is_some() && now_hov && self.banner_can_expand;
+            let want_expand = self.banner_wants_expand();
             let _ = Self::step_overlay_spring(
                 &mut self.banner_expand_spring,
                 want_expand,
@@ -1229,6 +1236,7 @@ impl AppUi {
             );
         }
         self.shelves.step(dt, anim_dt, self.settings.reduce_motion);
+        self.tick_caret();
         self.step_popover_and_modal_scrolls(dt);
         self.detail_ui.step(anim_dt, self.settings.reduce_motion);
         self.step_local_ui_animations(anim_dt);
@@ -1247,9 +1255,6 @@ impl AppUi {
             } else {
                 0.0
             };
-            // Frames may pause while the thumb only waits to fade.
-            self.page_scrollbar.pass_time(raw_dt - dt);
-            self.sidebar_scrollbar.pass_time(raw_dt - dt);
             self.page_scrollbar.step(
                 dt,
                 self.scroll_y,
@@ -1875,6 +1880,7 @@ impl AppUi {
             }
             self.draw_minimal_mode_window(r, win_rect);
             (self.mouse_pos, self.mouse_down) = min_real_mouse;
+            self.next_a11y_layer(r);
             if self.context_menu.is_some()
                 || (self.closing_context_menu.is_some()
                     && (self.context_menu_open_spring.value > 0.012
@@ -1893,7 +1899,7 @@ impl AppUi {
                         .flatten()
                 })
             {
-                self.draw_banner_toast(r, win_rect, &msg, is_err);
+                self.draw_banner_toast(r, win_rect, None, &msg, is_err);
             }
             if self.artist_picker_modal.is_some()
                 || (self.closing_artist_picker_modal.is_some()
@@ -1901,6 +1907,7 @@ impl AppUi {
             {
                 self.draw_artist_picker_modal(r, win_rect);
             }
+            self.next_a11y_layer(r);
             self.draw_local_playlist_dialog(r, win_rect);
             if self.qr_zoom_open {
                 self.draw_qr_zoom_modal(r, win_rect);
@@ -1909,6 +1916,7 @@ impl AppUi {
                 self.draw_close_prompt_modal(r, win_rect);
             }
             self.draw_key_focus(r);
+            r.text_log.pause();
             self.decay_unvisited_hover_alphas(dt);
             self.draw_tooltip(r, win_rect);
             self.has_active_glass_motion = r.has_active_glass_motion();
@@ -1994,8 +2002,9 @@ impl AppUi {
                         .flatten()
                 })
             {
-                self.draw_banner_toast(r, win_rect, &msg, is_err);
+                self.draw_banner_toast(r, win_rect, None, &msg, is_err);
             }
+            self.next_a11y_layer(r);
             self.draw_local_playlist_dialog(r, win_rect);
             if self.qr_zoom_open {
                 self.draw_qr_zoom_modal(r, win_rect);
@@ -2004,6 +2013,7 @@ impl AppUi {
                 self.draw_close_prompt_modal(r, win_rect);
             }
             self.draw_key_focus(r);
+            r.text_log.pause();
             self.decay_unvisited_hover_alphas(dt);
             self.draw_tooltip(r, win_rect);
             self.has_active_glass_motion = r.has_active_glass_motion();
@@ -2079,6 +2089,7 @@ impl AppUi {
             );
             self.draw_bili_video_lyrics_pill(r, win_rect, 1.0, backdrop_off);
             (self.mouse_pos, self.mouse_down) = lyr_real_mouse;
+            self.next_a11y_layer(r);
             if self.context_menu.is_some()
                 || (self.closing_context_menu.is_some()
                     && (self.context_menu_open_spring.value > 0.012
@@ -2093,6 +2104,7 @@ impl AppUi {
                     r.end_glass_backdrop_snapshot();
                 }
             }
+            self.next_a11y_layer(r);
             if self.listen_together.modal_open || self.lt_modal_open_spring.value > 0.012 {
                 self.draw_listen_together_modal(r, win_rect);
             }
@@ -2110,7 +2122,7 @@ impl AppUi {
                         .flatten()
                 })
             {
-                self.draw_banner_toast(r, win_rect, &msg, is_err);
+                self.draw_banner_toast(r, win_rect, None, &msg, is_err);
             }
             if self.artist_picker_modal.is_some()
                 || (self.closing_artist_picker_modal.is_some()
@@ -2118,6 +2130,7 @@ impl AppUi {
             {
                 self.draw_artist_picker_modal(r, win_rect);
             }
+            self.next_a11y_layer(r);
             self.draw_local_playlist_dialog(r, win_rect);
             if self.qr_zoom_open {
                 self.draw_qr_zoom_modal(r, win_rect);
@@ -2127,6 +2140,7 @@ impl AppUi {
             }
             self.draw_key_focus(r);
             self.decay_unvisited_hover_alphas(dt);
+            r.text_log.pause();
             self.draw_tooltip(r, win_rect);
             self.has_active_glass_motion = r.has_active_glass_motion();
             self.draw_fading_frame(r, win_rect, None);
@@ -2202,7 +2216,7 @@ impl AppUi {
                 return;
             }
         }
-        let dirty_plan = if live_fit {
+        let dirty_plan = if live_fit || r.text_log.is_armed() {
             DirtyFramePlan::full()
         } else if was_settled_home_candidate
             && self.theme_crossfade_t <= 0.004
@@ -2261,7 +2275,9 @@ impl AppUi {
         let mask_player_bar_hover = !mask_bg_hover
             && !matches!(self.active_drag, Some(ActiveDrag::PageScrollbar { .. }))
             && bottom_chrome_hover_rect
-                .is_some_and(|rc| rc.contains(bg_real_mouse.0.0, bg_real_mouse.0.1));
+                .into_iter()
+                .chain(self.search_suggestions_open().then_some(self.search_suggest.rect))
+                .any(|rc| rc.contains(bg_real_mouse.0.0, bg_real_mouse.0.1));
         if mask_bg_hover {
             self.mouse_pos = (-9999.0, -9999.0);
             self.mouse_down = false;
@@ -2281,17 +2297,10 @@ impl AppUi {
             {
                 diff_finished = true;
             } else {
-                let sb_open_t = self.sidebar_open_spring.value.clamp(0.0, 1.0);
-                let sb_layout_w = if is_narrow {
-                    0.0
-                } else {
-                    self.sidebar_width() * sb_open_t
-                };
-                let area_w = (win_w - sb_layout_w).max(200.0);
-                let inner_w = (area_w - 64.0).max(200.0).min(1440.0);
-                let trans_dy = self.page_shift_y();
-                let art_sz = 228.0f32.min(inner_w * 0.34).max(164.0);
-                let rows_y0 = (62.0 - self.scroll_y + trans_dy) + art_sz + 28.0 + SORT_HEADER_H;
+                // Where the last frame had the list.
+                let (rows_top, inner_w) = self.detail_ui.rows;
+                let inner_w = inner_w.max(200.0);
+                let rows_y0 = rows_top - self.scroll_y;
                 let row_h = Theme::TRACK_ROW_HEIGHT;
                 let row_w = inner_w + 16.0;
                 let row_paint = TrackRowPaint {
@@ -2684,7 +2693,7 @@ impl AppUi {
                         let pill_w =
                             (content_area.w - 48.0).clamp(380.0, Theme::MINI_PLAYER_MAX_WIDTH);
                         let pill_x = content_area.center_x() - pill_w * 0.5;
-                        let spans = [
+                        let mut spans = [
                             (
                                 content_area.x + (tb_inset - 4.0).max(0.0),
                                 content_area.x + tb_inset + tb_btn_h * 2.0 + 18.0,
@@ -2694,12 +2703,16 @@ impl AppUi {
                                 content_area.right() - (tb_inset - 4.0).max(0.0),
                             ),
                         ];
+                        if self.route == PageRoute::Search {
+                            // The field may lie anywhere between the buttons.
+                            spans[0].1 = spans[1].0.max(spans[0].1);
+                        }
                         (spans, 2u8, Some((pill_x - 4.0, pill_x + pill_w + 4.0)))
                     };
                     r.set_glass_snapshot_x_rois(top_spans, top_span_count, bottom_roi);
                 }
-                let top_strip_dip = if compact && self.route == PageRoute::Search {
-                    104.0
+                let top_strip_dip = if self.route == PageRoute::Search {
+                    if compact { 104.0 } else { MAIN_CONTENT_TOP_Y + search_field::FIELD_SPACE }
                 } else {
                     (tb_top_y + tb_btn_h + 10.0).max(54.0)
                 };
@@ -2720,8 +2733,12 @@ impl AppUi {
             };
             let hit_len_before_chrome = self.hit_regions.len();
             self.key_focus.chrome_start = hit_len_before_chrome;
+            self.next_a11y_layer(r);
             self.draw_top_floating_nav(r, content_area, nav_sb_t);
             self.draw_collapsed_detail_title(r, content_area, hit_len_before_chrome);
+            if !compact {
+                self.draw_page_search_field(r, content_area, hit_len_before_chrome);
+            }
             if compact && !viz_fullscreen {
                 self.draw_compact_dock(r, win_rect);
             } else {
@@ -2744,7 +2761,10 @@ impl AppUi {
         if mask_bg_hover {
             (self.mouse_pos, self.mouse_down) = bg_real_mouse;
         }
+        self.next_a11y_layer(r);
+        self.draw_search_suggestions(r, content_area);
         // Narrow-window floating sidebar drawer + click-to-dismiss scrim
+        self.next_a11y_layer(r);
         if is_narrow && !viz_fullscreen && sb_open_t > 0.003 {
             // Narrowing the window only slides the docked sidebar away; it never dims the page.
             if self.sidebar_drawer_used {
@@ -2775,14 +2795,12 @@ impl AppUi {
             || self.queue_popover_open_spring.value > 0.012
             || self.queue_popover_anim_t > 0.008
         {
-            let under_menu = self.context_menu.is_some();
-            if under_menu {
+            if self.context_menu.is_some() {
                 self.mouse_pos = (-9999.0, -9999.0);
+                self.mouse_down = false;
             }
             self.draw_queue_popover(r, content_area);
-            if under_menu {
-                self.mouse_pos = bg_real_mouse.0;
-            }
+            (self.mouse_pos, self.mouse_down) = bg_real_mouse;
         }
         if !self.bar_volume_visible {
             self.show_volume_popover = false;
@@ -2823,6 +2841,7 @@ impl AppUi {
         {
             self.draw_more_popover(r, content_area);
         }
+        self.next_a11y_layer(r);
         if self.show_settings_overlay || self.settings_overlay_open_t > 0.008 {
             let settings_blocked = self.settings_overlay_has_child_modal()
                 || self.transfer_modal.is_some()
@@ -2861,6 +2880,7 @@ impl AppUi {
         } else {
             self.local_batch.playlist_menu_rect = RectF::default();
         }
+        self.next_a11y_layer(r);
         if self.context_menu.is_some()
             || (self.closing_context_menu.is_some()
                 && (self.context_menu_open_spring.value > 0.012
@@ -2875,6 +2895,7 @@ impl AppUi {
         {
             self.draw_playlist_transfer_modal(r, win_rect);
         }
+        self.next_a11y_layer(r);
         if self.listen_together.modal_open || self.lt_modal_open_spring.value > 0.012 {
             self.draw_listen_together_modal(r, win_rect);
         }
@@ -2891,7 +2912,15 @@ impl AppUi {
                     .flatten()
             })
         {
-            self.draw_banner_toast(r, content_area, &msg, is_err);
+            let above_player = if compact {
+                win_rect.bottom() - compact::DOCK_HEIGHT - 6.0
+            } else {
+                content_area.bottom()
+                    - Theme::MINI_PLAYER_HEIGHT
+                    - Theme::MINI_PLAYER_BOTTOM_MARGIN
+                    - 12.0
+            };
+            self.draw_banner_toast(r, content_area, Some(above_player), &msg, is_err);
         }
 
         // Decay any hover entries whose items scrolled offscreen so `hover_alphas` reaches empty!
@@ -3000,6 +3029,7 @@ impl AppUi {
             }
         }
 
+        self.next_a11y_layer(r);
         if self.artist_picker_modal.is_some()
             || (self.closing_artist_picker_modal.is_some()
                 && self.artist_picker_modal_open_spring.value > 0.012)
@@ -3007,6 +3037,7 @@ impl AppUi {
             self.draw_artist_picker_modal(r, win_rect);
         }
         self.draw_comments_modal(r, win_rect);
+        self.next_a11y_layer(r);
         self.draw_local_playlist_dialog(r, win_rect);
         if self.qr_zoom_open {
             self.draw_qr_zoom_modal(r, win_rect);
@@ -3024,6 +3055,7 @@ impl AppUi {
             r.set_light_mode(prev_light);
         }
         self.draw_key_focus(r);
+        r.text_log.pause();
         self.draw_tooltip(r, win_rect);
         self.maybe_dispatch_hover_detail_prefetch();
 

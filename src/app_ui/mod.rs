@@ -88,7 +88,7 @@ pub const WM_APP_TRAY_POPUP_CLOSED: u32 = 0x8039;
 /// Notify main window of commands from the standalone performance monitor window (e.g. Close).
 pub const WM_APP_PERF_MONITOR_CMD: u32 = 0x803A;
 /// Open the files that a second start of the program has handed over.
-pub const WM_APP_OPEN_FILES: u32 = 0x803B;
+pub const WM_APP_OPEN_FILES: u32 = 0x803C;
 
 static SMTC_POLL_RESET_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static PENDING_SYNC_SAVE_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -254,6 +254,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::Instant;
 
+mod a11y_tree;
 mod actions;
 mod alpha_index;
 mod comments_modal;
@@ -262,12 +263,16 @@ mod context_menu;
 mod detail_parts;
 use detail_parts::*;
 mod dialog_buttons;
-use dialog_buttons::{dialog_button_width, dialog_buttons_height, layout_dialog_buttons};
+use dialog_buttons::{
+    alert_glass, button_widths, dialog_buttons_height, layout_dialog_buttons, DialogButton,
+    DIALOG_BUTTON_H, SIGN_IN,
+};
 mod empty_state;
 mod fetch;
 mod helpers;
 mod input;
 mod key_focus;
+mod key_route;
 mod library_view;
 use library_view::*;
 mod lifecycle;
@@ -307,6 +312,7 @@ mod queue_session;
 mod render_loop;
 mod runtime_ctx;
 mod scrollbar;
+mod search_field;
 mod settings_home;
 mod settings_model;
 pub mod settings_nav;
@@ -328,6 +334,8 @@ mod types;
 
 pub use alpha_index::*;
 pub use comments_modal::{CommentsModalAction, CommentsModalState};
+pub use key_route::KeyPress;
+pub use text_edit::{is_composing, set_composing};
 pub use local_playlists::{LocalPlaylistAction, LocalPlaylistDialog};
 use local_playlists::NEW_LOCAL_PLAYLIST_ID;
 pub use helpers::*;
@@ -446,7 +454,8 @@ pub struct AppUi {
     pub search_char_xs: Vec<(usize, f32)>,
     pub search_char_xs_query: String,
     pub search_caret_screen_x: f32,
-    pub search_last_click_at: Option<Instant>,
+    pub(in crate::app_ui) search_pointer: text_edit::PointerSelect,
+    pub(in crate::app_ui) search_history: text_edit::History,
     pub(in crate::app_ui) field_edit: text_edit::FieldEdit,
     pub search_filter: u8, // 0=All, 1=Songs, 2=Artists, 3=Albums, 4=Playlists
     pub last_search_typed: Option<Instant>,
@@ -458,6 +467,7 @@ pub struct AppUi {
     pub search_req_seq: u64,
     pub search_completed_query: String,
     pub search_recent_queries: Vec<String>,
+    search_suggest: search_field::Suggestions,
     pub search_cache: HashMap<String, CachedSearchEntry>,
     search_debounce_gen: u64,
     search_debounce_abort: Option<tokio::task::AbortHandle>,
@@ -569,6 +579,7 @@ pub struct AppUi {
     pub hybrid_queue_active: bool,
     hybrid_queue_ver: u64,
     pub smtc: SmtcState,
+    pub(in crate::app_ui) a11y: a11y_tree::A11y,
     pub agent_status: AgentStatus,
     pub audio_prefs: AudioPrefs,
     pub devices: Vec<AudioOutputDevice>,
@@ -742,6 +753,8 @@ pub struct AppUi {
     paused_by_user: bool,
     /// Queue row picked up in the queue popover.
     queue_drag_track: Option<AgentTrackInput>,
+    /// What "Clear" took out of the queue, and the song that was playing.
+    cleared_queue: Option<(Vec<AgentTrackInput>, AgentTrackInput)>,
     queue_saver: queue_session::QueueSaver,
     /// First upcoming row of `cached_queue_tracks`.
     cached_queue_upcoming_at: usize,
@@ -799,6 +812,8 @@ pub struct AppUi {
     menu_press: bool,
     /// Rest of a horizontal wheel movement too small to turn a cover.
     wheel_h_left: f32,
+    pan: Option<shelf::FingerPan>,
+    caret_blink: text_edit::CaretBlink,
     pub(in crate::app_ui) key_focus: key_focus::KeyFocus,
     pub active_drag: Option<ActiveDrag>,
     last_drag_ipc: Instant,
@@ -899,6 +914,8 @@ pub struct AppUi {
     update_download_auto_launch: std::sync::Arc<std::sync::atomic::AtomicBool>,
     update_download_cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     update_download_abort: Option<tokio::task::AbortHandle>,
+    /// The user left the dialog while the update was downloading, so a toast tells how it ended.
+    update_in_background: bool,
     startup_tasks_started: bool,
     art_fading_until: Option<Instant>,
     frame_dt: f32,
@@ -1085,8 +1102,11 @@ pub struct AppUi {
     local_playlist_dialog_spring: lyrics::Spring1D,
     /// When set, the open prompt asks this question instead of how to close the window.
     pub confirm_prompt: Option<ConfirmPrompt>,
+    /// When a dialog came up that nobody asked for, see `popup_swallows_enter`.
+    dialog_popped_up_at: Option<Instant>,
     pub close_prompt_remember: bool,
     last_tray_tooltip_title: String,
+    last_tray_tooltip_artist: String,
     // Floating Audio Output Device Popover (`跟随系统默认` + WASAPI render endpoints)
     pub show_output_device_popover: bool,
     pub output_device_popover_anchor: RectF,

@@ -44,7 +44,7 @@ use windows::Win32::Graphics::Direct2D::{
     D2D1_2DAFFINETRANSFORM_PROP_INTERPOLATION_MODE, D2D1_2DAFFINETRANSFORM_PROP_TRANSFORM_MATRIX,
     D2D1_ANTIALIAS_MODE_ALIASED, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
     D2D1_ARITHMETICCOMPOSITE_PROP_CLAMP_OUTPUT, D2D1_ARITHMETICCOMPOSITE_PROP_COEFFICIENTS,
-    D2D1_BITMAP_BRUSH_PROPERTIES1, D2D1_BITMAP_OPTIONS_CANNOT_DRAW, D2D1_BITMAP_OPTIONS_NONE,
+    D2D1_BITMAP_BRUSH_PROPERTIES1, D2D1_BITMAP_OPTIONS, D2D1_BITMAP_OPTIONS_CANNOT_DRAW, D2D1_BITMAP_OPTIONS_NONE,
     D2D1_BITMAP_OPTIONS_TARGET, D2D1_BITMAP_PROPERTIES1, D2D1_BORDER_EDGE_MODE_CLAMP,
     D2D1_BORDER_EDGE_MODE_WRAP, D2D1_BORDER_PROP_EDGE_MODE_X, D2D1_BORDER_PROP_EDGE_MODE_Y,
     D2D1_BUFFER_PRECISION_16BPC_FLOAT, D2D1_BUFFER_PRECISION_8BPC_UNORM, D2D1_CAP_STYLE_ROUND,
@@ -374,6 +374,10 @@ mod language_fonts;
 mod live_parts;
 mod player_glyphs;
 use aurora_and_media::{trim_artwork_cache, MAX_HERO_CACHE_BYTES};
+mod popup;
+#[cfg(feature = "full-app")]
+pub(crate) use icon_art::IconOutline;
+mod text_log;
 pub(crate) use language_fonts::LanguageFontSet;
 use language_fonts::{apply_ui_text_locale, ui_text_key_seed, UI_BASELINE_EM, UI_LINE_HEIGHT_EM};
 
@@ -392,6 +396,7 @@ pub use squircle::{
     is_exact_circle_rect, quantize_squircle_key, ContinuousRectPath, CubicSeg2D, PathCmd2D,
     APPLE_CONTINUOUS_ARC_FULLNESS, APPLE_CONTINUOUS_SHOULDER_MULT, APPLE_CONTINUOUS_SMOOTHING,
 };
+pub use text_log::{DrawnText, FrameTexts, TextLog};
 pub use types::*;
 pub(crate) use types::{
     build_merged_custom_font_collection, probe_custom_font_file, register_gdi_private_font,
@@ -755,6 +760,7 @@ pub struct D2DRenderer {
     backbuffer_rotated_after_present: std::cell::Cell<bool>,
     dirty_state: std::cell::RefCell<DirtyPresentationState>,
     live: live_parts::LiveParts,
+    pub text_log: TextLog,
 }
 
 #[inline]

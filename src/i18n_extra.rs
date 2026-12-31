@@ -10,8 +10,8 @@
 
 use crate::i18n::ResolvedLang;
 use std::borrow::Cow;
-use std::collections::HashMap;
-use std::sync::LazyLock;
+use std::collections::{HashMap, HashSet};
+use std::sync::{LazyLock, Mutex};
 
 type Row = (&'static str, [&'static str; 4]);
 
@@ -22,6 +22,9 @@ static ROWS: &[Row] = &[
     ("在专辑中查找", ["在專輯中尋找", "Find in Albums", "アルバムを検索", "앨범 검색"]),
     ("在艺人中查找", ["在藝人中尋找", "Find in Artists", "アーティストを検索", "아티스트 검색"]),
     ("{n} 位艺人", ["{} 位藝人", "{} artists", "アーティスト {} 組", "아티스트 {}명"]),
+    // Album, playlist and artist pages, round 2.
+    ("在播放列表中查找", ["在播放列表中尋找", "Find in Playlist", "プレイリスト内を検索", "플레이리스트에서 찾기"]),
+    ("更多 {} 的作品", ["更多 {} 的作品", "More By {}", "{}のその他の作品", "{}의 다른 앨범"]),
     ("碟片 {n}", ["光碟 {}", "Disc {}", "ディスク{}", "디스크 {}"]),
     ("{n} 首歌曲 · {n} 分钟", ["{} 首歌曲 · {} 分鐘", "{} songs, {} min", "{}曲・{}分", "{}곡 · {}분"]),
     ("{n} 首歌曲 · {n} 小时", ["{} 首歌曲 · {} 小時", "{} songs, {} hr", "{}曲・{}時間", "{}곡 · {}시간"]),
@@ -46,6 +49,8 @@ static ROWS: &[Row] = &[
     ("播放的歌曲会显示在这里", ["播放的歌曲會顯示在這裡", "Songs you play will appear here", "再生した曲がここに表示されます", "재생한 노래가 여기에 표시됩니다"]),
     ("接下来 1 首", ["接下來 1 首", "Next: 1 song", "次の 1 曲", "다음 1곡"]),
     ("接下来 {n} 首", ["接下來 {} 首", "Next: {} songs", "次の {} 曲", "다음 {}곡"]),
+    // Player bar and queue
+    ("接下来 {n} 首 · {n} 小时 {n} 分钟", ["接下來 {} 首 · {} 小時 {} 分鐘", "Next: {} songs · {} hr {} min", "次の {} 曲 · {} 時間 {} 分", "다음 {}곡 · {}시간 {}분"]),
     ("接下来 {n} 首 · {n} 分钟", ["接下來 {} 首 · {} 分鐘", "Next: {} songs · {} min", "次の {} 曲 · {} 分", "다음 {}곡 · {}분"]),
     ("已切换至自定义音源，当前队列下一首起将由「{}」解析播放", ["已切換至自訂音源，目前佇列下一首起將由「{}」解析播放", "Switched to Custom Source; upcoming queue tracks will play via “{}”", "カスタム音源に切り替えました。キューの次の曲から「{}」で再生します", "사용자 지정 음원으로 전환했습니다. 다음 곡부터 ‘{}’에서 재생합니다"]),
     ("已切换至自定义音源，请先启用自定义音源脚本；当前队列仍由原音源播放", ["已切換至自訂音源，請先啟用自訂音源指令碼；目前佇列仍由原音源播放", "Switched to Custom Source. Enable a source script first; the current queue continues on the previous source", "カスタム音源に切り替えました。先に音源スクリプトを有効にしてください。現在のキューは元の音源で再生を続けます", "사용자 지정 음원으로 전환했습니다. 먼저 스크립트를 활성화하세요. 현재 대기열은 이전 음원으로 계속 재생됩니다"]),
@@ -60,10 +65,10 @@ static ROWS: &[Row] = &[
     ("{n} 项", ["{} 項", "{} items", "{} 件", "{}개"]),
     ("贡献者 · {}", ["貢獻者 · {}", "Contributor · {}", "貢献者 · {}", "기여자 · {}"]),
     ("选择目标平台", ["選擇目標平台", "Choose Target Platform", "コピー先を選択", "대상 플랫폼 선택"]),
-    ("未命中自动下载 · NCM解密 · FLAC转ALAC · 暂存待同步至 Apple Music", ["未命中自動下載 · NCM解密 · FLAC轉ALAC · 暫存待同步至 Apple Music", "Auto-download unmatched · Decrypt NCM · FLAC to ALAC · Stage for Apple Music sync", "未一致曲を自動ダウンロード · NCM復号 · FLAC→ALAC · Apple Music 同期用に一時保存", "미일치 곡 자동 다운로드 · NCM 복호화 · FLAC→ALAC · Apple Music 동기화 대기"]),
-    ("未命中歌曲上传至网易云云盘", ["未命中歌曲上傳至網易雲音樂雲端硬碟", "Upload Unmatched to NetEase Cloud Disk", "未一致曲を NetEase クラウドにアップロード", "미일치 곡 넷이즈 클라우드에 업로드"]),
-    ("未命中自动下载完整音频并上传至网易云音乐云盘，随后加入目标歌单", ["未命中自動下載完整音訊並上傳至網易雲音樂雲端硬碟，隨後加入目標歌單", "Auto-download full audio for unmatched tracks, upload to NetEase Cloud Disk, then add to playlist", "未一致曲のフル音源を自動ダウンロードし、NetEase クラウドに保存してプレイリストに追加", "미일치 곡의 전체 음원을 자동 다운로드해 넷이즈 클라우드에 업로드하고 플레이리스트에 추가"]),
-    ("已开启网易云云盘补录：未命中歌曲将自动下载并上传至网易云音乐云盘后加入歌单。", ["已開啟網易雲音樂雲端硬碟補錄：未命中歌曲將自動下載並上傳至網易雲音樂雲端硬碟後加入歌單。", "NetEase Cloud Disk fallback is on: unmatched tracks will be downloaded, uploaded to Cloud Disk, and added to the playlist.", "NetEase クラウド補完が有効です：未一致曲は自動ダウンロード後にクラウドへ保存され、プレイリストに追加されます。", "넷이즈 클라우드 보완이 켜져 있습니다: 미일치 곡을 자동 다운로드해 클라우드에 업로드한 뒤 플레이리스트에 추가합니다."]),
+    ("从其他平台下载找不到的歌曲，转换格式后加入 Apple Music 资料库。", ["從其他平台下載找不到的歌曲，轉換格式後加入 Apple Music 資料庫。", "Downloads songs Apple Music doesn't have from other services, converts them, and adds them to your library.", "見つからない曲をほかのサービスからダウンロードし、変換して Apple Music ライブラリに追加します。", "찾지 못한 곡을 다른 서비스에서 다운로드하고 변환해 Apple Music 보관함에 추가합니다."]),
+    ("补齐找不到的歌曲", ["補齊找不到的歌曲", "Fill In Missing Songs", "見つからない曲を補う", "찾지 못한 곡 채우기"]),
+    ("下载找不到的歌曲，上传到你的网易云云盘，再加入歌单。", ["下載找不到的歌曲，上傳到你的網易雲音樂雲端硬碟，再加入歌單。", "Downloads songs NetEase doesn't have, uploads them to your Cloud Disk, and adds them to the playlist.", "見つからない曲をダウンロードして NetEase クラウドに保存し、プレイリストに追加します。", "찾지 못한 곡을 다운로드해 내 넷이즈 클라우드에 올리고 플레이리스트에 추가합니다."]),
+    ("将在网易云音乐新建一个歌单，并补齐找不到的歌曲。", ["將在網易雲音樂新增一個歌單，並補齊找不到的歌曲。", "Creates a new playlist in NetEase Cloud Music and fills in the missing songs.", "NetEase Music に新しいプレイリストを作り、見つからない曲を補います。", "넷이즈 클라우드에 새 플레이리스트를 만들고 찾지 못한 곡을 채웁니다."]),
     ("正在匹配歌曲", ["正在配對歌曲", "Matching Tracks", "曲を照合中", "곡 일치 확인 중"]),
     ("正在下载并导入资料库", ["正在下載並匯入資料庫", "Downloading and Importing to Library", "ダウンロードしてライブラリに追加中", "다운로드 및 보관함 추가 중"]),
     ("正在上传至网易云云盘", ["正在上傳至網易雲音樂雲端硬碟", "Uploading to NetEase Cloud Disk", "NetEase クラウドへアップロード中", "넷이즈 클라우드 업로드 중"]),
@@ -74,28 +79,35 @@ static ROWS: &[Row] = &[
     ("上传失败，已跳过", ["上傳失敗，已跳過", "Upload failed, skipped", "アップロード失敗・スキップ", "업로드 실패, 건너뜀"]),
     ("已上传至云盘，但未能加入歌单：{t}", ["已上傳至雲端硬碟，但未能加入歌單：{}", "Uploaded to Cloud Disk, but couldn't add to playlist: {}", "クラウドに保存しましたがプレイリストに追加できませんでした：{}", "클라우드에 업로드했지만 플레이리스트에 추가하지 못했습니다: {}"]),
     ("已复制到“{}”：{n}/{n} 首，另上传 {n} 首至网易云云盘", ["已複製到「{}」：{}/{} 首，另上傳 {} 首至網易雲音樂雲端硬碟", "Copied to “{}”: {}/{}, plus {} uploaded to NetEase Cloud Disk", "「{}」にコピー完了：{}/{} 曲、さらに {} 曲をクラウドにアップロード", "‘{}’에 복사 완료: {}/{}곡, 클라우드 업로드 {}곡 추가"]),
-    ("已下载并暂存 {n} 首未命中歌曲，请打开 Apple Music 官方客户端完成同步", ["已下載並暫存 {} 首未命中歌曲，請開啟 Apple Music 官方用戶端完成同步", "Downloaded and staged {} unmatched tracks. Open the official Apple Music app to finish syncing.", "未一致曲 {} 曲をダウンロードして一時保存しました。公式 Apple Music アプリを開いて同期してください。", "미일치 곡 {}곡을 다운로드해 임시 저장했습니다. 공식 Apple Music 앱을 열어 동기화하세요."]),
-    ("未能下载任何未命中歌曲（失败 {n} 首）", ["未能下載任何未命中歌曲（失敗 {} 首）", "Couldn't download any unmatched tracks ({} failed)", "未一致曲をダウンロードできませんでした（{} 曲失敗）", "미일치 곡을 다운로드하지 못했습니다 ({}곡 실패)"]),
-    ("已将 {n} 首未命中歌曲上传至网易云云盘并加入歌单", ["已將 {} 首未命中歌曲上傳至網易雲音樂雲端硬碟並加入歌單", "Uploaded {} unmatched tracks to NetEase Cloud Disk and added them to the playlist", "未一致曲 {} 曲を NetEase クラウドにアップロードし、プレイリストに追加しました", "미일치 곡 {}곡을 넷이즈 클라우드에 업로드하고 플레이리스트에 추가했습니다"]),
-    ("未能上传任何未命中歌曲（失败 {n} 首）", ["未能上傳任何未命中歌曲（失敗 {} 首）", "Couldn't upload any unmatched tracks ({} failed)", "未一致曲をアップロードできませんでした（{} 曲失敗）", "미일치 곡을 업로드하지 못했습니다 ({}곡 실패)"]),
-    ("已命中 {n} 首 · 云盘上传 {n} 首 · 进度 {n}/{n}", ["已命中 {} 首 · 雲端硬碟上傳 {} 首 · 進度 {}/{}", "{} matched · {} uploaded to cloud · {}/{}", "一致 {} 曲 · クラウド {} 曲 · 進捗 {}/{}", "일치 {}곡 · 클라우드 {}곡 · 진행 {}/{}"]),
-    ("已命中 {n} 首 · 暂存导入 {n} 首 · 进度 {n}/{n}", ["已命中 {} 首 · 暫存匯入 {} 首 · 進度 {}/{}", "{} matched · {} staged · {}/{}", "一致 {} 曲 · 一時保存 {} 曲 · 進捗 {}/{}", "일치 {}곡 · 임시 추가 {}곡 · 진행 {}/{}"]),
-    ("已命中 {n} 首 · 进度 {n}/{n}", ["已命中 {} 首 · 進度 {}/{}", "{} matched · {}/{}", "一致 {} 曲 · 進捗 {}/{}", "일치 {}곡 · 진행 {}/{}"]),
-    ("可点击「后台运行」或空白处收起窗口，复制将在左下角进度环中继续进行。", ["可點擊「背景執行」或空白處收起視窗，複製將在左下角進度環中繼續進行。", "Click “Run in Background” or outside this window to collapse it. Copying continues in the bottom-left progress ring.", "「バックグラウンドで実行」または外側をクリックすると閉じ、左下の進捗リングでコピーを続けます。", "‘백그라운드 실행’ 또는 바깥쪽을 클릭해 창을 닫으면 왼쪽 하단 진행 링에서 복사가 계속됩니다."]),
+    ("已下载 {n} 首未找到的歌曲，打开 Apple Music 即可完成同步", ["已下載 {} 首未找到的歌曲，開啟 Apple Music 即可完成同步", "Downloaded {} missing songs. Open Apple Music to finish syncing.", "見つからなかった {} 曲をダウンロードしました。Apple Music を開くと同期が完了します。", "찾지 못한 {}곡을 다운로드했습니다. Apple Music을 열면 동기화가 완료됩니다."]),
+    ("未找到的歌曲都没能下载（{n} 首）", ["未找到的歌曲都沒能下載（{} 首）", "Couldn't download any of the {} missing songs", "見つからなかった {} 曲をダウンロードできませんでした", "찾지 못한 {}곡을 다운로드하지 못했습니다"]),
+    ("已将 {n} 首未找到的歌曲上传到网易云云盘并加入歌单", ["已將 {} 首未找到的歌曲上傳到網易雲音樂雲端硬碟並加入歌單", "Uploaded {} missing songs to your NetEase Cloud Disk and added them to the playlist", "見つからなかった {} 曲を NetEase クラウドに保存し、プレイリストに追加しました", "찾지 못한 {}곡을 넷이즈 클라우드에 올리고 플레이리스트에 추가했습니다"]),
+    ("未找到的歌曲都没能上传（{n} 首）", ["未找到的歌曲都沒能上傳（{} 首）", "Couldn't upload any of the {} missing songs", "見つからなかった {} 曲をアップロードできませんでした", "찾지 못한 {}곡을 업로드하지 못했습니다"]),
+    ("已找到 {n} 首 · 云盘上传 {n} 首 · {n}/{n}", ["已找到 {} 首 · 雲端硬碟上傳 {} 首 · {}/{}", "{} found · {} uploaded · {}/{}", "検出 {} 曲 · クラウド {} 曲 · {}/{}", "찾음 {}곡 · 업로드 {}곡 · {}/{}"]),
+    ("已找到 {n} 首 · 已下载 {n} 首 · {n}/{n}", ["已找到 {} 首 · 已下載 {} 首 · {}/{}", "{} found · {} downloaded · {}/{}", "検出 {} 曲 · ダウンロード {} 曲 · {}/{}", "찾음 {}곡 · 다운로드 {}곡 · {}/{}"]),
+    ("已找到 {n} 首 · {n}/{n}", ["已找到 {} 首 · {}/{}", "{} found · {}/{}", "検出 {} 曲 · {}/{}", "찾음 {}곡 · {}/{}"]),
+    ("可以关闭此窗口，复制会在后台继续，进度显示在左下角。", ["可以關閉此視窗，複製會在背景繼續，進度顯示在左下角。", "You can close this window. Copying continues in the background, with progress at the bottom left.", "このウィンドウは閉じてもかまいません。コピーは続き、進み具合は左下に表示されます。", "이 창을 닫아도 됩니다. 복사는 백그라운드에서 계속되고 진행률은 왼쪽 아래에 표시됩니다."]),
     ("停止复制", ["停止複製", "Stop Copying", "コピーを停止", "복사 중지"]),
     ("后台运行", ["背景執行", "Run in Background", "バックグラウンドで実行", "백그라운드 실행"]),
-    ("命中 {n} 首", ["命中 {} 首", "{} Matched", "一致 {} 曲", "일치 {}곡"]),
-    ("未命中 {n} 首", ["未命中 {} 首", "{} Unmatched", "未一致 {} 曲", "미일치 {}곡"]),
+    ("找到 {n} 首", ["找到 {} 首", "{} Found", "{} 曲を検出", "찾음 {}곡"]),
+    ("未找到 {n} 首", ["未找到 {} 首", "{} Not Found", "{} 曲なし", "못 찾음 {}곡"]),
     ("已导入 {n} 首", ["已匯入 {} 首", "{} Imported", "追加 {} 曲", "추가 {}곡"]),
     ("云盘上传 {n} 首", ["雲端硬碟上傳 {} 首", "{} Cloud Uploaded", "クラウド {} 曲", "클라우드 {}곡"]),
-    ("未命中歌曲已转为本地音频并暂存，请打开 Apple Music 官方客户端完成资料库同步。", ["未命中歌曲已轉為本機音訊並暫存，請開啟 Apple Music 官方用戶端完成資料庫同步。", "Unmatched tracks have been converted and staged locally. Open the official Apple Music app to sync your library.", "未一致曲はローカル音声として一時保存されました。公式 Apple Music アプリを開いてライブラリを同期してください。", "미일치 곡이 로컬 음원으로 변환되어 임시 저장되었습니다. 공식 Apple Music 앱을 열어 보관함을 동기화하세요."]),
-    ("有 {n} 首歌曲未命中。是否下载这些未命中歌曲，之后再上传同步到 Apple Music 资料库？", ["有 {} 首歌曲未命中。是否下載這些未命中歌曲，之後再上傳同步到 Apple Music 資料庫？", "{} tracks were unmatched. Download them now to upload and sync to your Apple Music library?", "{} 曲が見つかりませんでした。これらの曲をダウンロードして Apple Music ライブラリに同期しますか？", "{}곡이 일치하지 않았습니다. 이 곡들을 다운로드한 뒤 Apple Music 보관함에 동기화할까요?"]),
-    ("有 {n} 首歌曲未在网易云命中。是否下载这些歌曲并上传至网易云音乐云盘？", ["有 {} 首歌曲未在網易雲命中。是否下載這些歌曲並上傳至網易雲音樂雲端硬碟？", "{} tracks weren't matched on NetEase. Download them and upload to NetEase Cloud Disk?", "{} 曲が NetEase で見つかりませんでした。ダウンロードして NetEase クラウドにアップロードしますか？", "{}곡이 넷이즈에서 일치하지 않았습니다. 다운로드해 넷이즈 클라우드에 업로드할까요?"]),
-    ("已将 {n} 首未命中歌曲上传至网易云音乐云盘并加入歌单。", ["已將 {} 首未命中歌曲上傳至網易雲音樂雲端硬碟並加入歌單。", "Uploaded {} unmatched tracks to NetEase Cloud Disk and added them to the playlist.", "未一致曲 {} 曲を NetEase クラウドにアップロードし、プレイリストに追加しました。", "미일치 곡 {}곡을 넷이즈 클라우드에 업로드하고 플레이리스트에 추가했습니다."]),
+    ("歌曲已下载。打开 Apple Music，它们就会同步到资料库。", ["歌曲已下載。開啟 Apple Music，它們就會同步到資料庫。", "The songs are downloaded. Open Apple Music to sync them to your library.", "曲をダウンロードしました。Apple Music を開くとライブラリに同期されます。", "곡을 다운로드했습니다. Apple Music을 열면 보관함에 동기화됩니다."]),
+    ("有 {n} 首歌曲没有找到。可以从其他平台下载，再同步到 Apple Music 资料库。", ["有 {} 首歌曲沒有找到。可以從其他平台下載，再同步到 Apple Music 資料庫。", "{} songs couldn't be found. You can download them from other services, then sync them to your Apple Music library.", "{} 曲が見つかりませんでした。ほかのサービスからダウンロードして Apple Music ライブラリに同期できます。", "{}곡을 찾지 못했습니다. 다른 서비스에서 다운로드한 뒤 Apple Music 보관함에 동기화할 수 있습니다."]),
+    ("有 {n} 首歌曲在网易云没有找到。可以从其他平台下载，再上传到你的网易云云盘。", ["有 {} 首歌曲在網易雲沒有找到。可以從其他平台下載，再上傳到你的網易雲音樂雲端硬碟。", "{} songs couldn't be found on NetEase. You can download them from other services, then upload them to your Cloud Disk.", "{} 曲が NetEase で見つかりませんでした。ほかのサービスからダウンロードしてクラウドに保存できます。", "넷이즈에서 {}곡을 찾지 못했습니다. 다른 서비스에서 다운로드해 내 클라우드에 올릴 수 있습니다."]),
+    ("已将 {n} 首未找到的歌曲上传到网易云云盘并加入歌单。", ["已將 {} 首未找到的歌曲上傳到網易雲音樂雲端硬碟並加入歌單。", "Uploaded {} missing songs to your NetEase Cloud Disk and added them to the playlist.", "見つからなかった {} 曲を NetEase クラウドに保存し、プレイリストに追加しました。", "찾지 못한 {}곡을 넷이즈 클라우드에 올리고 플레이리스트에 추가했습니다."]),
     ("复制完成", ["複製完成", "Copy Complete", "コピー完了", "복사 완료"]),
-    ("未命中歌曲（{n} 首）", ["未命中歌曲（{} 首）", "Unmatched Tracks ({})", "未一致の曲（{} 曲）", "미일치 곡 ({}곡)"]),
+    ("未找到的歌曲（{n} 首）", ["未找到的歌曲（{} 首）", "Not Found ({})", "見つからない曲（{} 曲）", "찾지 못한 곡({}곡)"]),
     ("打开并同步 Apple Music", ["開啟並同步 Apple Music", "Open & Sync Apple Music", "Apple Music を開いて同期", "Apple Music 열고 동기화"]),
-    ("下载并同步未命中歌曲", ["下載並同步未命中歌曲", "Download & Sync Unmatched", "未一致曲をダウンロードして同期", "미일치 곡 다운로드 및 동기화"]),
+    ("下载未找到的歌曲", ["下載未找到的歌曲", "Download Missing Songs", "見つからない曲をダウンロード", "찾지 못한 곡 다운로드"]),
+    // dialogs: what a failed request means
+    ("连接超时，请稍后重试。", ["連線逾時，請稍後重試。", "The connection timed out. Try again later.", "接続がタイムアウトしました。しばらくしてからもう一度お試しください。", "연결 시간이 초과되었습니다. 나중에 다시 시도하세요."]),
+    ("无法连接，请检查网络后重试。", ["無法連線，請檢查網路後重試。", "Couldn't connect. Check your network and try again.", "接続できませんでした。ネットワークを確認して、もう一度お試しください。", "연결할 수 없습니다. 네트워크를 확인하고 다시 시도하세요."]),
+    ("服务暂时没有正确响应，请稍后重试。", ["服務暫時沒有正確回應，請稍後重試。", "The service isn't responding properly right now. Try again later.", "サービスが正しく応答していません。しばらくしてからもう一度お試しください。", "서비스가 제대로 응답하지 않습니다. 나중에 다시 시도하세요."]),
+    ("后台下载", ["背景下載", "Download in Background", "バックグラウンドでダウンロード", "백그라운드에서 다운로드"]),
+    ("更新已下载好，可在“设置”的“关于”中安装。", ["更新已下載好，可在「設定」的「關於」中安裝。", "The update is ready. Install it in Settings > About.", "アップデートの準備ができました。「設定」の「情報」からインストールできます。", "업데이트가 준비되었습니다. 설정의 정보에서 설치하세요."]),
+    ("更新下载失败：{t}", ["更新下載失敗：{}", "Couldn't download the update: {}", "アップデートをダウンロードできませんでした：{}", "업데이트를 다운로드하지 못함: {}"]),
     ("下载并上传至云盘", ["下載並上傳至雲端硬碟", "Download & Upload to Cloud", "ダウンロードしてクラウドに保存", "다운로드 및 클라우드 업로드"]),
     ("已是最新版本（{}，远程 {}）", ["已是最新版本（{}，遠端 {}）", "You're up to date ({}, latest {})", "最新バージョンです（{}、リモート {}）", "최신 버전입니다 ({}, 원격 {})"]),
     ("发现新版本 {}（当前 {}）", ["發現新版本 {}（目前 {}）", "Update available: {} (current {})", "新しいバージョン {}（現在 {}）", "새 버전 {} (현재 {})"]),
@@ -139,7 +151,6 @@ static ROWS: &[Row] = &[
     ("正在加载评论…", ["正在載入評論…", "Loading comments…", "コメントを読み込み中…", "댓글 불러오는 중…"]),
     ("{} 评论加载失败", ["{} 評論載入失敗", "{}: couldn't load comments", "{} のコメントを読み込めませんでした", "{} 댓글을 불러오지 못했습니다"]),
     ("暂无评论", ["暫無評論", "No comments yet", "コメントはまだありません", "아직 댓글이 없습니다"]),
-    ("搜索中...", ["搜尋中…", "Searching…", "検索中…", "검색 중…"]),
     ("WASAPI 独占输出", ["WASAPI 獨佔輸出", "WASAPI Exclusive Output", "WASAPI 排他出力", "WASAPI 독점 출력"]),
     ("双击左下角入口也可打开", ["雙擊左下角入口也可開啟", "Or double-click below", "下をダブルクリックでも開く", "아래를 두 번 클릭해도 됩니다"]),
     ("下载歌曲", ["下載歌曲", "Download Song", "曲をダウンロード", "노래 다운로드"]),
@@ -164,8 +175,8 @@ static ROWS: &[Row] = &[
     ("VIP 权限提示：当前为 VIP 歌曲，你的账号暂无黑胶 VIP，可能仅能试听片段导致进度不同步。", ["VIP 權限提示：目前為 VIP 歌曲，你的帳號暫無黑膠 VIP，可能僅能試聽片段導致進度不同步。", "VIP notice: this is a VIP song and you don't have NetEase VIP, so you may only hear a preview and drift out of sync.", "VIP のお知らせ：この曲は VIP 専用です。あなたのアカウントは NetEase VIP ではないため、試聴のみとなり再生位置がずれることがあります。", "VIP 안내: 현재 곡은 VIP 전용이며 내 계정에 넷이즈 VIP가 없어 미리듣기만 가능하고 재생 위치가 어긋날 수 있습니다."]),
     ("实时双向同步中 · {n} 人在线", ["即時雙向同步中 · {} 人在線上", "Live Sync Active · {} online", "双方向同期中 · {} 人がオンライン", "실시간 동기화 중 · {}명 접속"]),
     ("对方已结束一起听房间", ["對方已結束一起聽房間", "The other person ended the listening room", "相手が一緒に聴くルームを終了しました", "상대방이 함께 듣기 방을 종료했습니다"]),
-    ("暂无私信邀请 · 可直接复制好友分享口令（如 https://163cn.tv/...）按 Ctrl+V 加入", ["暫無私訊邀請 · 可直接複製好友分享口令（如 https://163cn.tv/…）按 Ctrl+V 加入", "No invites yet · Copy a friend's share text (such as https://163cn.tv/…) and press Ctrl+V to join", "招待はありません · 友だちの共有テキスト（https://163cn.tv/… など）をコピーして Ctrl+V で参加できます", "받은 초대 없음 · 친구의 공유 문구(예: https://163cn.tv/…)를 복사하고 Ctrl+V로 참가하세요"]),
-    ("暂未拉取到互关好友 · 点击右上角「刷新互关」或先创建房间复制链接发给好友", ["暫未取得到互關好友 · 點擊右上角「重新整理互關」或先建立房間複製連結發給好友", "No mutual friends loaded · Click “Refresh” at the top right, or create a room and send its link", "相互フォローの友だちが見つかりません · 右上の「更新」をクリックするか、ルームを作成してリンクを送ってください", "맞팔 친구를 불러오지 못했습니다 · 오른쪽 위 ‘새로고침’을 클릭하거나 방을 만들어 링크를 보내세요"]),
+    ("还没有收到邀请。复制好友发来的邀请，按 Ctrl+V 即可加入。", ["還沒有收到邀請。複製好友傳來的邀請，按 Ctrl+V 即可加入。", "No invitations yet. Copy an invitation from a friend and press Ctrl+V to join.", "招待はまだありません。友だちからの招待をコピーし、Ctrl+V を押すと参加できます。", "아직 받은 초대가 없습니다. 친구가 보낸 초대를 복사하고 Ctrl+V를 누르면 참여합니다."]),
+    ("没有找到互相关注的好友。可以先创建房间，再把邀请链接发给好友。", ["沒有找到互相關注的好友。可以先建立房間，再把邀請連結傳給好友。", "No friends who follow you back were found. Create a room, then send friends the invitation link.", "相互フォローの友だちが見つかりません。ルームを作り、招待リンクを友だちに送ってください。", "맞팔 친구를 찾지 못했습니다. 방을 만든 뒤 친구에게 초대 링크를 보내세요."]),
     ("等待好友通过邀请链接或私信加入房间...", ["等待好友透過邀請連結或私訊加入房間…", "Waiting for friends to join by link or message…", "リンクまたはメッセージから友だちが参加するのを待っています…", "친구가 링크나 메시지로 참가하기를 기다리는 중…"]),
     ("{} (房主)", ["{} (房主)", "{} (Host)", "{}（ホスト）", "{} (방장)"]),
     ("房间共享队列 ({n} 首)", ["房間共享佇列 ({} 首)", "Shared Queue ({} songs)", "共有キュー ({} 曲)", "공유 대기열 ({}곡)"]),
@@ -213,7 +224,7 @@ static ROWS: &[Row] = &[
     ("网易云 · {}", ["網易雲 · {}", "NetEase · {}", "NetEase · {}", "넷이즈 · {}"]),
     ("酷狗 · {}", ["酷狗 · {}", "KuGou · {}", "KuGou · {}", "쿠거우 · {}"]),
     ("AM 网页端 · {}", ["AM 網頁端 · {}", "AM Web · {}", "AM ウェブ版 · {}", "AM 웹 · {}"]),
-    ("自定义音源 · 导入脚本", ["自訂音源 · 匯入腳本", "Custom Source · Import Script", "カスタム音源 · スクリプトを読み込む", "사용자 지정 음원 · 스크립트 가져오기"]),
+    ("自定义音源 · 导入脚本", ["自訂音源 · 匯入指令碼", "Custom Source · Import Script", "カスタム音源 · スクリプトを読み込む", "사용자 지정 음원 · 스크립트 가져오기"]),
     ("获取主页内容失败", ["取得首頁內容失敗", "Couldn't load the home page", "ホームを読み込めませんでした", "홈 콘텐츠를 불러오지 못했습니다"]),
     ("网易云单曲", ["網易雲單曲", "NetEase Song", "NetEase の曲", "넷이즈 노래"]),
     ("QQ 音乐单曲", ["QQ 音樂單曲", "QQ Music Song", "QQ Music の曲", "QQ 뮤직 노래"]),
@@ -664,7 +675,9 @@ static ROWS: &[Row] = &[
     ("打开目录失败: {t}", ["開啟資料夾失敗: {}", "Couldn't open the folder: {}", "フォルダを開けませんでした: {}", "폴더 열기 실패: {}"]),
     ("异常文件：{}", ["異常檔案：{}", "Files with problems: {}", "問題のあるファイル：{}", "이상 파일: {}"]),
     (" · 另有 {n} 项第三方 DRM 重定向", [" · 另有 {} 項第三方 DRM 重定向", " · {} more third-party DRM redirects", " · ほかにサードパーティの DRM リダイレクト {} 件", " · 그 외 타사 DRM 리디렉션 {}개"]),
-    (" · 请点击「一键修复」自动备份并修复权限", [" · 請點擊「一鍵修復」自動備份並修復權限", " · Click “Repair Now” to back up and repair permissions", " · 「ワンクリック修復」をクリックすると、バックアップして権限を修復します", " · ‘원클릭 복구’를 클릭하면 자동으로 백업하고 권한을 복구합니다"]),
+    (" · 请点击「修复」自动备份并修复权限", [" · 請點擊「修復」自動備份並修復權限", " · Click “Repair” to back up and repair the permissions", " · 「修復」をクリックすると、バックアップして権限を修復します", " · ‘복구’를 클릭하면 자동으로 백업하고 권한을 복구합니다"]),
+    ("异常文件：{} · 请点击「修复」自动备份并修复权限", ["異常檔案：{} · 請點擊「修復」自動備份並修復權限", "Files with problems: {} · Click “Repair” to back up and repair the permissions", "問題のあるファイル：{} · 「修復」をクリックすると、バックアップして権限を修復します", "이상 파일: {} · ‘복구’를 클릭하면 자동으로 백업하고 권한을 복구합니다"]),
+    ("异常文件：{} · 另有 {n} 项第三方 DRM 重定向 · 请点击「修复」自动备份并修复权限", ["異常檔案：{} · 另有 {} 項第三方 DRM 重定向 · 請點擊「修復」自動備份並修復權限", "Files with problems: {} · {} more third-party DRM redirects · Click “Repair” to back up and repair the permissions", "問題のあるファイル：{} · ほかにサードパーティの DRM リダイレクト {} 件 · 「修復」をクリックすると、バックアップして権限を修復します", "이상 파일: {} · 그 외 타사 DRM 리디렉션 {}개 · ‘복구’를 클릭하면 자동으로 백업하고 권한을 복구합니다"]),
     ("身份文件可写 · 检测到 {n} 项第三方 DRM 重定向（如 Sideloadly / 爱思）", ["身份檔案可寫 · 偵測到 {} 項第三方 DRM 重定向（如 Sideloadly / 愛思）", "Identity file is writable · {} third-party DRM redirects found (such as Sideloadly / i4Tools)", "ID ファイルは書き込み可能 · サードパーティの DRM リダイレクトを {} 件検出（Sideloadly / i4Tools など）", "ID 파일 쓰기 가능 · 타사 DRM 리디렉션 {}개 감지 (예: Sideloadly / i4Tools)"]),
     ("创建修复脚本目录失败: {t}", ["建立修復指令碼資料夾失敗: {}", "Couldn't create the repair script folder: {}", "修復スクリプトのフォルダを作成できませんでした: {}", "복구 스크립트 폴더 생성 실패: {}"]),
     ("创建备份目录失败: {t}", ["建立備份資料夾失敗: {}", "Couldn't create the backup folder: {}", "バックアップフォルダを作成できませんでした: {}", "백업 폴더 생성 실패: {}"]),
@@ -910,12 +923,12 @@ static ROWS: &[Row] = &[
     ("，点击“同步至 Apple Music”完成导入", ["，點擊「同步至 Apple Music」完成匯入", ". Click “Sync to Apple Music” to finish importing", "。「Apple Music に同期」をクリックすると取り込みが完了します", ". ‘Apple Music에 동기화’를 클릭하면 가져오기가 완료됩니다"]),
     ("；{n} 首已跳过，其中 {n} 首需要会员", ["；{} 首已跳過，其中 {} 首需要會員", "; {} skipped, {} of them need a membership", "；{} 曲をスキップ（うち {} 曲は会員限定）", "; {}곡 건너뜀, 그중 {}곡은 멤버십 필요"]),
     ("；{n} 首未找到", ["；找不到 {} 首", "; {} not found", "；{} 曲は見つかりません", "; {}곡을 찾을 수 없음"]),
-    ("“我喜欢的音乐”中没有歌曲", ["「我喜歡的音樂」中沒有歌曲", "Your Liked Music is empty", "「お気に入りの音楽」に曲がありません", "‘좋아요 표시한 곡’에 노래가 없습니다"]),
+    ("“我喜欢的音乐”中没有歌曲", ["「我喜歡的音樂」中沒有歌曲", "“Liked Songs” is empty", "「お気に入りの曲」に曲がありません", "‘좋아요 표시한 곡’에 노래가 없습니다"]),
     ("《{}》为试听片段，登录黑胶 VIP 账号后可完整播放", ["《{}》為試聽片段，登入黑膠 VIP 帳號後可完整播放", "“{}” is a preview. Sign in with a NetEase VIP account to play it in full", "「{}」は試聴版です。NetEase VIP アカウントでログインすると全曲再生できます", "‘{}’은(는) 미리듣기입니다. 넷이즈 VIP 계정으로 로그인하면 전체 재생할 수 있습니다"]),
     ("《{}》仅可试听，无法下载：{t}", ["《{}》僅可試聽，無法下載：{}", "“{}” is preview-only and can't be downloaded: {}", "「{}」は試聴のみのためダウンロードできません：{}", "‘{}’은(는) 미리듣기만 가능해 다운로드할 수 없습니다: {}"]),
     ("需要网易云音乐黑胶 VIP 账号", ["需要網易雲音樂黑膠 VIP 帳號", "NetEase VIP account required", "NetEase VIP アカウントが必要です", "넷이즈 VIP 계정이 필요합니다"]),
     ("需要 QQ 音乐绿钻 VIP 账号", ["需要 QQ 音樂綠鑽 VIP 帳號", "QQ Music VIP account required", "QQ Music VIP アカウントが必要です", "QQ 뮤직 VIP 계정이 필요합니다"]),
-    ("《{}》在网易云音乐暂无版权", ["《{}》在網易雲音樂暫無版權", "“{}” isn't licensed on NetEase Cloud Music", "「{}」は NetEase Cloud Music で配信されていません", "‘{}’은(는) 넷이즈 클라우드 뮤직에서 제공되지 않습니다"]),
+    ("《{}》在网易云音乐暂无版权", ["《{}》在網易雲音樂暫無版權", "“{}” isn't licensed on NetEase Cloud Music", "「{}」は NetEase Music で配信されていません", "‘{}’은(는) 넷이즈 클라우드 뮤직에서 제공되지 않습니다"]),
     ("《{}》已在“{}”中", ["《{}》已在「{}」中", "“{}” is already in “{}”", "「{}」は「{}」に追加済みです", "‘{}’은(는) 이미 ‘{}’에 있습니다"]),
     ("《{}》已在资料库中", ["《{}》已在資料庫中", "“{}” is already in your library", "「{}」はライブラリに追加済みです", "‘{}’은(는) 이미 보관함에 있습니다"]),
     ("《{}》是数字专辑，仅可试听，无法下载", ["《{}》是數位專輯，僅可試聽，無法下載", "“{}” is a paid digital album: preview only, no download", "「{}」は有料デジタルアルバムのため、試聴のみでダウンロードできません", "‘{}’은(는) 디지털 앨범이라 미리듣기만 가능하며 다운로드할 수 없습니다"]),
@@ -944,8 +957,6 @@ static ROWS: &[Row] = &[
     ("往期每日推荐", ["往期每日推薦", "Past daily picks", "過去の毎日のおすすめ", "지난 매일 추천"]),
     ("近 7 天播放最多的歌曲", ["近 7 天播放最多的歌曲", "Most played in the last 7 days", "直近 7 日間によく再生した曲", "최근 7일간 가장 많이 재생한 노래"]),
     ("猜你喜欢", ["猜你喜歡", "You May Like", "おすすめ", "추천 음악"]),
-    ("也可粘贴 BV 号或 B 站链接", ["也可貼上 BV 號或 B 站連結", "You can also paste a BV ID or a Bilibili link", "BV 番号や Bilibili のリンクも貼り付けられます", "BV 번호나 Bilibili 링크도 붙여넣을 수 있습니다"]),
-    ("也可粘贴 Spotify 链接", ["也可貼上 Spotify 連結", "You can also paste a Spotify link", "Spotify のリンクも貼り付けられます", "Spotify 링크도 붙여넣을 수 있습니다"]),
     ("搜索歌曲、专辑或艺人", ["搜尋歌曲、專輯或藝人", "Search songs, albums or artists", "曲、アルバム、アーティストを検索", "노래, 앨범, 아티스트 검색"]),
     ("搜索失败：{t}", ["搜尋失敗：{}", "Search failed: {}", "検索できませんでした：{}", "검색 실패: {}"]),
     ("没有“{}”的搜索结果", ["沒有「{}」的搜尋結果", "No results for “{}”", "「{}」の検索結果はありません", "‘{}’ 검색 결과가 없습니다"]),
@@ -966,7 +977,7 @@ static ROWS: &[Row] = &[
     ("重命名播放列表", ["重新命名播放列表", "Rename Playlist", "プレイリスト名を変更", "플레이리스트 이름 변경"]),
     ("重命名播放列表…", ["重新命名播放列表…", "Rename Playlist…", "プレイリスト名を変更…", "플레이리스트 이름 변경…"]),
     ("播放列表名称", ["播放列表名稱", "Playlist Name", "プレイリスト名", "플레이리스트 이름"]),
-    ("播放列表将被删除，歌曲文件不受影响。", ["播放列表將被刪除，歌曲檔案不受影響。", "The playlist will be deleted. Your song files are not affected.", "プレイリストを削除します。曲のファイルはそのまま残ります。", "플레이리스트가 삭제됩니다. 노래 파일은 그대로 유지됩니다."]),
+    ("播放列表将被删除，歌曲文件不受影响。", ["播放列表將被刪除，歌曲檔案不受影響。", "The playlist is deleted, but your songs are kept.", "曲のファイルはそのまま残ります。", "플레이리스트가 삭제됩니다. 노래 파일은 그대로 유지됩니다."]),
     ("已创建播放列表“{}”", ["已建立播放列表「{}」", "Playlist “{}” created", "プレイリスト「{}」を作成しました", "‘{}’ 플레이리스트를 만들었습니다"]),
     ("已删除播放列表“{}”", ["已刪除播放列表「{}」", "Playlist “{}” deleted", "プレイリスト「{}」を削除しました", "‘{}’ 플레이리스트를 삭제했습니다"]),
     ("已删除播放列表", ["已刪除播放列表", "Playlist deleted", "プレイリストを削除しました", "플레이리스트를 삭제했습니다"]),
@@ -1088,6 +1099,8 @@ static ROWS: &[Row] = &[
     ("已清理 {}", ["已清理 {}", "Freed {}", "{} を解放しました", "{}을(를) 정리했습니다"]),
     ("已清空听歌记录", ["已清空聽歌記錄", "Listening history cleared", "再生履歴を消去しました", "재생 기록을 지웠습니다"]),
     ("已清除记录", ["已清除記錄", "Records cleared", "記録を消去しました", "기록을 지웠습니다"]),
+    ("清空听歌记录？", ["清空聽歌記錄？", "Clear Listening History?", "再生履歴を消去しますか？", "재생 기록을 지울까요?"]),
+    ("本机保存的当前音源的播放记录将被删除，无法恢复。", ["本機儲存的目前音源的播放記錄將被刪除，無法復原。", "The history saved on this PC for the current source will be deleted. This can't be undone.", "この PC に保存されている現在のソースの再生履歴が削除されます。この操作は取り消せません。", "이 PC에 저장된 현재 소스의 재생 기록이 삭제됩니다. 이 작업은 취소할 수 없습니다."]),
     ("清空记录", ["清空記錄", "Clear History", "履歴を消去", "기록 지우기"]),
     ("已登录 Apple ID", ["已登入 Apple ID", "Signed in with Apple ID", "Apple ID でログイン済み", "Apple ID로 로그인됨"]),
     ("已登录 Apple ID（{} 区）", ["已登入 Apple ID（{} 區）", "Signed in with Apple ID ({})", "Apple ID でログイン済み（{}）", "Apple ID로 로그인됨 ({})"]),
@@ -1119,7 +1132,7 @@ static ROWS: &[Row] = &[
     ("输出设备已被其他程序独占", ["輸出裝置已被其他程式獨佔", "Another app has exclusive use of the output device", "他のアプリが出力デバイスを排他使用しています", "다른 앱이 출력 장치를 독점 사용 중입니다"]),
     ("系统未允许独占此设备，请在声音设置中启用", ["系統未允許獨佔此裝置，請在聲音設定中啟用", "Windows doesn't allow exclusive use of this device. Turn it on in Sound settings", "このデバイスの排他使用が許可されていません。サウンド設定で有効にしてください", "이 장치의 독점 사용이 허용되지 않았습니다. 소리 설정에서 켜세요"]),
     ("缓冲区时长不受支持", ["緩衝區時長不受支援", "The buffer length isn't supported", "このバッファ時間には対応していません", "지원되지 않는 버퍼 길이입니다"]),
-    ("设备不支持此采样率或位深，可开启“允许兼容转换”", ["裝置不支援此取樣率或位元深度，可開啟「允許相容轉換」", "The device doesn't support this sample rate or bit depth. You can turn on “Allow compatible conversion”", "このサンプルレートまたはビット深度に非対応です。「互換変換を許可」をオンにできます", "장치가 이 샘플 레이트나 비트 심도를 지원하지 않습니다. ‘호환 변환 허용’을 켤 수 있습니다"]),
+    ("设备不支持此采样率或位深，可开启“允许兼容转换”", ["裝置不支援此取樣率或位元深度，可開啟「允許相容轉換」", "The device doesn't support this sample rate or bit depth. You can turn on “Allow Compatible Fallback”", "このサンプルレートまたはビット深度に非対応です。「互換フォーマット変換を許可」をオンにできます", "장치가 이 샘플 레이트나 비트 심도를 지원하지 않습니다. ‘호환 포맷 변환 허용’을 켤 수 있습니다"]),
     ("正在重试…", ["正在重試…", "Retrying…", "再試行中…", "다시 시도하는 중…"]),
     ("打开导入文件夹", ["開啟匯入資料夾", "Open Import Folder", "読み込みフォルダを開く", "가져오기 폴더 열기"]),
     ("打开文件夹", ["開啟資料夾", "Open Folder", "フォルダを開く", "폴더 열기"]),
@@ -1185,7 +1198,7 @@ static ROWS: &[Row] = &[
     ("背景：柔焦", ["背景：柔焦", "Background: Soft", "背景：ソフトフォーカス", "배경: 소프트 포커스"]),
     ("背景：流光", ["背景：流光", "Background: Aurora", "背景：オーロラ", "배경: 오로라"]),
     ("背景：封面流光", ["背景：封面流光", "Background: Artwork Aurora", "背景：アートワークオーロラ", "배경: 커버 오로라"]),
-    ("背景：丝绸流光", ["背景：絲綢流光", "Background: Silk Sheen", "背景：シルクシェーン", "배경: 실크 쉰"]),
+    ("背景：丝绸流光", ["背景：絲綢流光", "Background: Silk Sheen", "背景：シルクの光沢", "배경: 실크 광택"]),
     ("背景：夏日波纹", ["背景：夏日波紋", "Background: Summer Pool", "背景：サマープール", "배경: 서머 풀"]),
     ("背景：隐现像素", ["背景：隱現像素", "Background: Latent Pixels", "背景：レイテントピクセル", "배경: 레이턴트 픽셀"]),
     ("暂停下载", ["暫停下載", "Pause", "一時停止", "일시정지"]),
@@ -1474,7 +1487,7 @@ static ROWS: &[Row] = &[
     ("请使用哔哩哔哩 App 扫码登录", ["請使用嗶哩嗶哩 App 掃碼登入", "Scan with the Bilibili app to sign in", "Bilibili アプリで QR コードをスキャンしてログインしてください", "Bilibili 앱으로 QR 코드를 스캔해 로그인하세요"]),
     ("登录成功！正在同步 B 站账号与收藏夹...", ["登入成功！正在同步 B 站帳號與收藏夾…", "Signed in! Syncing your Bilibili account and favorites…", "ログインしました！Bilibili のアカウントとお気に入りを同期中…", "로그인 성공! Bilibili 계정과 즐겨찾기 동기화 중…"]),
     ("已扫码，请在手机端确认登录", ["已掃碼，請在手機端確認登入", "Scanned. Confirm on your phone", "スキャンしました。スマートフォンでログインを確認してください", "스캔됨. 휴대폰에서 로그인을 확인하세요"]),
-    ("二维码已过期，请点击刷新", ["QR Code 已過期，請點擊重新整理", "The QR code expired. Click to refresh", "QR コードの有効期限が切れました。クリックして更新してください", "QR 코드가 만료되었습니다. 클릭하여 새로고침하세요"]),
+    ("二维码已过期，请点击刷新", ["QR Code 已過期，請點擊重新整理", "The QR code expired. Click to refresh", "QR コードの期限が切れました。クリックで更新", "QR 코드가 만료되었습니다. 클릭하여 새로고침하세요"]),
     ("等待扫码响应...", ["等待掃碼回應…", "Waiting for the scan…", "スキャンを待っています…", "스캔 대기 중…"]),
     ("B 站用户", ["B 站使用者", "Bilibili User", "Bilibili ユーザー", "Bilibili 사용자"]),
     ("Cookie 已过期或无效，请重新扫码登录或粘贴最新 SESSDATA", ["Cookie 已過期或無效，請重新掃碼登入或貼上最新 SESSDATA", "The cookie is expired or invalid. Scan to sign in again or paste a new SESSDATA", "Cookie が期限切れか無効です。QR コードで再度ログインするか、最新の SESSDATA を貼り付けてください", "쿠키가 만료되었거나 잘못되었습니다. 다시 스캔해 로그인하거나 최신 SESSDATA를 붙여넣으세요"]),
@@ -1483,6 +1496,8 @@ static ROWS: &[Row] = &[
     ("{n} 投稿", ["{} 投稿", "{} uploads", "投稿 {} 件", "게시물 {}개"]),
     ("UP主", ["UP主", "Creator", "投稿者", "업로더"]),
     ("B 站 UP 主搜索", ["B 站 UP 主搜尋", "Bilibili creator search", "Bilibili 投稿者の検索", "Bilibili 업로더 검색"]),
+    ("获取 B 站投币状态", ["取得 B 站投幣狀態", "Loading the coin status", "コインの状態の取得", "코인 상태 가져오기"]),
+    ("同步云端弹幕屏蔽词", ["同步雲端彈幕封鎖詞", "Syncing blocked words", "NGワードの同期", "차단 단어 동기화"]),
     ("获取 B 站热搜", ["取得 B 站熱搜", "Loading Bilibili trending searches", "Bilibili の急上昇ワードの取得", "Bilibili 인기 검색어 가져오기"]),
     ("获取 B 站首页推荐", ["取得 B 站首頁推薦", "Loading Bilibili recommendations", "Bilibili のおすすめの取得", "Bilibili 홈 추천 가져오기"]),
     ("获取 B 站分区动态", ["取得 B 站分區動態", "Loading the Bilibili category feed", "Bilibili カテゴリの新着の取得", "Bilibili 분류 소식 가져오기"]),
@@ -1822,7 +1837,7 @@ static ROWS: &[Row] = &[
     ("网易云账号状态校验暂时受限 (code {})", ["網易雲帳號狀態校驗暫時受限 (code {})", "NetEase account check is temporarily limited (code {})", "NetEase アカウントの状態確認が一時的に制限されています (code {})", "넷이즈 계정 상태 확인이 일시적으로 제한됨 (code {})"]),
     ("网易云用户", ["網易雲使用者", "NetEase User", "NetEase ユーザー", "넷이즈 사용자"]),
     ("Cookie 已过期或无效，请重新扫码登录或粘贴最新 MUSIC_U", ["Cookie 已過期或無效，請重新掃碼登入或貼上最新 MUSIC_U", "The cookie is expired or invalid. Scan to sign in again or paste a new MUSIC_U", "Cookie が期限切れか無効です。QR コードで再度ログインするか、最新の MUSIC_U を貼り付けてください", "쿠키가 만료되었거나 잘못되었습니다. 다시 스캔해 로그인하거나 최신 MUSIC_U를 붙여넣으세요"]),
-    ("官方榜单", ["官方榜單", "Official Chart", "公式ランキング", "공식 차트"]),
+    ("官方榜单", ["官方榜單", "Official Charts", "公式ランキング", "공식 차트"]),
     ("官方榜", ["官方榜", "Official", "公式", "공식"]),
     ("{n} 首单曲 · {n} 张专辑", ["{} 首單曲 · {} 張專輯", "{} songs · {} albums", "{} 曲 · アルバム {} 枚", "{}곡 · 앨범 {}장"]),
     ("网易云热门歌手", ["網易雲熱門歌手", "Popular NetEase Artist", "NetEase の人気アーティスト", "넷이즈 인기 아티스트"]),
@@ -1842,7 +1857,7 @@ static ROWS: &[Row] = &[
     ("听歌榜", ["聽歌榜", "Top Played", "再生ランキング", "청취 차트"]),
     ("每日推荐歌单 · 私人雷达", ["每日推薦歌單 · 私人雷達", "Daily Playlists · Private Radar", "毎日のおすすめプレイリスト · プライベートレーダー", "매일 추천 플레이리스트 · 프라이빗 레이더"]),
     ("基于近期听歌品味实时生成", ["基於近期聽歌品味即時生成", "Made live from your recent listening", "最近の再生傾向からリアルタイムで作成", "최근 청취 취향으로 실시간 생성"]),
-    ("推荐歌单", ["推薦歌單", "Recommended Playlist", "おすすめプレイリスト", "추천 플레이리스트"]),
+    ("推荐歌单", ["推薦歌單", "Recommended Playlists", "おすすめプレイリスト", "추천 플레이리스트"]),
     ("为你推荐 · 网易云精选", ["為你推薦 · 網易雲精選", "For You · NetEase Picks", "おすすめ · NetEase セレクション", "추천 · 넷이즈 추천"]),
     ("热门精选歌单与个性化推荐", ["熱門精選歌單與個性化推薦", "Popular playlists and personal picks", "人気プレイリストとパーソナルおすすめ", "인기 플레이리스트와 맞춤 추천"]),
     ("最近听过", ["最近聽過", "Recently Played", "最近聴いた曲", "최근 들은 곡"]),
@@ -2102,12 +2117,12 @@ static ROWS: &[Row] = &[
     ("下一曲失败: {t}", ["下一曲失敗: {}", "Couldn't go to the next song: {}", "次の曲に進めませんでした: {}", "다음 곡 실패: {}"]),
     ("上一曲失败: {t}", ["上一曲失敗: {}", "Couldn't go to the previous song: {}", "前の曲に戻れませんでした: {}", "이전 곡 실패: {}"]),
     ("跳转进度失败: {t}", ["跳轉進度失敗: {}", "Couldn't seek: {}", "再生位置を移動できませんでした: {}", "위치 이동 실패: {}"]),
-    ("未提供 Spotify 凭证，请点击「登录 Spotify」或粘贴 sp_dc Cookie", ["未提供 Spotify 憑證，請點擊「登入 Spotify」或貼上 sp_dc Cookie", "No Spotify sign-in. Click “Sign In to Spotify” or paste an sp_dc cookie", "Spotify の認証情報がありません。「Spotify にログイン」をクリックするか sp_dc Cookie を貼り付けてください", "Spotify 자격 증명이 없습니다. ‘Spotify 로그인’을 클릭하거나 sp_dc 쿠키를 붙여넣으세요"]),
+    ("未提供 Spotify 凭证，请点击「登录 Spotify」或粘贴 sp_dc Cookie", ["未提供 Spotify 憑證，請點擊「登入 Spotify」或貼上 sp_dc Cookie", "No Spotify sign-in. Click “Sign in to Spotify” or paste an sp_dc cookie", "Spotify の認証情報がありません。「Spotify にログイン」をクリックするか sp_dc Cookie を貼り付けてください", "Spotify 자격 증명이 없습니다. ‘Spotify에 로그인’을 클릭하거나 sp_dc 쿠키를 붙여넣으세요"]),
     ("Spotify 凭证格式无效（包含空白或长度不足），请重新登录或粘贴有效 sp_dc Cookie", ["Spotify 憑證格式無效（包含空白或長度不足），請重新登入或貼上有效 sp_dc Cookie", "The Spotify credential is invalid (contains spaces or is too short). Sign in again or paste a valid sp_dc cookie", "Spotify の認証情報の形式が無効です（空白を含むか短すぎます）。再度ログインするか有効な sp_dc Cookie を貼り付けてください", "Spotify 자격 증명 형식이 잘못되었습니다 (공백 포함 또는 길이 부족). 다시 로그인하거나 유효한 sp_dc 쿠키를 붙여넣으세요"]),
     ("Spotify 目标资源不存在或已下架 (404)", ["Spotify 目標資源不存在或已下架 (404)", "This Spotify item doesn't exist or was removed (404)", "Spotify のコンテンツが存在しないか配信終了しています (404)", "Spotify 콘텐츠가 없거나 내려갔습니다 (404)"]),
     ("Spotify 请求过于频繁 (429 限流)，请等待 {n} 秒后重试", ["Spotify 請求過於頻繁 (429 限流)，請等待 {} 秒後重試", "Too many Spotify requests (429). Try again in {} seconds", "Spotify へのリクエストが多すぎます (429)。{} 秒後に再試行してください", "Spotify 요청이 너무 많습니다 (429). {}초 후 다시 시도하세요"]),
     ("Spotify 请求过于频繁 (429 限流)，请稍候几秒再试", ["Spotify 請求過於頻繁 (429 限流)，請稍候幾秒再試", "Too many Spotify requests (429). Try again in a few seconds", "Spotify へのリクエストが多すぎます (429)。数秒後にもう一度お試しください", "Spotify 요청이 너무 많습니다 (429). 몇 초 후 다시 시도하세요"]),
-    ("Spotify 会话已过期，请点击「登录 Spotify」或粘贴 sp_dc Cookie 重新登录", ["Spotify 會話已過期，請點擊「登入 Spotify」或貼上 sp_dc Cookie 重新登入", "Your Spotify session has expired. Click “Sign In to Spotify” or paste an sp_dc cookie", "Spotify のセッションが期限切れです。「Spotify にログイン」をクリックするか sp_dc Cookie を貼り付けて再度ログインしてください", "Spotify 세션이 만료되었습니다. ‘Spotify 로그인’을 클릭하거나 sp_dc 쿠키를 붙여넣어 다시 로그인하세요"]),
+    ("Spotify 会话已过期，请点击「登录 Spotify」或粘贴 sp_dc Cookie 重新登录", ["Spotify 會話已過期，請點擊「登入 Spotify」或貼上 sp_dc Cookie 重新登入", "Your Spotify session has expired. Click “Sign in to Spotify” or paste an sp_dc cookie", "Spotify のセッションが期限切れです。「Spotify にログイン」をクリックするか sp_dc Cookie を貼り付けて再度ログインしてください", "Spotify 세션이 만료되었습니다. ‘Spotify에 로그인’을 클릭하거나 sp_dc 쿠키를 붙여넣어 다시 로그인하세요"]),
     ("Spotify 权限受限 (403)：{t}", ["Spotify 權限受限 (403)：{}", "Spotify access is limited (403): {}", "Spotify の権限が制限されています (403)：{}", "Spotify 권한 제한 (403): {}"]),
     ("Spotify 拒绝访问 (403)：当前账号或区域无权访问此内容", ["Spotify 拒絕存取 (403)：目前帳號或區域無權存取此內容", "Spotify denied access (403): this account or region can't use this content", "Spotify がアクセスを拒否しました (403)：このアカウントまたは地域では利用できません", "Spotify 접근 거부 (403): 현재 계정이나 지역에서 이 콘텐츠에 접근할 수 없습니다"]),
     ("Spotify 服务错误 (HTTP {})：{t}", ["Spotify 服務錯誤 (HTTP {})：{}", "Spotify server error (HTTP {}): {}", "Spotify サーバーエラー (HTTP {})：{}", "Spotify 서버 오류 (HTTP {}): {}"]),
@@ -2170,14 +2185,14 @@ static ROWS: &[Row] = &[
     ("Spotify 登录 Cookie 已失效（返回访客令牌），请重新登录", ["Spotify 登入 Cookie 已失效（返回訪客權杖），請重新登入", "Your Spotify sign-in cookie has expired. Sign in again", "Spotify のログイン Cookie が無効です（ゲストトークンが返されました）。再度ログインしてください", "Spotify 로그인 쿠키가 만료되었습니다 (게스트 토큰 반환). 다시 로그인하세요"]),
     ("未检测到有效的 Spotify sp_dc Cookie", ["未偵測到有效的 Spotify sp_dc Cookie", "No valid Spotify sp_dc cookie found", "有効な Spotify sp_dc Cookie が見つかりません", "유효한 Spotify sp_dc 쿠키를 찾지 못했습니다"]),
     ("Spotify 已退出登录", ["Spotify 已退出登入", "Signed out of Spotify", "Spotify からログアウトしました", "Spotify에서 로그아웃했습니다"]),
-    ("未登录 Spotify 账号，请点击「登录 Spotify」或粘贴 sp_dc Cookie", ["未登入 Spotify 帳號，請點擊「登入 Spotify」或貼上 sp_dc Cookie", "Not signed in to Spotify. Click “Sign In to Spotify” or paste an sp_dc cookie", "Spotify に未ログインです。「Spotify にログイン」をクリックするか sp_dc Cookie を貼り付けてください", "Spotify에 로그인하지 않았습니다. ‘Spotify 로그인’을 클릭하거나 sp_dc 쿠키를 붙여넣으세요"]),
+    ("未登录 Spotify 账号，请点击「登录 Spotify」或粘贴 sp_dc Cookie", ["未登入 Spotify 帳號，請點擊「登入 Spotify」或貼上 sp_dc Cookie", "Not signed in to Spotify. Click “Sign in to Spotify” or paste an sp_dc cookie", "Spotify に未ログインです。「Spotify にログイン」をクリックするか sp_dc Cookie を貼り付けてください", "Spotify에 로그인하지 않았습니다. ‘Spotify에 로그인’을 클릭하거나 sp_dc 쿠키를 붙여넣으세요"]),
     ("该 Spotify 曲目在当前区域不可播放", ["該 Spotify 曲目在目前區域不可播放", "This Spotify song can't be played in your region", "この Spotify の曲は現在の地域では再生できません", "이 Spotify 곡은 현재 지역에서 재생할 수 없습니다"]),
     ("未找到该曲目可用的 Widevine AAC 音频流", ["找不到該曲目可用的 Widevine AAC 音訊流", "No Widevine AAC audio available for this song", "この曲で利用できる Widevine AAC 音声が見つかりません", "이 곡에 사용 가능한 Widevine AAC 오디오를 찾지 못했습니다"]),
     ("播放异常：{t}", ["播放異常：{}", "Playback error: {}", "再生エラー：{}", "재생 오류: {}"]),
-    ("请在弹出的登录窗口中完成 Spotify 登录（完成后将自动安全保存并关闭窗口）", ["請在彈出的登入窗口中完成 Spotify 登入（完成後將自動安全儲存並關閉窗口）", "Sign in to Spotify in the window that opened (it saves and closes by itself when you're done)", "表示されたログインウィンドウで Spotify にログインしてください（完了すると安全に保存してウィンドウを自動で閉じます）", "열린 로그인 창에서 Spotify 로그인을 완료하세요 (완료되면 안전하게 저장하고 창을 자동으로 닫습니다)"]),
+    ("请在弹出的登录窗口中完成 Spotify 登录（完成后将自动安全保存并关闭窗口）", ["請在彈出的登入視窗中完成 Spotify 登入（完成後將自動安全儲存並關閉視窗）", "Sign in to Spotify in the window that opened (it saves and closes by itself when you're done)", "表示されたログインウィンドウで Spotify にログインしてください（完了すると安全に保存してウィンドウを自動で閉じます）", "열린 로그인 창에서 Spotify 로그인을 완료하세요 (완료되면 안전하게 저장하고 창을 자동으로 닫습니다)"]),
     ("Spotify 本地音频引擎运行中 · {}", ["Spotify 本機音訊引擎執行中 · {}", "Spotify local audio engine running · {}", "Spotify ローカルオーディオエンジン実行中 · {}", "Spotify 로컬 오디오 엔진 실행 중 · {}"]),
     ("已登录 Spotify（自动静默续签，播放时按需启动轻量音频引擎）", ["已登入 Spotify（自動靜默續簽，播放時按需啟動輕量音訊引擎）", "Signed in to Spotify (renews silently; the audio engine starts when you play)", "Spotify にログイン済み（自動で更新し、再生時に軽量オーディオエンジンを起動します）", "Spotify 로그인됨 (자동 갱신, 재생 시 경량 오디오 엔진 시작)"]),
-    ("游客浏览模式已就绪（点击「登录 Spotify」或粘贴 sp_dc Cookie 解锁完整播放与资料库）", ["訪客瀏覽模式已就緒（點擊「登入 Spotify」或貼上 sp_dc Cookie 解鎖完整播放與資料庫）", "Guest browsing is ready (click “Sign In to Spotify” or paste an sp_dc cookie for full playback and your library)", "ゲスト閲覧の準備ができました（「Spotify にログイン」をクリックするか sp_dc Cookie を貼り付けると、全曲再生とライブラリを利用できます）", "게스트 탐색 준비 완료 (‘Spotify 로그인’을 클릭하거나 sp_dc 쿠키를 붙여넣으면 전체 재생과 보관함 사용 가능)"]),
+    ("游客浏览模式已就绪（点击「登录 Spotify」或粘贴 sp_dc Cookie 解锁完整播放与资料库）", ["訪客瀏覽模式已就緒（點擊「登入 Spotify」或貼上 sp_dc Cookie 解鎖完整播放與資料庫）", "Guest browsing is ready (click “Sign in to Spotify” or paste an sp_dc cookie for full playback and your library)", "ゲスト閲覧の準備ができました（「Spotify にログイン」をクリックするか sp_dc Cookie を貼り付けると、全曲再生とライブラリを利用できます）", "게스트 탐색 준비 완료 (‘Spotify에 로그인’을 클릭하거나 sp_dc 쿠키를 붙여넣으면 전체 재생과 보관함 사용 가능)"]),
     ("Spotify Widevine 授权认证失败 (401)，请重新登录", ["Spotify Widevine 授權認證失敗 (401)，請重新登入", "Spotify Widevine authorization failed (401). Sign in again", "Spotify の Widevine 認証に失敗しました (401)。再度ログインしてください", "Spotify Widevine 인증 실패 (401). 다시 로그인하세요"]),
     ("当前 Spotify 账号或地区无权播放此曲目 (403)", ["目前 Spotify 帳號或地區無權播放此曲目 (403)", "This Spotify account or region can't play this song (403)", "現在の Spotify アカウントまたは地域ではこの曲を再生できません (403)", "현재 Spotify 계정이나 지역에서 이 곡을 재생할 수 없습니다 (403)"]),
     ("Spotify 播放授权请求过于频繁 (429)，请稍后再试", ["Spotify 播放授權請求過於頻繁 (429)，請稍後再試", "Too many Spotify playback requests (429). Try again later", "Spotify の再生認証リクエストが多すぎます (429)。しばらくしてからもう一度お試しください", "Spotify 재생 인증 요청이 너무 많습니다 (429). 잠시 후 다시 시도하세요"]),
@@ -2193,7 +2208,7 @@ static ROWS: &[Row] = &[
     ("Spotify 音频引擎已停止且无可恢复曲目，请重新选择曲目播放", ["Spotify 音訊引擎已停止且無可恢復曲目，請重新選擇曲目播放", "The Spotify audio engine stopped and there is nothing to resume. Choose a song again", "Spotify オーディオエンジンが停止し、再開できる曲がありません。曲を選び直してください", "Spotify 오디오 엔진이 중지되었고 이어서 재생할 곡이 없습니다. 곡을 다시 선택하세요"]),
     ("Spotify 尚未加载曲目", ["Spotify 尚未載入曲目", "No Spotify song is loaded yet", "Spotify の曲がまだ読み込まれていません", "아직 Spotify 곡이 로드되지 않았습니다"]),
     ("Spotify 音频引擎已停止，请重新选择曲目播放", ["Spotify 音訊引擎已停止，請重新選擇曲目播放", "The Spotify audio engine stopped. Choose a song again", "Spotify オーディオエンジンが停止しました。曲を選び直してください", "Spotify 오디오 엔진이 중지되었습니다. 곡을 다시 선택하세요"]),
-    ("未在本机找到 Microsoft Edge 或 Chrome，无法打开 Spotify 登录窗口", ["未在本機找到 Microsoft Edge 或 Chrome，無法開啟 Spotify 登入窗口", "Microsoft Edge or Chrome wasn't found, so the Spotify sign-in window can't open", "この PC に Microsoft Edge または Chrome が見つからないため、Spotify のログインウィンドウを開けません", "이 PC에서 Microsoft Edge나 Chrome을 찾지 못해 Spotify 로그인 창을 열 수 없습니다"]),
+    ("未在本机找到 Microsoft Edge 或 Chrome，无法打开 Spotify 登录窗口", ["未在本機找到 Microsoft Edge 或 Chrome，無法開啟 Spotify 登入視窗", "Microsoft Edge or Chrome wasn't found, so the Spotify sign-in window can't open", "この PC に Microsoft Edge または Chrome が見つからないため、Spotify のログインウィンドウを開けません", "이 PC에서 Microsoft Edge나 Chrome을 찾지 못해 Spotify 로그인 창을 열 수 없습니다"]),
     ("启动 Spotify 登录窗口失败: {t}", ["啟動 Spotify 登入視窗失敗: {}", "Couldn't open the Spotify sign-in window: {}", "Spotify のログインウィンドウを起動できませんでした: {}", "Spotify 로그인 창 시작 실패: {}"]),
     ("打开 Spotify 登录窗口失败：{t}", ["開啟 Spotify 登入視窗失敗：{}", "Couldn't open the Spotify sign-in window: {}", "Spotify のログインウィンドウを開けませんでした：{}", "Spotify 로그인 창 열기 실패: {}"]),
     ("当前未打开 Spotify 登录窗口（音频播放已在后台轻量无界面运行）", ["目前未開啟 Spotify 登入視窗（音訊播放已在背景輕量無介面執行）", "The Spotify sign-in window isn't open (audio plays in the background without a window)", "Spotify のログインウィンドウは開いていません（音声はウィンドウなしでバックグラウンド再生中です）", "Spotify 로그인 창이 열려 있지 않습니다 (오디오는 창 없이 백그라운드에서 재생 중)"]),
@@ -2438,11 +2453,11 @@ static ROWS: &[Row] = &[
     ("背景样式", ["背景樣式", "Background Style", "背景スタイル", "배경 스타일"]),
     ("封面流光", ["封面流光", "Artwork Aurora", "アートワークオーロラ", "커버 오로라"]),
     ("仅在封面流光背景时可用", ["僅在封面流光背景時可用", "Only with the Artwork Aurora background", "背景が「アートワークオーロラ」のときのみ使用できます", "배경이 ‘커버 오로라’일 때만 사용할 수 있음"]),
-    ("丝绸流光与隐现像素由 AudioLink 着色器实时渲染。", ["絲綢流光與隱現像素由 AudioLink 著色器即時渲染。", "Silk Sheen and Latent Pixels are drawn live by AudioLink shaders.", "シルクシェーンとレイテントピクセルは AudioLink シェーダーでリアルタイム描画されます。", "실크 쉰과 레이턴트 픽셀은 AudioLink 셰이더로 실시간 렌더링됩니다."]),
+    ("丝绸流光与隐现像素由 AudioLink 着色器实时渲染。", ["絲綢流光與隱現像素由 AudioLink 著色器即時渲染。", "Silk Sheen and Latent Pixels are drawn live by AudioLink shaders.", "シルクの光沢とレイテントピクセルは AudioLink シェーダーでリアルタイム描画されます。", "실크 광택과 레이턴트 픽셀은 AudioLink 셰이더로 실시간 렌더링됩니다."]),
     ("添加到…", ["加入…", "Add to…", "追加…", "추가…"]),
     ("当前匹配：", ["目前配對：", "Matched: ", "一致：", "일치: "]),
     ("背景样式：封面流光", ["背景樣式：封面流光", "Background: Artwork Aurora", "背景：アートワークオーロラ", "배경: 커버 오로라"]),
-    ("背景样式：丝绸流光", ["背景樣式：絲綢流光", "Background: Silk Sheen", "背景：シルクシェーン", "배경: 실크 쉰"]),
+    ("背景样式：丝绸流光", ["背景樣式：絲綢流光", "Background: Silk Sheen", "背景：シルクの光沢", "배경: 실크 광택"]),
     ("背景样式：隐现像素", ["背景樣式：隱現像素", "Background: Latent Pixels", "背景：レイテントピクセル", "배경: 레이턴트 픽셀"]),
     ("音频律动", ["音訊律動", "Audio Reactivity", "オーディオ連動", "오디오 반응"]),
     ("音频律动 (AudioLink)", ["音訊律動 (AudioLink)", "Audio Reactivity (AudioLink)", "オーディオ連動 (AudioLink)", "오디오 반응 (AudioLink)"]),
@@ -2807,6 +2822,7 @@ static ROWS: &[Row] = &[
     ("正在写入标签与封面…", ["正在寫入標籤與封面…", "Writing tags and artwork…", "タグとアートワークを書き込み中…", "태그와 앨범 아트 기록 중…"]),
     ("写入音频标签", ["寫入音訊標籤", "Write Audio Tags", "オーディオタグを書き込む", "오디오 태그 쓰기"]),
     ("已完成 · {} · {}", ["已完成 · {} · {}", "Done · {} · {}", "完了 · {} · {}", "완료 · {} · {}"]),
+    ("标签", ["標籤", "Tags", "タグ", "태그"]),
     ("已内嵌{}", ["已內嵌{}", "Embedded {}", "{}を埋め込みました", "{} 포함됨"]),
     ("已导出 .lrc", ["已匯出 .lrc", "Exported .lrc", ".lrc を書き出しました", ".lrc 내보냄"]),
     ("已开启下载时自动内嵌标签与封面", ["已開啟下載時自動內嵌標籤與封面", "Downloads now get tags and artwork", "ダウンロードした曲にタグとアートワークを追加します", "다운로드한 곡에 태그와 앨범 아트를 추가합니다"]),
@@ -2879,6 +2895,7 @@ static ROWS: &[Row] = &[
     ("关闭统计信息", ["關閉統計資訊", "Close Stats", "統計情報を閉じる", "통계 정보 닫기"]),
     ("登录已失效，请重新登录哔哩哔哩", ["登入已失效，請重新登入嗶哩嗶哩", "You've been signed out of Bilibili. Sign in again.", "Bilibili からログアウトしました。もう一度ログインしてください。", "Bilibili에서 로그아웃되었습니다. 다시 로그인하세요."]),
     ("哔哩哔哩暂时限制了访问，请过一会儿再试", ["嗶哩嗶哩暫時限制了存取，請稍後再試", "Bilibili is limiting requests. Try again in a while.", "Bilibili がアクセスを制限しています。しばらくしてからもう一度お試しください。", "Bilibili가 접근을 제한하고 있습니다. 잠시 후 다시 시도하세요."]),
+    ("评论区已关闭", ["評論區已關閉", "Comments are closed.", "コメント欄は閉鎖されています。", "댓글을 사용할 수 없습니다."]),
     ("这个内容不存在或已被删除", ["這個內容不存在或已被刪除", "This content doesn't exist or was removed.", "このコンテンツは存在しないか、削除されました。", "콘텐츠가 없거나 삭제되었습니다."]),
     ("这个内容需要登录或大会员才能查看", ["這個內容需要登入或大會員才能查看", "Sign in or become a Bilibili VIP to see this.", "表示するにはログインまたは大会員が必要です。", "로그인하거나 VIP 회원이어야 볼 수 있습니다."]),
     ("无法连接哔哩哔哩，请检查网络后重试", ["無法連線到嗶哩嗶哩，請檢查網路後重試", "Couldn't reach Bilibili. Check your connection and try again.", "Bilibili に接続できません。ネットワークを確認してもう一度お試しください。", "Bilibili에 연결할 수 없습니다. 네트워크를 확인하고 다시 시도하세요."]),
@@ -2889,8 +2906,7 @@ static ROWS: &[Row] = &[
     ("导出曲目列表…", ["匯出曲目清單…", "Export Track List…", "曲目リストを書き出す…", "곡 목록 내보내기…"]),
     ("删除播放列表？", ["刪除播放列表？", "Delete Playlist?", "プレイリストを削除しますか？", "플레이리스트를 삭제할까요?"]),
     ("删除后无法恢复，Apple Music 中的歌曲不受影响。", ["刪除後無法復原，Apple Music 中的歌曲不受影響。", "This can't be undone. The songs in Apple Music are not affected.", "この操作は取り消せません。Apple Music の曲には影響しません。", "이 작업은 취소할 수 없습니다. Apple Music의 노래에는 영향을 주지 않습니다."]),
-    // type: texts that had no translation (tray menu, NetEase home cards and messages), and the
-    // catch-all for technical errors: their Chinese subject stays in the log.
+    // type: texts that had no translation (tray menu, NetEase home cards and messages).
     ("打开 AM Light", ["開啟 AM Light", "Open AM Light", "AM Light を開く", "AM Light 열기"]),
     ("迷你窗口", ["迷你視窗", "Mini Window", "ミニウィンドウ", "미니 창"]),
     ("已开启", ["已開啟", "On", "オン", "켜짐"]),
@@ -2923,8 +2939,6 @@ static ROWS: &[Row] = &[
     ("发送失败", ["傳送失敗", "Not sent", "送信できませんでした", "보내지 못했습니다"]),
     ("未登录网易云账号", ["未登入網易雲帳號", "Not signed in to NetEase", "NetEase にログインしていません", "넷이즈에 로그인하지 않았습니다"]),
     ("出现问题，请查看日志", ["發生問題，請查看日誌", "Something went wrong. See the log for details.", "問題が発生しました。詳しくはログを確認してください", "문제가 발생했습니다. 자세한 내용은 로그를 확인하세요"]),
-    ("{}失败: {t}", ["發生問題：{2}", "Something went wrong: {2}", "問題が発生しました：{2}", "문제가 발생했습니다: {2}"]),
-    ("{}失败：{t}", ["發生問題：{2}", "Something went wrong: {2}", "問題が発生しました：{2}", "문제가 발생했습니다: {2}"]),
 ];
 
 /// Everyday words that are also real song, album or creator names. `draw_text` translates every
@@ -3153,6 +3167,9 @@ static LABEL_ROWS: &[Row] = &[
     ("停止", ["停止", "Stop", "停止", "중지"]),
     ("未添加", ["未新增", "None Added", "未追加", "추가 안 됨"]),
     ("粘贴", ["貼上", "Paste", "貼り付け", "붙여넣기"]),
+    // input: the menu of a text field
+    ("剪切", ["剪下", "Cut", "切り取り", "잘라내기"]),
+    ("复制", ["複製", "Copy", "コピー", "복사"]),
     ("修复", ["修復", "Repair", "修復", "복구"]),
     ("检测", ["偵測", "Check", "確認", "확인"]),
     ("扫描", ["掃描", "Scan", "スキャン", "스캔"]),
@@ -3195,6 +3212,27 @@ static LABEL_ROWS: &[Row] = &[
     ("缓存", ["快取", "Cache", "キャッシュ", "캐시"]),
     ("常规", ["一般", "Regular", "標準", "보통"]),
     ("清空", ["清空", "Clear", "消去", "비우기"]),
+    // desktop: performance window
+    ("平均", ["平均", "Average", "平均", "평균"]),
+    ("最长", ["最長", "Longest", "最長", "최대"]),
+    ("内存", ["記憶體", "Memory", "メモリ", "메모리"]),
+    ("私有内存", ["私有記憶體", "Private", "専有", "전용"]),
+    ("显存", ["顯示記憶體", "VRAM", "VRAM", "VRAM"]),
+    ("读取", ["讀取", "Read", "読み取り", "읽기"]),
+    ("写入", ["寫入", "Write", "書き込み", "쓰기"]),
+    ("窗口置顶", ["視窗置頂", "Keep on Top", "常に手前に表示", "항상 위에 표시"]),
+    ("取消置顶", ["取消置頂", "Don't Keep on Top", "手前に固定しない", "항상 위 해제"]),
+    ("关闭性能监视", ["關閉效能監視", "Close Performance Monitor", "パフォーマンス監視を閉じる", "성능 모니터 닫기"]),
+    // Screen reader names (a11y)
+    ("侧栏", ["側邊欄", "Sidebar", "サイドバー", "사이드바"]),
+    ("工具栏", ["工具列", "Toolbar", "ツールバー", "도구 막대"]),
+    ("播放进度", ["播放進度", "Playback Position", "再生位置", "재생 위치"]),
+    // "关闭" alone is the state "off" of a setting.
+    ("关闭窗口", ["關閉視窗", "Close", "閉じる", "닫기"]),
+    ("最小化", ["最小化", "Minimize", "最小化", "최소화"]),
+    ("最大化", ["最大化", "Maximize", "最大化", "최대화"]),
+    ("在单独的窗口中打开", ["在單獨的視窗中開啟", "Open in a Separate Window", "別のウィンドウで開く", "별도의 창에서 열기"]),
+    ("移回主窗口", ["移回主視窗", "Move Back to the Main Window", "メインウィンドウに戻す", "기본 창으로 되돌리기"]),
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -3387,11 +3425,13 @@ fn ends_with_reason(toks: &[Tok]) -> bool {
         return false;
     };
     let failed = ["失败", "异常", "无法", "未能", "中断"].iter().any(|w| lit.contains(w));
-    failed && !lit.contains("路径") && lit.trim_end().ends_with(['：', ':', '（', '('])
+    // These list files and folders, which are no reason.
+    let names = ["路径", "异常文件", "部分无法访问"].iter().any(|w| lit.contains(w));
+    failed && !names && lit.trim_end().ends_with(['：', ':', '（', '('])
 }
 
-/// The reason of a failure. Technical details exist only in Chinese and are in the log, so other
-/// languages point there instead of showing them.
+/// The reason of a failure. Technical details exist only in Chinese, so other languages point to
+/// the log instead of showing them.
 fn reason_text(s: &str, lang: ResolvedLang, labels: bool) -> Cow<'_, str> {
     let text = translate_part(s, lang, labels);
     let has_han = s.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c));
@@ -3399,12 +3439,30 @@ fn reason_text(s: &str, lang: ResolvedLang, labels: bool) -> Cow<'_, str> {
     if text != s || !has_han || s.contains('\\') {
         return text;
     }
+    if !matches!(lang, ResolvedLang::ZhCn | ResolvedLang::ZhTw) {
+        keep_in_log(s);
+    }
     match lang {
         ResolvedLang::ZhCn | ResolvedLang::ZhTw => text,
         ResolvedLang::En => "see the log for details".into(),
         ResolvedLang::Ja => "詳しくはログを確認してください".into(),
         ResolvedLang::Ko => "자세한 내용은 로그를 확인하세요".into(),
     }
+}
+
+/// Writes a text that is not shown to the log, where its place on the screen sends the reader.
+/// Called for every frame that shows it, so each text goes there once.
+fn keep_in_log(text: &str) {
+    static SEEN: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
+    let Ok(mut seen) = SEEN.lock() else { return };
+    if seen.contains(text) {
+        return;
+    }
+    if seen.len() >= 256 {
+        seen.clear();
+    }
+    seen.insert(text.to_string());
+    crate::logger::warn("ui", text);
 }
 
 /// "…" for three dots, and the full-width colon after Chinese and Japanese: "失败: " → "失败：".
@@ -3555,6 +3613,25 @@ pub(crate) fn all_rows() -> impl Iterator<Item = (&'static str, [&'static str; 4
 mod tests {
     use super::*;
     use crate::i18n::{translate_ui_text_for as tr, ui_label_for};
+
+    #[test]
+    fn a_failure_keeps_what_the_reader_needs() {
+        let en = ResolvedLang::En;
+        let broken = "异常文件：a.pb · 另有 2 项第三方 DRM 重定向 · 请点击「修复」自动备份并修复权限";
+        assert_eq!(
+            tr(broken, en),
+            "Files with problems: a.pb · 2 more third-party DRM redirects · \
+             Click “Repair” to back up and repair the permissions"
+        );
+        assert!(tr("3 个文件夹 · 20 首歌曲 · 4 张专辑（部分无法访问：我的音乐）", en).contains("我的音乐"));
+        assert_eq!(tr("读取字体文件失败: D:\\音乐\\a.flac", en), "Couldn't read the font file: D:\\音乐\\a.flac");
+        assert_eq!(tr("读取字体文件失败: 缓冲区校验不一致", en), "Couldn't read the font file: see the log for details");
+        // The title of a video, not an error.
+        assert_eq!(tr("挑战失败：一天不看手机", en), "挑战失败：一天不看手机");
+        let path = "cannot open D:\\音乐\\a.flac";
+        assert_eq!(crate::i18n::error_text_for(path, en), path);
+        assert!(crate::i18n::error_text_for("缓冲区校验不一致", en).contains("log"));
+    }
 
     #[test]
     fn templates_keep_names_and_translate_nested_texts() {
