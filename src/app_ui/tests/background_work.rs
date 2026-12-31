@@ -40,6 +40,26 @@ fn a_library_sync_only_animates_the_pages_with_its_button() {
 }
 
 #[test]
+fn a_scan_or_cover_search_does_not_animate_the_small_window() {
+    let _data = crate::paths::ScopedTestDataDir::temp_unique("scan-frames");
+    let mut ui = at_rest(PageRoute::LocalMusic);
+    ui.local_songs = vec![ui_gallery::track(1)];
+    ui.minimal_mode = true;
+    assert!(!ui.needs_continuous_animation());
+    for scan in [true, false] {
+        ui.local_scanning = scan;
+        ui.local_cover_match_running = !scan;
+        ui.minimal_mode = false;
+        assert!(ui.needs_continuous_animation(), "the page shows a spinner");
+        ui.minimal_mode = true;
+        assert!(!ui.needs_continuous_animation());
+    }
+    ui.local_songs.clear();
+    ui.local_scanning = true;
+    assert!(ui.needs_continuous_animation(), "an empty list shows that songs are on their way");
+}
+
+#[test]
 fn a_playlist_transfer_animates_until_its_ring_shows_progress() {
     let _data = crate::paths::ScopedTestDataDir::temp_unique("transfer-frames");
     let mut ui = at_rest(PageRoute::Home);

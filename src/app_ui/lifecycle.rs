@@ -6182,6 +6182,7 @@ impl AppUi {
                 || self.is_showing_loading_skeleton()
                 || (self.route == PageRoute::Search && self.search_loading)
                 || (self.route == PageRoute::LocalMusic
+                    && !self.minimal_mode
                     && (self.local_scanning || self.local_cover_match_running)))
             && !self.settings.reduce_motion
         {
