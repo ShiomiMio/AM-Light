@@ -3000,6 +3000,29 @@ impl AppUi {
             true,
             false,
         );
+        if self.route == PageRoute::LibPlaylists && !cards.is_empty() {
+            // A small count beside the title, as on the other library pages.
+            let n = cards.len();
+            let count = if self.settings.playback_backend == PlaybackBackend::Bilibili {
+                format!("{n} 项")
+            } else {
+                format!("{n} 个播放列表")
+            };
+            let count_x = x0 + Self::fitted_w(r, heading, 28.0, 700, 6.0, 0.0) + 8.0;
+            let count_w = Self::fitted_w(r, &count, 12.8, 500, 2.0, 0.0);
+            if count_x + count_w <= x0 + head_w {
+                r.draw_text(
+                    &count,
+                    RectF::new(count_x, y + 8.0, count_w, 26.0),
+                    12.8,
+                    500,
+                    Theme::text_secondary(),
+                    TextAlign::Left,
+                    true,
+                    false,
+                );
+            }
+        }
         if show_pl_refresh {
             self.draw_playlists_refresh_header_pill(r, x0, y + 2.0, w, pl_refresh_w);
         }

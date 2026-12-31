@@ -705,12 +705,7 @@ impl AppUi {
                         true,
                     )
                 } else {
-                    let heading = if c.is_empty() {
-                        all_lbl.to_string()
-                    } else {
-                        format!("{all_lbl} · {}", c.len())
-                    };
-                    self.draw_cards_page(r, x0, start_y, inner_w, &heading, &c, true)
+                    self.draw_cards_page(r, x0, start_y, inner_w, all_lbl, &c, true)
                 };
                 if had_lib_playlists {
                     if let Some(orig) = raw_backup {
