@@ -228,6 +228,13 @@ fn is_text_field(action: &UiAction) -> bool {
     )
 }
 
+/// Whether a control has to be told apart by the text of its row. The row of a button that shows
+/// only an icon is about something else.
+fn needs_name(node: &Node) -> bool {
+    let icon = node.role == Role::Button && node.rect.w <= ICON_BUTTON;
+    node.role == Role::Tab || (node.name.is_empty() && !icon)
+}
+
 /// Names of what shows no text and has no tooltip.
 fn plain_name(action: &UiAction) -> Option<&'static str> {
     Some(match action {
@@ -236,6 +243,9 @@ fn plain_name(action: &UiAction) -> Option<&'static str> {
         UiAction::FocusSearch | UiAction::FocusLocalFilter => "搜索",
         UiAction::WindowMinimize => "最小化",
         UiAction::WindowToggleMaximize => "最大化",
+        UiAction::Comments(CommentsModalAction::Refresh) => "刷新",
+        UiAction::LocalBatchToggleSelectAll => "全选",
+        UiAction::FocusBiliDanmakuInput => "点我发弹幕",
         UiAction::Navigate(PageRoute::Settings) | UiAction::OpenSettingsToDiagnostics => "设置",
         UiAction::PlayContainer { shuffle: true, .. }
         | UiAction::PlayDetailTracks { shuffle: true, .. } => "随机播放",
@@ -254,6 +264,9 @@ fn plain_name(action: &UiAction) -> Option<&'static str> {
         | UiAction::CloseLocalFolderPickerModal
         | UiAction::CloseBiliVideoPopover
         | UiAction::ClosePromptCancel
+        | UiAction::CloseUpdateModal
+        | UiAction::DismissWhatsNewModal
+        | UiAction::DismissBanner
         | UiAction::Comments(CommentsModalAction::Close) => "关闭窗口",
         _ => return None,
     })
@@ -309,7 +322,16 @@ impl AppUi {
     pub(in crate::app_ui) fn describe_for_test(&mut self, r: &D2DRenderer) -> Tree {
         self.a11y.texts = r.text_log.take().unwrap_or_default();
         self.a11y.scale = r.dpi_scale;
-        self.describe_frame()
+        let tree = self.describe_frame();
+        for n in tree.nodes().iter().filter(|n| n.name.is_empty() && n.press) {
+            let key = match self.a11y.targets.get(&n.id) {
+                Some(Target::Region { key, .. } | Target::Settings { key, .. }) => *key,
+                _ => continue,
+            };
+            let h = self.hit_regions.iter().find(|h| action_key(&h.action) == key);
+            println!("[a11y] no name: {:?} {:?}", h.map(|h| &h.action), n.rect);
+        }
+        tree
     }
 
     /// Says what happens away from the focus: messages, the next song, the page that opened.
@@ -422,7 +444,7 @@ impl AppUi {
             if let Some(s) = scroller {
                 self.a11y.targets.insert(tree.nodes()[at].id, Target::Scroll(s));
             }
-            if scope.kind == ScopeKind::Overlay {
+            if scope.kind == ScopeKind::Overlay && focus.0 == 0 {
                 focus.0 = at;
             }
             let rows = parts.iter().filter(|p| p.node.role == Role::MenuItem).count() as u32;
@@ -510,11 +532,17 @@ impl AppUi {
             ..Node::default()
         };
         if scope.kind == ScopeKind::Overlay {
-            node.id = debug_key(&("overlay", scope.place));
+            node.id = debug_key(&("overlay", scope.place, zone));
+            if zone == Zone::Player {
+                (node.role, node.name) = (Role::Menu, label("更多"));
+                return (node, None);
+            }
             let behind = scope.from.checked_sub(1).and_then(|i| self.hit_regions.get(i));
             let title = || {
                 let layer = frame.layer_of(scope.from.saturating_sub(1));
-                let texts = frame.texts.iter().filter(|t| t.layer >= layer);
+                // A single letter stands in for the picture of somebody.
+                let is_word = |t: &&DrawnText| t.layer >= layer && t.text.chars().nth(1).is_some();
+                let texts = frame.texts.iter().filter(is_word);
                 let big = |t: &&DrawnText| t.size >= 14.5 && t.weight >= 600;
                 texts.clone().find(big).or(texts.clone().next()).map(|t| t.text.clone())
             };
@@ -616,6 +644,8 @@ impl AppUi {
             (_, true, _) | (.., true) if t.layer == 0 => (Zone::Content, true),
             (_, true, _) => (Zone::TopBar, false),
             (.., true) => (Zone::Player, false),
+            // Messages and the volume slider float above the page.
+            _ if t.layer > 0 => (Zone::Player, false),
             _ => (Zone::Content, false),
         }
     }
@@ -625,7 +655,13 @@ impl AppUi {
         let mut places: Vec<Place> = Vec::new();
         // The letters beside a long list only serve the pointer.
         let mut letters = RectF::default();
+        let submenu = self.submenu_rect(scope);
+        let overlay = scope.kind == ScopeKind::Overlay;
         for (i, h) in self.hit_regions.iter().enumerate().skip(scope.from) {
+            // The button below an open menu only closes it, like Esc.
+            if overlay && matches!(h.action, UiAction::ToggleSidebarFooterPopover) {
+                continue;
+            }
             let Some(seen) = intersect_rect(h.rect, window).filter(|r| r.w >= 6.0 && r.h >= 6.0) else {
                 continue;
             };
@@ -633,9 +669,15 @@ impl AppUi {
                 if matches!(h.action, UiAction::ScrubAlphaIndex(_)) {
                     letters = seen;
                 }
-                continue;
+                // The row whose submenu is open no longer does anything.
+                if submenu.w < 1.0 || seen.h > 44.0 || !matches!(h.action, UiAction::SwallowClick) {
+                    continue;
+                }
             }
-            let zone = self.focus_zone(scope, i, h.rect);
+            let zone = match submenu.contains(seen.center_x(), seen.center_y()) {
+                true => Zone::Player,
+                false => self.focus_zone(scope, i, h.rect),
+            };
             let key = action_key(&h.action);
             // A card may have one region for the cover and one for the title.
             if let Some(same) = places.iter_mut().find(|o| {
@@ -663,6 +705,9 @@ impl AppUi {
         let mut loose = hand_out(
             &mut places,
             texts.map(|t| {
+                if submenu.contains(t.rect.center_x(), t.rect.center_y()) {
+                    return (t, Zone::Player, false);
+                }
                 let (zone, covered) = self.text_zone(scope, t);
                 (t, zone, covered)
             }),
@@ -670,7 +715,10 @@ impl AppUi {
         for s in &places {
             let h = &self.hit_regions[s.i];
             let mut node = self.region_node(Some(scope), &h.action, (h.rect, s.rect), s.zone, &s.texts);
-            if node.name.is_empty() || node.role == Role::Tab {
+            if matches!(h.action, UiAction::SwallowClick) {
+                (node.press, node.expanded) = (false, Some(true));
+            }
+            if needs_name(&node) {
                 Self::name_from_row(&mut node, s.rect, &mut loose);
             }
             let playing = frame.bars.iter().any(|b| s.rect.contains(b.center_x(), b.center_y()));
@@ -683,7 +731,9 @@ impl AppUi {
             if matches!(node.role, Role::Button | Role::CheckBox) {
                 if let Some(row) = owner_of(s, &places) {
                     owner = Some(row.rect);
-                    if node.help.is_empty() && is_list_item(&self.hit_regions[row.i].action, row.rect) {
+                    let is_row = row.rect.w > 400.0
+                        || is_list_item(&self.hit_regions[row.i].action, row.rect);
+                    if node.help.is_empty() && is_row {
                         node.help = title_of(&row.texts);
                     }
                 }
@@ -699,6 +749,17 @@ impl AppUi {
         }
         parts.extend(loose.into_iter().map(|(t, zone)| Self::text_part(t, zone)));
         parts
+    }
+
+    /// Where the submenu of the open menu is. Its rows are a part of their own.
+    fn submenu_rect(&self, scope: &FocusScope) -> RectF {
+        if !self.is_menu(scope) {
+            return RectF::default();
+        }
+        match &self.context_menu {
+            Some(menu) => menu.submenu_rect,
+            None => self.more_popover_submenu_rect,
+        }
     }
 
     /// The dialog for a playlist's name draws its field without a region.
@@ -788,7 +849,9 @@ impl AppUi {
             return node;
         }
         if !node.name.is_empty() {
-            node.help = drawn;
+            if node.role != Role::Slider {
+                node.help = drawn;
+            }
         } else if let Some((name, _)) = tip.filter(|_| icon || drawn.is_empty()) {
             node.name = label(name);
         } else if let Some((name, _)) = tip.filter(|_| matches!(action, UiAction::ToggleLyricsOverlay)) {
@@ -797,6 +860,11 @@ impl AppUi {
             node.name = drawn;
         } else if let UiAction::OpenContainerFromCard { title_hint, .. } = action {
             node.name = title_hint.clone();
+        } else if let UiAction::GoToArtistByName(name) = action {
+            node.name = name.clone();
+        } else if let UiAction::SetThemeColor(_, Some([r, g, b])) = action {
+            // The color itself is all there is to tell the swatches apart.
+            node.name = format!("{} #{r:02X}{g:02X}{b:02X}", label("颜色"));
         } else if let Some(name) = plain_name(action) {
             node.name = label(name);
         }
@@ -877,6 +945,28 @@ impl AppUi {
             }
             UiAction::ToggleQueuePopover => node.expanded = Some(self.show_queue_popover),
             UiAction::ToggleMorePopover => node.expanded = Some(self.show_more_popover),
+            UiAction::SetPlaybackBackend(b) => {
+                node.toggled = Some(self.settings.playback_backend == *b);
+            }
+            UiAction::ToggleAmExclusiveMode => {
+                node.toggled = Some(self.settings.am_exclusive_enabled);
+            }
+            UiAction::SetSleepTimer(code) => {
+                node.toggled = Some(match &self.sleep_timer {
+                    SleepTimerMode::Off => *code == 0,
+                    SleepTimerMode::Minutes { total_minutes, .. } => total_minutes == code,
+                    SleepTimerMode::EndOfTrack { .. } => *code == 999,
+                });
+            }
+            UiAction::SetThemeColor(target, Some(rgb)) => {
+                node.toggled = Some(self.effective_theme_color_rgb(*target) == *rgb);
+            }
+            UiAction::ClosePromptToggleRemember => {
+                (node.role, node.toggled) = (Role::CheckBox, Some(self.close_prompt_remember));
+            }
+            UiAction::Comments(CommentsModalAction::SetTab(t)) => {
+                (node.role, node.selected) = tab(self.comments_modal.tab == *t);
+            }
             UiAction::ToggleSidebarFooterPopover => {
                 node.expanded = Some(self.show_sidebar_footer_popover);
             }
@@ -1010,7 +1100,7 @@ impl AppUi {
                     if matches!(action, UiAction::CloseSettingsDetail) {
                         node.name = label("返回");
                     }
-                    if node.name.is_empty() || node.role == Role::Tab {
+                    if needs_name(&node) {
                         Self::name_from_row(&mut node, p.rect, &mut loose);
                     }
                 }
