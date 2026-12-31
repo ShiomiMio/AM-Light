@@ -1096,6 +1096,8 @@ static ROWS: &[Row] = &[
     ("已清理 {}", ["已清理 {}", "Freed {}", "{} を解放しました", "{}을(를) 정리했습니다"]),
     ("已清空听歌记录", ["已清空聽歌記錄", "Listening history cleared", "再生履歴を消去しました", "재생 기록을 지웠습니다"]),
     ("已清除记录", ["已清除記錄", "Records cleared", "記録を消去しました", "기록을 지웠습니다"]),
+    ("清空听歌记录？", ["清空聽歌記錄？", "Clear Listening History?", "再生履歴を消去しますか？", "재생 기록을 지울까요?"]),
+    ("本机保存的当前音源的播放记录将被删除，无法恢复。", ["本機儲存的目前音源的播放記錄將被刪除，無法復原。", "The history saved on this PC for the current source will be deleted. This can't be undone.", "この PC に保存されている現在のソースの再生履歴が削除されます。この操作は取り消せません。", "이 PC에 저장된 현재 소스의 재생 기록이 삭제됩니다. 이 작업은 취소할 수 없습니다."]),
     ("清空记录", ["清空記錄", "Clear History", "履歴を消去", "기록 지우기"]),
     ("已登录 Apple ID", ["已登入 Apple ID", "Signed in with Apple ID", "Apple ID でログイン済み", "Apple ID로 로그인됨"]),
     ("已登录 Apple ID（{} 区）", ["已登入 Apple ID（{} 區）", "Signed in with Apple ID ({})", "Apple ID でログイン済み（{}）", "Apple ID로 로그인됨 ({})"]),

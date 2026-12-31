@@ -2051,6 +2051,12 @@ impl AppUi {
                     "恢复默认",
                 )
             }
+            UiAction::ClearLocalPlayHistory => prompt(
+                "清空听歌记录？",
+                String::new(),
+                "本机保存的当前音源的播放记录将被删除，无法恢复。",
+                "清空",
+            ),
             UiAction::ClearPlatformCache("all") => prompt(
                 "清空全部缓存？",
                 String::new(),
