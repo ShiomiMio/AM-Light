@@ -601,8 +601,18 @@ impl AppUi {
                 // Directory header row
                 let dir_path = downloader::resolve_download_dir(&self.settings.download_dir);
                 // One line that keeps both ends: the note under a row has no room for more.
-                let room = ((cw - 380.0) / 6.4).max(24.0) as usize;
-                let dir_str = page_plugins::truncate_path_middle(&dir_path.to_string_lossy(), room);
+                let labels = ["清空已完成", "更改位置", "打开文件夹"];
+                let buttons = &labels[usize::from(done_cnt == 0)..];
+                let taken: f32 =
+                    buttons.iter().map(|b| Self::settings_button_width(r, b) + 8.0).sum();
+                let note_w = (cw - 36.0 - taken - 6.0).max(60.0);
+                let dir_path = dir_path.to_string_lossy();
+                let mut room = (note_w / 5.6) as usize;
+                let mut dir_str = page_plugins::truncate_path_middle(&dir_path, room);
+                while room > 12 && r.measure_single_line_text_width(&dir_str, 11.6, 400) > note_w {
+                    room -= 2;
+                    dir_str = page_plugins::truncate_path_middle(&dir_path, room);
+                }
                 let row = RectF::new(cx, cy, cw, dir_row_h);
                 let pick = ("更改位置", Some(UiAction::PickDownloadDir));
                 let open = ("打开文件夹", Some(UiAction::OpenTrackDownloadDir));

@@ -960,7 +960,8 @@ impl AppUi {
     ) {
         if let Some(err) = cur.error.as_deref() {
             self.comments_modal.max_scroll_y = 0.0;
-            let msg = format!("{} 评论加载失败", cur.platform.display_name());
+            let platform = crate::i18n::ui_label(cur.platform.display_name());
+            let msg = format!("{platform} 评论加载失败");
             self.draw_comments_status(r, list, pal, &msg, Some(err), false);
             return;
         }
