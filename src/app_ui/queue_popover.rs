@@ -254,9 +254,11 @@ impl AppUi {
         }
     }
 
-    /// The accent colour as text. On dark clear glass a cover of the same colour may lie behind it.
+    /// The accent colour as text. Behind dark glass, clear or frosted, a cover of the same colour may
+    /// lie.
     fn queue_accent_ink(&self) -> Color {
-        let lift = if self.glass_off() || Theme::is_light() { 0.0 } else { 0.3 };
+        let plain = self.surface_style() == UiSurfaceStyle::Solid;
+        let lift = if plain || Theme::is_light() { 0.0 } else { 0.3 };
         Theme::accent().lerp(Color::rgb(255, 255, 255), lift)
     }
 
