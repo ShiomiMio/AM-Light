@@ -711,7 +711,11 @@ impl AppUi {
         const UP: u16 = 0x26;
         const DOWN: u16 = 0x28;
         const Z: u16 = 0x5A;
-        if !self.show_queue_popover || self.context_menu.is_some() || self.active_drag.is_some() || shift
+        if !self.show_queue_popover
+            || self.context_menu.is_some()
+            || self.active_drag.is_some()
+            || shift
+            || self.has_blocking_modal()
         {
             return false;
         }

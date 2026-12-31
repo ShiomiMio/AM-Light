@@ -905,6 +905,10 @@ impl AppUi {
             return (self.ne_inbox.active_thread.is_some() && self.ne_inbox.composer_focused)
                 .then_some(TextFieldId::NetEaseMessage);
         }
+        if self.has_blocking_modal() {
+            // The fields that follow lie below the dialog.
+            return None;
+        }
         if self.language_picker_focused() {
             return None;
         }

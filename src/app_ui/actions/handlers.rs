@@ -248,6 +248,7 @@ impl AppUi {
                 }
                 self.settings_nav.on_leave_settings();
             }
+            self.leave_search_field_for(&entry.route);
             self.local_filter_focused = false;
             self.local_anim.search_focus_t = 0.0;
             self.local_anim.search_w_init = false;

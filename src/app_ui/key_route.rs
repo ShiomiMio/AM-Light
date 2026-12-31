@@ -13,6 +13,7 @@ const VK_F: u16 = b'F' as u16;
 const VK_M: u16 = b'M' as u16;
 const VK_N: u16 = b'N' as u16;
 const VK_V: u16 = b'V' as u16;
+const LETTERS: std::ops::RangeInclusive<u16> = b'A' as u16..=b'Z' as u16;
 
 /// A key with its modifiers as shortcuts see them, so AltGr counts as none.
 #[derive(Clone, Copy, Debug, Default)]
@@ -59,6 +60,17 @@ impl AppUi {
             }
             return true.into();
         }
+        if ctrl && !alt && vk == VK_M {
+            // The character of Ctrl+M is that of Enter, so no dialog may see it.
+            if !repeat && !self.has_blocking_modal() {
+                self.execute_action(UiAction::ToggleMinimalMode);
+            }
+            return true.into();
+        }
+        if ctrl && !alt && LETTERS.contains(&vk) && self.text_menu_open() {
+            // The menu of a text field names these shortcuts, and closes once one of them is used.
+            self.execute_action(UiAction::CloseContextMenu);
+        }
         if !ctrl && !alt && self.menu_has_keys() {
             // An open menu lets no key through to what lies beneath it.
             return self.on_menu_key_down(vk).into();
@@ -77,12 +89,6 @@ impl AppUi {
         }
         if crate::is_alt_left_back_shortcut(vk, alt, ctrl, shift) {
             self.trigger_back_navigation();
-            return true.into();
-        }
-        if vk == VK_M && ctrl && !alt {
-            if !repeat && !self.has_blocking_modal() {
-                self.execute_action(UiAction::ToggleMinimalMode);
-            }
             return true.into();
         }
         if vk == VK_N && ctrl_only {
@@ -130,6 +136,17 @@ impl AppUi {
             return KeyUse { used, copied };
         }
         self.on_focus_key(key.vk, key.ctrl, key.alt, key.shift, key.repeat).into()
+    }
+
+    fn text_menu_open(&self) -> bool {
+        self.context_menu
+            .as_ref()
+            .is_some_and(|cm| matches!(cm.target, ContextMenuTarget::TextField { .. }))
+    }
+
+    /// Whether what an input method composes would reach a text field.
+    pub fn takes_composed_text(&self) -> bool {
+        self.text_input_active() && !self.menu_has_keys() && !self.button_dialog_open()
     }
 
     /// Whether the arrow keys turn the covers: nothing lies on top, and no control has the ring.

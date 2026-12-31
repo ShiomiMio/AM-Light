@@ -2925,6 +2925,15 @@ impl AppUi {
         self.navigate_to_internal(next, true);
     }
 
+    /// Takes the caret out of the search field, which only the search page shows. The video pages
+    /// have one in their sidebar.
+    pub(in crate::app_ui) fn leave_search_field_for(&mut self, next: &PageRoute) {
+        if *next != PageRoute::Search && !self.is_bili_video_mode() {
+            self.search_focused = false;
+            self.search_sel_anchor = None;
+        }
+    }
+
     pub(in crate::app_ui) fn navigate_to_internal(&mut self, next: PageRoute, record_history: bool) {
         self.narrow_sidebar_overlay_open = false;
         self.show_sidebar_footer_popover = false;
@@ -3107,6 +3116,7 @@ impl AppUi {
         } else if record_history && next == PageRoute::Settings {
             self.settings_nav.reset_to_root_instant();
         }
+        self.leave_search_field_for(&next);
         self.local_filter_focused = false;
         self.local_anim.search_focus_t = 0.0;
         self.local_anim.search_w_init = false;

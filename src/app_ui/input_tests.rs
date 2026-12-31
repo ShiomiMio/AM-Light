@@ -1407,7 +1407,7 @@ fn shortcuts_act_once_and_not_below_a_dialog() {
     ui.search_focused = true;
     assert!(ctrl_key(&mut ui, 'N'));
     assert!(ui.local_playlist_dialog.is_some() && !ui.search_focused);
-    assert!(!ctrl_key(&mut ui, 'M') && !ui.minimal_mode);
+    assert!(ctrl_key(&mut ui, 'M') && !ui.minimal_mode && ui.local_playlist_dialog.is_some());
     assert!(key(&mut ui, 0x1B));
     assert!(ui.local_playlist_dialog.is_none());
 }
@@ -1596,4 +1596,175 @@ fn a_text_field_has_a_menu_that_keeps_its_selection() {
     assert_eq!(ui.local_filter_query, "x", "the text was still selected");
     drop(r);
     destroy_offscreen_test_window(hwnd, com);
+}
+
+#[test]
+fn nothing_typed_reaches_a_field_below_a_dialog() {
+    let _sandbox = crate::paths::ScopedTestDataDir::temp_unique("typed_below");
+    let mut ui = ui_with_songs();
+    ui.local_filter_focused = true;
+    assert!("ab".chars().all(|c| ui.on_char_input(c)));
+    assert!(ui.takes_composed_text());
+    let news = WhatsNewModalState {
+        version: "1".into(),
+        summary_lines: Vec::new(),
+        sections: Vec::new(),
+        scroll_y: 0.0,
+        max_scroll_y: 0.0,
+    };
+    ui.whats_new_modal = Some(news);
+    let press = |ui: &mut AppUi, vk: u16, ctrl: bool| {
+        ui.on_key_press(KeyPress { vk, ctrl, ..Default::default() }, || Some("pasted".into()));
+    };
+    let all = |ui: &mut AppUi| {
+        for (vk, ctrl) in [(0x24, false), (0x2E, false), (b'A', true), (b'X', true), (b'V', true), (b'Z', true)] {
+            press(ui, vk.into(), ctrl);
+        }
+        ui.on_char_input('c');
+    };
+    all(&mut ui);
+    assert_eq!(ui.local_filter_query, "ab");
+    assert!(!ui.takes_composed_text());
+    ui.whats_new_modal = None;
+    ui.comments_modal.open = true;
+    all(&mut ui);
+    assert_eq!(ui.local_filter_query, "ab");
+    ui.comments_modal.open = false;
+    ui.search_focused = true;
+    ui.local_filter_focused = false;
+    ui.request_close_window_from_wm_close();
+    ui.close_prompt_open = true;
+    all(&mut ui);
+    assert!(ui.search_query.is_empty());
+    ui.close_prompt_open = false;
+
+    // The close question lies above the dialog that asks for a name.
+    ui.handle_local_playlist_action(LocalPlaylistAction::New(Vec::new()));
+    let name = |ui: &AppUi| ui.local_playlist_dialog.as_ref().map(|d| d.name().to_string());
+    ui.close_prompt_open = true;
+    all(&mut ui);
+    assert_eq!(name(&ui).as_deref(), Some(""));
+    ui.close_prompt_open = false;
+    press(&mut ui, b'V'.into(), true);
+    assert_eq!(name(&ui).as_deref(), Some("pasted"));
+}
+
+#[test]
+fn a_search_field_out_of_sight_lets_the_keyboard_go() {
+    let _sandbox = crate::paths::ScopedTestDataDir::temp_unique("search_out_of_sight");
+    let mut ui = AppUi::new(0);
+    ui.search_from_shortcut();
+    assert!(ui.route == PageRoute::Search && ui.search_focused);
+    assert!(ui.trigger_back_navigation());
+    assert!(ui.route != PageRoute::Search && !ui.text_input_active());
+    ui.search_from_shortcut();
+    ui.execute_action(UiAction::ToggleLyricsOverlay);
+    assert!(ui.show_lyrics_overlay && !ui.text_input_active());
+}
+
+#[test]
+fn escape_closes_what_lies_above_the_selection_first() {
+    let _sandbox = crate::paths::ScopedTestDataDir::temp_unique("escape_selection");
+    let mut ui = ui_with_songs();
+    ui.handle_local_enter_batch_mode();
+    ui.show_queue_popover = true;
+    let target = ContextMenuTarget::MinimalNowPlaying;
+    ui.context_menu = Some(ContextMenuState::new(RectF::new(5.0, 5.0, 1.0, 1.0), target, false));
+    assert!(ui.handle_escape_key() && ui.context_menu.is_none());
+    assert!(ui.handle_escape_key() && !ui.show_queue_popover);
+    assert!(ui.local_batch.active);
+    ui.show_lyrics_overlay = true;
+    assert!(ui.handle_escape_key() && !ui.show_lyrics_overlay && ui.local_batch.active);
+    assert!(ui.handle_escape_key() && !ui.local_batch.active);
+}
+
+#[test]
+fn shortcuts_named_in_a_text_menu_act_and_close_it() {
+    let _sandbox = crate::paths::ScopedTestDataDir::temp_unique("text_menu_keys");
+    let mut ui = ui_with_songs();
+    ui.local_filter_focused = true;
+    ui.open_text_menu(RectF::new(300.0, 100.0, 1.0, 1.0));
+    ui.on_char_input('q');
+    let ctrl = |ui: &mut AppUi, vk: u16| {
+        ui.on_key_press(KeyPress { vk, ctrl: true, ..Default::default() }, || Some("moon".into()))
+    };
+    assert!(!ctrl(&mut ui, 0x11).used && ui.context_menu.is_some(), "Ctrl alone");
+    assert!(!ui.takes_composed_text());
+    assert!(ctrl(&mut ui, b'V'.into()).used && ui.context_menu.is_none());
+    assert_eq!(ui.local_filter_query, "moon");
+}
+
+#[test]
+fn a_click_on_a_dialog_above_the_lyrics_does_not_reach_a_line() {
+    let _sandbox = crate::paths::ScopedTestDataDir::temp_unique("dialog_on_lyrics");
+    let mut ui = AppUi::new(0);
+    ui.show_lyrics_overlay = true;
+    ui.ne_inbox.create_playlist_open = true;
+    let rect = RectF::new(400.0, 300.0, 100.0, 32.0);
+    let line = crate::lyrics_view::LyricsHitZone {
+        rect: RectF::new(0.0, 0.0, 1200.0, 800.0),
+        action: LyricsHitAction::ScrubProgressBar(rect),
+        line_idx: None,
+    };
+    ui.lyrics_view.hit_zones.push(line);
+    ui.hit_regions.push(HitRegion { rect, action: UiAction::CloseNetEaseCreatePlaylist });
+    ui.on_mouse_down(rect.center_x(), rect.center_y());
+    assert!(ui.active_drag.is_none());
+    ui.on_mouse_up(rect.center_x(), rect.center_y());
+    assert!(!ui.ne_inbox.create_playlist_open);
+
+    // A toast lies above the page as well.
+    ui.set_banner("Copied".to_string(), false);
+    ui.hit_regions = vec![HitRegion { rect, action: UiAction::DismissBanner }];
+    ui.on_mouse_down(rect.center_x(), rect.center_y());
+    assert!(ui.active_drag.is_none());
+    ui.on_mouse_up(rect.center_x(), rect.center_y());
+    assert!(ui.banner_text.is_none());
+}
+
+#[test]
+fn a_click_puts_the_caret_into_the_name_of_a_playlist() {
+    let _sandbox = crate::paths::ScopedTestDataDir::temp_unique("name_click");
+    let (hwnd, com, mut r) = create_offscreen_test_renderer(w!("NameClick"));
+    r.resize(1200, 800, 1.0);
+    let mut ui = ui_with_songs();
+    ui.handle_local_playlist_action(LocalPlaylistAction::New(Vec::new()));
+    assert!("Night".chars().all(|c| ui.on_char_input(c)));
+    frames(&mut ui, &mut r);
+    let field = ui.local_playlist_dialog.as_ref().unwrap().input_rect;
+    ui.on_mouse_down(field.x + 14.0, field.center_y());
+    ui.on_mouse_up(field.x + 14.0, field.center_y());
+    ui.on_char_input('x');
+    assert_eq!(ui.local_playlist_dialog.as_ref().unwrap().name(), "xNight");
+    drop(r);
+    destroy_offscreen_test_window(hwnd, com);
+}
+
+#[test]
+fn the_result_of_a_copy_waits_until_its_dialog_can_be_seen() {
+    let _sandbox = crate::paths::ScopedTestDataDir::temp_unique("copy_result");
+    let mut ui = AppUi::new(0);
+    ui.detail_data = Some(ContainerDetailData {
+        id: "1".into(),
+        kind: "playlists".into(),
+        title: "Mix".into(),
+        subtitle: String::new(),
+        description: String::new(),
+        artwork_url: None,
+        motion_video_url: None,
+        tracks: vec![test_track("1", "Song", "Artist")],
+        related_albums: Vec::new(),
+        release_sections: Vec::new(),
+    });
+    ui.execute_action(UiAction::OpenPlaylistTransferModal);
+    ui.transfer_modal.as_mut().unwrap().running = true;
+    ui.execute_action(UiAction::MinimizePlaylistTransferModal);
+    let copy = ui.bg_playlist_transfer.as_mut().unwrap();
+    (copy.running, copy.done) = (false, true);
+    ui.show_lyrics_overlay = true;
+    ui.show_finished_transfer();
+    assert!(!ui.has_blocking_modal(), "nothing unseen takes the keyboard");
+    ui.show_lyrics_overlay = false;
+    ui.show_finished_transfer();
+    assert!(ui.transfer_modal.is_some() && ui.bg_playlist_transfer.is_none());
 }
