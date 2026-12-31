@@ -446,11 +446,15 @@ impl AppUi {
                 }
                 let ck = self.settings.netease_cookie.clone();
                 if netease_api::has_music_u_cookie(&ck) {
+                    let account = self.ne_inbox.account;
+                    let tx = self.tx.clone();
+                    let hwnd = self.wake_hwnd;
                     self.rt.spawn(async move {
-                        let _ = netease_api::mark_all_messages_read(&ck).await;
+                        let res = netease_api::mark_all_messages_read(&ck).await;
+                        let _ = tx.send(AsyncMsg::NetEaseInboxMarkedRead { account, res });
+                        Self::post_ui_wake(hwnd);
                     });
                 }
-                self.set_banner("已将所有网易云消息标为已读".to_string(), false);
             }
             UiAction::NetEaseInboxRefresh => {
                 let tab = self.ne_inbox.active_tab;
@@ -6689,14 +6693,19 @@ impl AppUi {
                             } else {
                                 my_uid
                             };
-                            listen_together::send_room_invite_to_friend(
+                            let sent = listen_together::send_room_invite_to_friend(
                                 friend_uid,
                                 &st.room_id,
                                 inviter,
                                 cur_sid.as_deref(),
                                 &cookie,
                             )
-                            .await?;
+                            .await;
+                            if let Err(e) = sent {
+                                // The room exists all the same, and its link can be sent by hand.
+                                let _ = tx.send(AsyncMsg::ListenTogetherCreated(Ok(st)));
+                                return Err(e);
+                            }
                             Ok::<_, String>(Some(st))
                         }
                         .await
@@ -6740,6 +6749,7 @@ impl AppUi {
                     return;
                 }
                 self.listen_together.busy = true;
+                self.listen_together.list_requested_at = Some(Instant::now());
                 let room_id = self.listen_together.room_id.clone();
                 let cookie = self.settings.netease_cookie.clone();
                 let tx = self.tx.clone();
@@ -6771,7 +6781,14 @@ impl AppUi {
                 let tx = self.tx.clone();
                 let hwnd = self.wake_hwnd;
                 self.rt.spawn(async move {
-                    let res = listen_together::end_room(&room_id, &cookie).await;
+                    let mut res = listen_together::end_room(&room_id, &cookie).await;
+                    for _ in 0..2 {
+                        if res.is_ok() {
+                            break;
+                        }
+                        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                        res = listen_together::end_room(&room_id, &cookie).await;
+                    }
                     let _ = tx.send(AsyncMsg::ListenTogetherEnded(res));
                     Self::post_ui_wake(hwnd);
                 });

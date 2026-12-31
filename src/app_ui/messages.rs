@@ -2603,6 +2603,15 @@ impl AppUi {
                     }
                     self.set_banner("已添加到资料库".to_string(), false);
                 }
+                AsyncMsg::PlaylistTracksAdded { backend, playlist_id, notice } => {
+                    self.forget_playlist_page(backend, &playlist_id);
+                    self.set_banner(notice, false);
+                    if let PageRoute::ContainerDetail { kind, id, title_hint } = self.route.clone() {
+                        if id == playlist_id && backend == self.settings.playback_backend {
+                            self.fetch_container_detail_ex(kind, id, title_hint, true);
+                        }
+                    }
+                }
                 AsyncMsg::SongLikeFinished { track, liked, res } => match res {
                     Ok(()) => {
                         self.forget_liked_songs_page();
@@ -2867,6 +2876,13 @@ impl AppUi {
                     } else {
                         self.bg_playlist_transfer = None;
                     }
+                    let created = created_playlist_id.is_some();
+                    if target_backend == PlaybackBackend::NetEase {
+                        // The songs of a second pass go into the playlist of the first.
+                        if let Some(id) = &created_playlist_id {
+                            self.forget_playlist_page(target_backend, id);
+                        }
+                    }
                     if let Some(ref mut tm) = self.transfer_modal {
                         tm.running = false;
                         tm.done = true;
@@ -2889,7 +2905,7 @@ impl AppUi {
                             tm.error_msg = Some(message.clone());
                         }
                     }
-                    if ok {
+                    if ok || created {
                         if target_backend == self.settings.playback_backend {
                             self.fetch_sidebar_playlists();
                         } else if target_backend.is_apple_music() {
@@ -3028,6 +3044,8 @@ impl AppUi {
                                     st.remote_song_id.as_deref(),
                                 );
                                 self.listen_together.last_applied_remote_seq = 0;
+                                self.listen_together.last_synced_list_version =
+                                    st.remote_list_version;
                                 self.listen_together.last_local_cmd_at =
                                     Instant::now() - std::time::Duration::from_secs(10);
                                 self.start_listen_together_poller();
@@ -3268,6 +3286,21 @@ impl AppUi {
                                 crate::logger::warn("netease", &format!("Category failed: {e}"));
                             }
                             self.ne_browse_cat_cards.remove(&category);
+                        }
+                    }
+                }
+                AsyncMsg::NetEaseInboxMarkedRead { account, res } => {
+                    if account != self.ne_inbox.account {
+                        continue;
+                    }
+                    match res {
+                        Ok(()) => {
+                            self.set_banner("已将所有网易云消息标为已读".to_string(), false)
+                        }
+                        Err(e) => {
+                            // The counts were cleared at once; they come back with the next poll.
+                            self.ne_inbox.last_unread_poll = None;
+                            self.set_banner(e, true);
                         }
                     }
                 }
